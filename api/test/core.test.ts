@@ -8,7 +8,7 @@ import {
   parsePurl,
 } from '../src/services/sbom/cyclonedx.js'
 import { calculateCvssV3Score, severityFromScore } from '../src/services/sources/cvss.js'
-import { resolveCanonicalId } from '../src/services/sources/osv.js'
+import { extractFixedVersion, resolveCanonicalId } from '../src/services/sources/osv.js'
 
 describe('CycloneDX & PURL', () => {
   it('normaliza PURLs de diferentes ecossistemas', () => {
@@ -107,6 +107,25 @@ describe('CVSS, Canonical ID e Priorização', () => {
     const res = resolveCanonicalId('GHSA-jfh8-c2jp-5v3q', ['CVE-2021-44228', 'PYSEC-2021-1'])
     assert.equal(res.canonicalId, 'CVE-2021-44228')
     assert.deepEqual(res.cves, ['CVE-2021-44228'])
+  })
+
+  it('escolhe fixedVersion compatível com a branch instalada em múltiplas ranges (ex.: axios 1.18.1 -> 1.20.0)', () => {
+    const vuln = {
+      id: 'GHSA-x97p-jq2g-jp4f',
+      modified: '2026-09-01T00:00:00Z',
+      affected: [
+        {
+          package: { ecosystem: 'npm', name: 'axios' },
+          ranges: [{ type: 'SEMVER', events: [{ introduced: '0.28.0' }, { fixed: '0.34.0' }] }],
+        },
+        {
+          package: { ecosystem: 'npm', name: 'axios' },
+          ranges: [{ type: 'SEMVER', events: [{ introduced: '1.15.1' }, { fixed: '1.20.0' }] }],
+        },
+      ],
+    }
+    assert.equal(extractFixedVersion(vuln, 'npm', 'axios', '1.18.1'), '1.20.0')
+    assert.equal(extractFixedVersion(vuln, 'npm', 'axios', '0.30.0'), '0.34.0')
   })
 
   it('ordena fila: KEV > EPSS>=0.10 prod crítica/alta > prod > dev', () => {

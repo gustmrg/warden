@@ -309,7 +309,12 @@ export async function evaluateProject(
       const adv = advisoryIdByCanonical.get(resolved.canonicalId)
       if (!adv) continue
 
-      const fixedVersion = extractFixedVersion(detail, entry.pkg.ecosystem, entry.pkg.name)
+      const fixedVersion = extractFixedVersion(
+        detail,
+        entry.pkg.ecosystem,
+        entry.pkg.name,
+        entry.pkg.version,
+      )
 
       await db
         .insert(packageAdvisory)

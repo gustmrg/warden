@@ -3,6 +3,7 @@ import { Link, Navigate, useLocation, useParams } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { FindingRow } from '@/components/finding-row'
 import { Breadcrumb, Chips, DetailItem, DetailList, LinkButton, ListCard, Mono, Note, PaddedCard, PageHeader, SectionTitle, type BreadcrumbItem } from '@/components/page'
+import { Markdown } from '@/components/markdown'
 import { KevTag, SeverityTag, SlaTag, StatusTag, Tag } from '@/components/tags'
 import { DecisionForm } from '@/pages/finding/decision-form'
 import { daysUntil, formatDate } from '@/lib/dates'
@@ -173,7 +174,9 @@ function FindingDetails({ finding: f, project: p }: { finding: Finding; project:
       <DetailItem label="CVSS / EPSS / KEV">
         CVSS {a.cvss ? a.cvss.toFixed(1) : 'N/I'} · EPSS {(a.epss * 100).toFixed(1)}% (30d) · {a.kev ? <b>No CISA KEV</b> : 'Fora do KEV'}
       </DetailItem>
-      <DetailItem label="Descrição">{a.text}</DetailItem>
+      <DetailItem label="Descrição">
+        <Markdown content={a.text} />
+      </DetailItem>
     </DetailList>
   )
 }
