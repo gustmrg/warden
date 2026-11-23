@@ -1,0 +1,122 @@
+import { useEffect, useRef, type ReactNode } from 'react'
+import { Link, NavLink, Outlet, useLocation } from 'react-router'
+import {
+  BellIcon,
+  ChartColumnIcon,
+  DatabaseIcon,
+  FolderIcon,
+  LockIcon,
+  ListOrderedIcon,
+  UsersIcon,
+  type LucideIcon,
+} from 'lucide-react'
+import { cn } from '@/lib/utils'
+import { SoonTag } from '@/components/tags'
+import { UserMenu } from '@/components/layout/user-menu'
+import { WardenLogo } from '@/components/layout/warden-logo'
+import { isAdmin, isMaintainerSomewhere } from '@/lib/domain'
+import { useSession } from '@/providers/session'
+
+interface NavItem {
+  to: string
+  label: string
+  icon: LucideIcon
+  badge?: ReactNode
+  /** Rotas extras que também marcam o item como ativo. */
+  alsoActiveOn?: string
+}
+
+export function AppLayout() {
+  const { me, myFindings } = useSession()
+  const { pathname } = useLocation()
+  const scrollRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo(0, 0)
+    window.scrollTo(0, 0)
+  }, [pathname])
+
+  const openCount = myFindings.filter(f => f.status === 'open').length
+
+  const monitoring: NavItem[] = [
+    { to: '/fila', label: 'Fila de correção', icon: ListOrderedIcon, badge: openCount ? <NavCount value={openCount} /> : null, alsoActiveOn: '/vulnerabilidades' },
+    { to: '/projetos', label: 'Projetos', icon: FolderIcon },
+    { to: '/relatorios', label: 'Relatórios', icon: ChartColumnIcon },
+    { to: '/segredos', label: 'Segredos', icon: LockIcon, badge: <SoonTag className="ml-auto" /> },
+  ]
+  const config: NavItem[] = [
+    ...(isMaintainerSomewhere(me) ? [{ to: '/alertas', label: 'Alertas', icon: BellIcon }] : []),
+    ...(isAdmin(me) ? [{ to: '/membros', label: 'Membros', icon: UsersIcon }] : []),
+    { to: '/fontes', label: 'Fontes', icon: DatabaseIcon },
+  ]
+
+  return (
+    <div className="flex h-full overflow-hidden max-md:h-auto max-md:flex-col max-md:overflow-visible">
+      <aside className="relative z-20 h-full w-62 shrink-0 border-r bg-surface max-md:h-auto max-md:w-full max-md:border-r-0 max-md:border-b">
+        <div className="flex h-full flex-col gap-2.5 px-3 pt-4 pb-3.5 max-md:h-auto max-md:p-3">
+          <div className="px-1.5 pt-0.5 pb-1.5">
+            <Link to="/fila" className="inline-flex items-center gap-2.5 text-base font-bold tracking-tight text-foreground">
+              <WardenLogo className="size-7 shrink-0" />
+              <span>Warden</span>
+            </Link>
+          </div>
+
+          <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto max-md:flex-none max-md:flex-row max-md:overflow-x-auto">
+            <NavSection title="Monitoramento" items={monitoring} first />
+            <NavSection title="Configuração" items={config} />
+          </nav>
+
+          <div className="mt-auto border-t pt-2.5">
+            <UserMenu />
+          </div>
+        </div>
+      </aside>
+
+      <div ref={scrollRef} className="h-full min-w-0 flex-1 overflow-y-auto max-md:h-auto max-md:overflow-visible">
+        <main className="max-w-285 px-8 pt-6 pb-12 max-md:p-4">
+          <Outlet />
+        </main>
+      </div>
+    </div>
+  )
+}
+
+function NavSection({ title, items, first }: { title: string; items: NavItem[]; first?: boolean }) {
+  const { pathname } = useLocation()
+  return (
+    <>
+      <div
+        className={cn(
+          'px-2.5 pb-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase max-md:hidden',
+          first ? 'pt-1' : 'pt-3',
+        )}
+      >
+        {title}
+      </div>
+      {items.map(({ to, label, icon: Icon, badge, alsoActiveOn }) => (
+        <NavLink
+          key={to}
+          to={to}
+          className={({ isActive }) =>
+            cn(
+              'group flex w-full items-center gap-2.25 rounded-md px-2.5 py-2 font-medium whitespace-nowrap text-muted-foreground transition-colors hover:bg-hover hover:text-foreground max-md:w-auto',
+              (isActive || (alsoActiveOn && pathname.startsWith(alsoActiveOn))) && 'is-active bg-brand-soft font-semibold text-primary hover:bg-brand-soft hover:text-primary',
+            )
+          }
+        >
+          <Icon className="size-4 shrink-0" strokeWidth={1.8} />
+          <span>{label}</span>
+          {badge}
+        </NavLink>
+      ))}
+    </>
+  )
+}
+
+function NavCount({ value }: { value: number }) {
+  return (
+    <span className="ml-auto rounded-full bg-subtle px-1.75 py-px text-[11px] font-semibold text-text-secondary group-[.is-active]:bg-brand-border group-[.is-active]:text-primary">
+      {value}
+    </span>
+  )
+}

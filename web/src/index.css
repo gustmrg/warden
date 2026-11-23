@@ -1,0 +1,230 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Tokens do design system do protótipo (Indigo/Cobalt + Slate neutro).
+ * As variáveis do shadcn (--background, --primary...) apontam para eles.
+ */
+:root {
+  color-scheme: light;
+  --bg-canvas: #f4f6f9;
+  --bg-surface: #ffffff;
+  --bg-subtle: #eef1f6;
+  --bg-hover: #f1f5f9;
+  --bg-popover: #ffffff;
+  --bg-code: #f1f5f9;
+
+  --line: #e2e8f0;
+  --line-strong: #cbd5e1;
+
+  --text: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #64748b;
+
+  --brand: #4f46e5;
+  --brand-hover: #4338ca;
+  --brand-fg: #ffffff;
+  --brand-soft: #eef2ff;
+  --brand-border: #c7d2fe;
+
+  --sev-crit-bg: #dc2626;
+  --sev-crit-fg: #ffffff;
+  --sev-high-soft: #fff7ed;
+  --sev-high-text: #c2410c;
+  --sev-high-border: #fed7aa;
+  --sev-med-soft: #fefce8;
+  --sev-med-text: #a16207;
+  --sev-med-border: #fde68a;
+  --sev-low-soft: #f1f5f9;
+  --sev-low-text: #475569;
+  --sev-low-border: #cbd5e1;
+
+  --kev-bg: #fff1f2;
+  --kev-fg: #be123c;
+  --kev-border: #fda4af;
+  --kev-dot: #e11d48;
+
+  --ok-soft: #f0fdf4;
+  --ok-text: #15803d;
+  --ok-border: #bbf7d0;
+  --warn-soft: #fffbeb;
+  --warn-text: #b45309;
+  --warn-border: #fde68a;
+  --danger-soft: #fef2f2;
+  --danger-text: #dc2626;
+  --danger-border: #fecaca;
+  --info-soft: #eff6ff;
+  --info-text: #1d4ed8;
+  --info-border: #bfdbfe;
+
+  --shadow-pop: 0 12px 32px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
+
+  --background: var(--bg-canvas);
+  --foreground: var(--text);
+  --card: var(--bg-surface);
+  --card-foreground: var(--text);
+  --popover: var(--bg-popover);
+  --popover-foreground: var(--text);
+  --primary: var(--brand);
+  --primary-foreground: var(--brand-fg);
+  --secondary: var(--bg-subtle);
+  --secondary-foreground: var(--text-secondary);
+  --muted: var(--bg-subtle);
+  --muted-foreground: var(--text-muted);
+  --accent: var(--bg-hover);
+  --accent-foreground: var(--text);
+  --destructive: var(--danger-text);
+  --border: var(--line);
+  --input: var(--line);
+  --ring: var(--brand);
+  --radius: 0.625rem;
+}
+
+.dark {
+  color-scheme: dark;
+  --bg-canvas: #0b0f17;
+  --bg-surface: #121824;
+  --bg-subtle: #1a2232;
+  --bg-hover: #1d2638;
+  --bg-popover: #171f2e;
+  --bg-code: #0f1520;
+
+  --line: #232d40;
+  --line-strong: #334155;
+
+  --text: #f1f5f9;
+  --text-secondary: #cbd5e1;
+  --text-muted: #8b9bb4;
+
+  --brand: #6366f1;
+  --brand-hover: #818cf8;
+  --brand-soft: rgba(99, 102, 241, 0.16);
+  --brand-border: rgba(129, 140, 248, 0.36);
+
+  --sev-high-soft: rgba(249, 115, 22, 0.16);
+  --sev-high-text: #fdba74;
+  --sev-high-border: rgba(249, 115, 22, 0.38);
+  --sev-med-soft: rgba(234, 179, 8, 0.14);
+  --sev-med-text: #fde047;
+  --sev-med-border: rgba(234, 179, 8, 0.34);
+  --sev-low-soft: rgba(148, 163, 184, 0.14);
+  --sev-low-text: #cbd5e1;
+  --sev-low-border: rgba(148, 163, 184, 0.28);
+
+  --kev-bg: rgba(244, 63, 94, 0.16);
+  --kev-fg: #fda4af;
+  --kev-border: rgba(244, 63, 94, 0.45);
+  --kev-dot: #fb7185;
+
+  --ok-soft: rgba(34, 197, 94, 0.14);
+  --ok-text: #4ade80;
+  --ok-border: rgba(34, 197, 94, 0.32);
+  --warn-soft: rgba(245, 158, 11, 0.14);
+  --warn-text: #fbbf24;
+  --warn-border: rgba(245, 158, 11, 0.34);
+  --danger-soft: rgba(239, 68, 68, 0.14);
+  --danger-text: #f87171;
+  --danger-border: rgba(239, 68, 68, 0.35);
+  --info-soft: rgba(99, 102, 241, 0.14);
+  --info-text: #a5b4fc;
+  --info-border: rgba(99, 102, 241, 0.34);
+
+  --shadow-pop: 0 16px 38px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.04);
+}
+
+@theme inline {
+  --font-sans: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-heading: var(--font-sans);
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-surface: var(--bg-surface);
+  --color-subtle: var(--bg-subtle);
+  --color-hover: var(--bg-hover);
+  --color-code: var(--bg-code);
+  --color-border-strong: var(--line-strong);
+  --color-text-secondary: var(--text-secondary);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-soft: var(--brand-soft);
+  --color-brand-border: var(--brand-border);
+
+  --color-sev-crit: var(--sev-crit-bg);
+  --color-sev-crit-fg: var(--sev-crit-fg);
+  --color-sev-high-soft: var(--sev-high-soft);
+  --color-sev-high-text: var(--sev-high-text);
+  --color-sev-high-border: var(--sev-high-border);
+  --color-sev-med-soft: var(--sev-med-soft);
+  --color-sev-med-text: var(--sev-med-text);
+  --color-sev-med-border: var(--sev-med-border);
+  --color-sev-low-soft: var(--sev-low-soft);
+  --color-sev-low-text: var(--sev-low-text);
+  --color-sev-low-border: var(--sev-low-border);
+
+  --color-kev-bg: var(--kev-bg);
+  --color-kev-fg: var(--kev-fg);
+  --color-kev-border: var(--kev-border);
+  --color-kev-dot: var(--kev-dot);
+
+  --color-ok-soft: var(--ok-soft);
+  --color-ok-text: var(--ok-text);
+  --color-ok-border: var(--ok-border);
+  --color-warn-soft: var(--warn-soft);
+  --color-warn-text: var(--warn-text);
+  --color-warn-border: var(--warn-border);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-text: var(--danger-text);
+  --color-danger-border: var(--danger-border);
+  --color-info-soft: var(--info-soft);
+  --color-info-text: var(--info-text);
+  --color-info-border: var(--info-border);
+
+  --shadow-pop: var(--shadow-pop);
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.7);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html,
+  body,
+  #root {
+    @apply h-full;
+  }
+  body {
+    @apply bg-background text-foreground font-sans text-sm antialiased;
+    line-height: 1.48;
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+}

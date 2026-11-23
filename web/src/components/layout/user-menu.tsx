@@ -1,0 +1,67 @@
+import { ChevronsUpDownIcon, LogOutIcon, MoonIcon, SettingsIcon, SunIcon } from 'lucide-react'
+import { useNavigate } from 'react-router'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { UserAvatar } from '@/components/layout/user-avatar'
+import { userScopeSummary } from '@/lib/domain'
+import { useAuth, useSession } from '@/providers/session'
+import { useTheme } from '@/providers/theme'
+
+export function UserMenu() {
+  const { me } = useSession()
+  const { logout } = useAuth()
+  const { theme, toggleTheme } = useTheme()
+  const navigate = useNavigate()
+  const meta = userScopeSummary(me)
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger className="flex w-full items-center gap-2.5 rounded-md p-2 text-left transition-colors outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-hover">
+        <UserAvatar initials={me.initials} role={meta.role} />
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-[13px] font-semibold">{me.name}</div>
+          <div className="truncate text-xs text-muted-foreground">{meta.short}</div>
+        </div>
+        <ChevronsUpDownIcon className="size-4 shrink-0 text-muted-foreground" />
+      </DropdownMenuTrigger>
+
+      <DropdownMenuContent side="top" align="start" sideOffset={6} className="w-(--radix-dropdown-menu-trigger-width) min-w-56">
+        <DropdownMenuLabel className="font-normal">
+          <div className="truncate text-[13px] font-semibold text-foreground">{me.name}</div>
+          <div className="truncate text-xs text-muted-foreground">{me.email}</div>
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => navigate('/configuracoes')}>
+          <SettingsIcon />
+          Configurações
+        </DropdownMenuItem>
+        {/* preventDefault mantém o menu aberto para ver o tema mudar */}
+        <DropdownMenuItem
+          onSelect={e => {
+            e.preventDefault()
+            toggleTheme()
+          }}
+        >
+          {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
+          {theme === 'dark' ? 'Tema claro' : 'Tema escuro'}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          onSelect={() => {
+            logout()
+            navigate('/login', { replace: true })
+          }}
+        >
+          <LogOutIcon />
+          Sair
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
