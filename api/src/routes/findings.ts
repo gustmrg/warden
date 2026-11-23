@@ -99,6 +99,21 @@ export async function findingRoutes(app: FastifyInstance) {
       }
     }
 
+    const allEvents = await db
+      .select()
+      .from(findingEvent)
+      .orderBy(findingEvent.createdAt)
+
+    const eventsByFinding = new Map<string, Array<{ date: string; text: string }>>()
+    for (const ev of allEvents) {
+      const list = eventsByFinding.get(ev.findingId) ?? []
+      list.push({
+        date: ev.createdAt.toISOString(),
+        text: ev.note ?? `${ev.eventType}${ev.toStatus ? ` → ${ev.toStatus}` : ''}`,
+      })
+      eventsByFinding.set(ev.findingId, list)
+    }
+
     const search = q.search?.trim().toLowerCase()
 
     const items = rows
@@ -113,7 +128,10 @@ export async function findingRoutes(app: FastifyInstance) {
           resolvedAt: r.finding.resolvedAt,
           dueAt: r.finding.dueAt,
           acceptedExpiresAt: r.finding.acceptedExpiresAt,
+          decidedBy: r.finding.decidedBy,
           justification: r.finding.justification,
+          externalIssueUrl: r.finding.externalIssueUrl,
+          events: eventsByFinding.get(r.finding.id) ?? [],
           package: {
             purl: r.pkg.purl,
             ecosystem: r.pkg.ecosystem,
@@ -131,11 +149,13 @@ export async function findingRoutes(app: FastifyInstance) {
             canonicalId: r.adv.canonicalId,
             aliases: r.adv.aliases,
             title: r.adv.title,
+            summary: r.adv.summary,
             severity: r.adv.severity,
             cvssScore: r.adv.cvssScore,
             cvssVector: r.adv.cvssVector,
             epss: r.adv.epss,
             inKev: r.adv.inKev,
+            publishedAt: r.adv.publishedAt,
             sourceUrl: r.adv.sourceUrl,
           },
         }

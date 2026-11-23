@@ -1,0 +1,302 @@
+import type {
+  Advisory,
+  Finding,
+  FindingStatus,
+  Group,
+  Project,
+  ProjectDependency,
+  ProjectToken,
+  Severity,
+  Source,
+} from '@/types/domain'
+import { formatDateTime } from '@/lib/dates'
+
+const API_BASE = ''
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    headers: {
+      ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+      ...init?.headers,
+    },
+  })
+  if (!res.ok) {
+    const text = await res.text().catch(() => '')
+    throw new Error(`Erro na API (${res.status}): ${text || res.statusText}`)
+  }
+  return (await res.json()) as T
+}
+
+// --- DTOs retornados pela API ---
+
+interface ApiProject {
+  id: string
+  groupId: string
+  groupName?: string
+  name: string
+  collectionMode: 'push' | 'pull'
+  scanIntervalHours: number
+  staleAfterDays: number | null
+  privatePackagePatterns: string[]
+  repoRef: string | null
+  lastEvaluatedAt: string | null
+  primaryEcosystem?: string | null
+  componentsCount?: number
+  latestSnapshot?: {
+    id: string
+    commitSha: string
+    receivedAt: string
+  } | null
+}
+
+interface ApiFinding {
+  id: string
+  projectId: string
+  projectName: string
+  status: 'open' | 'resolved' | 'accepted' | 'not_applicable' | 'withdrawn'
+  firstSeenAt: string
+  resolvedAt: string | null
+  dueAt: string | null
+  acceptedExpiresAt: string | null
+  decidedBy: string | null
+  justification: string | null
+  externalIssueUrl: string | null
+  events?: Array<{ date: string; text: string }>
+  package: {
+    purl: string
+    ecosystem: string
+    name: string
+    version: string
+    fixedVersion: string | null
+  }
+  component: {
+    isDirect: boolean
+    isDev: boolean
+    manifestPath: string
+    introducedBy: string | null
+  }
+  advisory: {
+    canonicalId: string
+    aliases: string[]
+    title: string
+    summary?: string
+    severity: Severity
+    cvssScore: number | null
+    cvssVector: string | null
+    epss: number | null
+    inKev: boolean
+    publishedAt?: string | null
+    sourceUrl: string | null
+  }
+}
+
+interface ApiSource {
+  source: string
+  lastSyncedAt: string
+  cursor: string | null
+}
+
+function mapStatus(s: ApiFinding['status']): FindingStatus {
+  if (s === 'not_applicable') return 'na'
+  return s
+}
+
+function mapInterval(h: number): 6 | 12 | 24 {
+  if (h === 6 || h === 12 || h === 24) return h
+  return 12
+}
+
+export async function fetchDashboardData(): Promise<{
+  groups: Group[]
+  projects: Project[]
+  findings: Finding[]
+  advisories: Record<string, Advisory>
+  sources: Source[]
+}> {
+  const [projRes, findRes, srcRes] = await Promise.all([
+    request<{ projects: ApiProject[] }>('/api/v1/projects'),
+    request<{ findings: ApiFinding[] }>('/api/v1/findings?status=all'),
+    request<{ sources: ApiSource[] }>('/api/v1/sources'),
+  ])
+
+  const groupMap = new Map<string, Group>()
+  const projects: Project[] = projRes.projects.map((p) => {
+    if (!groupMap.has(p.groupId)) {
+      groupMap.set(p.groupId, {
+        id: p.groupId,
+        name: p.groupName ?? 'Pessoal',
+        compliance: 'Piloto local',
+      })
+    }
+    return {
+      id: p.id,
+      group: p.groupId,
+      name: p.name,
+      eco: p.primaryEcosystem ?? '—',
+      provider: 'GitHub',
+      mode: p.collectionMode,
+      interval: mapInterval(p.scanIntervalHours),
+      owner: 'ana',
+      inventory: p.latestSnapshot?.receivedAt ?? '',
+      commit: p.latestSnapshot?.commitSha ? p.latestSnapshot.commitSha.slice(0, 7) : '—',
+      privatePatterns: (p.privatePackagePatterns ?? []).join(', '),
+      staleDays: p.staleAfterDays ?? 14,
+      repoRef: p.repoRef,
+      lastEvaluatedAt: p.lastEvaluatedAt,
+      componentsCount: p.componentsCount ?? 0,
+    }
+  })
+
+  const advisories: Record<string, Advisory> = {}
+  const findings: Finding[] = findRes.findings.map((f) => {
+    advisories[f.advisory.canonicalId] = {
+      title: f.advisory.title || f.advisory.canonicalId,
+      sev: f.advisory.severity,
+      cvss: f.advisory.cvssScore,
+      epss: f.advisory.epss ?? 0,
+      kev: f.advisory.inKev,
+      published: f.advisory.publishedAt ?? f.firstSeenAt,
+      aliases: f.advisory.aliases.filter((a) => a !== f.advisory.canonicalId),
+      text: f.advisory.summary || f.advisory.title || 'Sem descrição detalhada na fonte.',
+      sourceUrl: f.advisory.sourceUrl,
+    }
+
+    return {
+      id: f.id,
+      project: f.projectId,
+      adv: f.advisory.canonicalId,
+      pkg: f.package.name,
+      ver: f.package.version,
+      fix: f.package.fixedVersion ?? 'sem correção',
+      direct: f.component.isDirect,
+      dev: f.component.isDev,
+      via: f.component.introducedBy,
+      manifest: f.component.manifestPath || 'SBOM CycloneDX',
+      ticket: f.externalIssueUrl,
+      status: mapStatus(f.status),
+      seen: f.firstSeenAt,
+      resolved: f.resolvedAt ?? undefined,
+      by: f.decidedBy ?? undefined,
+      expires: f.acceptedExpiresAt ?? undefined,
+      why: f.justification ?? undefined,
+      events: f.events ?? [],
+    }
+  })
+
+  const syncByKey = new Map(srcRes.sources.map((s) => [s.source, s]))
+  const sources: Source[] = [
+    {
+      name: 'OSV.dev',
+      role: 'Base principal de vulnerabilidades por ecossistema (npm, NuGet, PyPI, Go, Maven, Cargo etc.)',
+      sync: syncByKey.has('osv') ? formatDateTime(syncByKey.get('osv')!.lastSyncedAt) : 'Ainda não sincronizada',
+      info: 'API REST (/v1/querybatch e /v1/vulns) · licença CC-BY-4.0',
+      synced: syncByKey.has('osv'),
+    },
+    {
+      name: 'CISA KEV',
+      role: 'Catálogo de vulnerabilidades com exploração ativa confirmada',
+      sync: syncByKey.has('cisa_kev') ? formatDateTime(syncByKey.get('cisa_kev')!.lastSyncedAt) : 'Ainda não sincronizada',
+      info: syncByKey.get('cisa_kev')?.cursor ? `Catálogo ${syncByKey.get('cisa_kev')!.cursor}` : 'Feed JSON público',
+      synced: syncByKey.has('cisa_kev'),
+    },
+    {
+      name: 'EPSS (FIRST.org)',
+      role: 'Probabilidade de exploração nos próximos 30 dias (indexado por CVE)',
+      sync: syncByKey.has('epss') ? formatDateTime(syncByKey.get('epss')!.lastSyncedAt) : 'Ainda não sincronizada',
+      info: 'api.first.org/data/v1/epss',
+      synced: syncByKey.has('epss'),
+    },
+  ]
+
+  return {
+    groups: Array.from(groupMap.values()),
+    projects,
+    findings,
+    advisories,
+    sources,
+  }
+}
+
+export async function createProjectApi(input: {
+  name: string
+  repoRef?: string
+  scanIntervalHours?: 6 | 12 | 24
+  staleAfterDays?: number
+  privatePackagePatterns?: string[]
+}) {
+  return request<{
+    project: ApiProject
+    ingestToken: { id: string; name: string; tokenPrefix: string; token: string }
+  }>('/api/v1/projects', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+export async function updateProjectApi(
+  id: string,
+  input: {
+    collectionMode?: 'push' | 'pull'
+    scanIntervalHours?: 6 | 12 | 24
+    staleAfterDays?: number
+    privatePackagePatterns?: string[]
+  },
+) {
+  return request<{ project: ApiProject }>(`/api/v1/projects/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  })
+}
+
+export async function fetchProjectDetailApi(id: string) {
+  return request<{
+    project: ApiProject
+    latestSnapshot: { id: string; commitSha: string; receivedAt: string } | null
+    tokens: ProjectToken[]
+  }>(`/api/v1/projects/${id}`)
+}
+
+export async function fetchProjectDependenciesApi(id: string) {
+  return request<{
+    commitSha: string | null
+    receivedAt: string | null
+    total: number
+    dependencies: ProjectDependency[]
+  }>(`/api/v1/projects/${id}/dependencies`)
+}
+
+export async function createProjectTokenApi(projectId: string, name = 'ci') {
+  return request<{ id: string; name: string; tokenPrefix: string; token: string }>(
+    `/api/v1/projects/${projectId}/tokens`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    },
+  )
+}
+
+export async function revokeProjectTokenApi(projectId: string, tokenId: string) {
+  return request<{ revoked: boolean; id: string }>(`/api/v1/projects/${projectId}/tokens/${tokenId}`, {
+    method: 'DELETE',
+  })
+}
+
+export async function triageFindingApi(
+  findingId: string,
+  payload:
+    | { status: 'accepted'; justification: string; acceptedExpiresAt: string; decidedBy: string }
+    | { status: 'not_applicable'; justification: string; decidedBy: string }
+    | { status: 'open'; note?: string },
+) {
+  return request<{ finding: unknown }>(`/api/v1/findings/${findingId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function triggerSyncApi() {
+  return request<{ syncedProjects: number; results: unknown[] }>('/api/v1/sync', {
+    method: 'POST',
+  })
+}

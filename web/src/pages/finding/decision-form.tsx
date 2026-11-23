@@ -10,7 +10,7 @@ import { STATUS_LABEL, maxAcceptDays } from '@/lib/domain'
 import { useSession } from '@/providers/session'
 import type { Finding } from '@/types/domain'
 
-const why = z.string().trim().min(1, 'A justificativa é obrigatória.')
+const why = z.string().trim().min(5, 'A justificativa deve ter ao menos 5 caracteres.')
 
 function acceptedSchema(maxDate: string) {
   return z.object({
@@ -18,8 +18,8 @@ function acceptedSchema(maxDate: string) {
     why,
     expires: z.iso
       .date('Informe uma data válida.')
-      .refine(d => d > TODAY_ISO, 'A data precisa ser futura.')
-      .refine(d => d <= maxDate, `A política permite no máximo até ${formatDate(maxDate)}.`),
+      .refine((d) => d > TODAY_ISO, 'A data precisa ser futura.')
+      .refine((d) => d <= maxDate, `A política permite no máximo até ${formatDate(maxDate)}.`),
   })
 }
 
@@ -37,8 +37,9 @@ export function DecisionForm({ finding, status, onDone }: DecisionFormProps) {
   const maxDate = addDays(TODAY_ISO, maxDays)
   const [form, setForm] = useState({ why: '', expires: maxDate })
   const [errors, setErrors] = useState<{ why?: string; expires?: string }>({})
+  const [submitting, setSubmitting] = useState(false)
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault()
     const result =
       status === 'accepted'
@@ -46,13 +47,18 @@ export function DecisionForm({ finding, status, onDone }: DecisionFormProps) {
         : naSchema.safeParse({ status, why: form.why })
 
     if (!result.success) {
-      const messageFor = (field: string) => result.error.issues.find(i => i.path[0] === field)?.message
+      const messageFor = (field: string) => result.error.issues.find((i) => i.path[0] === field)?.message
       setErrors({ why: messageFor('why'), expires: messageFor('expires') })
       return
     }
-    decide(finding.id, result.data)
-    toast.success('Decisão registrada na trilha de auditoria')
-    onDone()
+    setSubmitting(true)
+    try {
+      await decide(finding.id, result.data)
+      toast.success('Decisão registrada na trilha de auditoria')
+      onDone()
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
@@ -65,7 +71,7 @@ export function DecisionForm({ finding, status, onDone }: DecisionFormProps) {
               autoFocus
               placeholder="Explique o contexto técnico ou medida mitigadora..."
               value={form.why}
-              onChange={e => setForm(f => ({ ...f, why: e.target.value }))}
+              onChange={(e) => setForm((f) => ({ ...f, why: e.target.value }))}
               aria-invalid={!!errors.why}
               className="min-h-19"
             />
@@ -79,7 +85,7 @@ export function DecisionForm({ finding, status, onDone }: DecisionFormProps) {
                 min={addDays(TODAY_ISO, 1)}
                 max={maxDate}
                 value={form.expires}
-                onChange={e => setForm(f => ({ ...f, expires: e.target.value }))}
+                onChange={(e) => setForm((f) => ({ ...f, expires: e.target.value }))}
                 aria-invalid={!!errors.expires}
               />
               <p className={`mt-1.25 text-[11.5px] ${errors.expires ? 'text-danger-text' : 'text-muted-foreground'}`}>
@@ -89,8 +95,8 @@ export function DecisionForm({ finding, status, onDone }: DecisionFormProps) {
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="submit" size="lg">
-            Confirmar
+          <Button type="submit" size="lg" disabled={submitting}>
+            {submitting ? 'Salvando...' : 'Confirmar'}
           </Button>
           <Button type="button" variant="outline" size="lg" onClick={onDone}>
             Cancelar

@@ -14,8 +14,10 @@ import type { Finding, Project } from '@/types/domain'
 
 export function FindingPage() {
   const { id } = useParams()
-  const { me, myFindings, reopen } = useSession()
+  const { me, myFindings, loading, reopen } = useSession()
   const [deciding, setDeciding] = useState<'accepted' | 'na' | null>(null)
+
+  if (loading) return null
 
   const f = myFindings.find(x => x.id === id)
   if (!f) return <Navigate to="/fila" replace />
@@ -155,7 +157,13 @@ function FindingDetails({ finding: f, project: p }: { finding: Finding; project:
         Presente no inventário do commit <Mono>{p.commit}</Mono>, recebido em {formatDate(p.inventory)}
       </DetailItem>
       <DetailItem label="Aviso canônico">
-        {f.adv}
+        {a.sourceUrl ? (
+          <a href={a.sourceUrl} target="_blank" rel="noreferrer" className="text-primary hover:underline">
+            {f.adv}
+          </a>
+        ) : (
+          f.adv
+        )}
         {a.aliases.length > 0 && <span className="text-[12.5px] text-muted-foreground"> (aliases: {a.aliases.join(', ')})</span>} · publicado em{' '}
         {formatDate(a.published)} · fonte OSV.dev
       </DetailItem>

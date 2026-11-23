@@ -1,12 +1,12 @@
 import { Navigate, useNavigate, useParams } from 'react-router'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Breadcrumb, Note, PageHeader } from '@/components/page'
+import { Breadcrumb, Empty, ListCard, Note, PageHeader } from '@/components/page'
 import { InventoryAge } from '@/components/inventory-age'
 import { AccessTab } from '@/pages/project/access-tab'
 import { ConfigTab } from '@/pages/project/config-tab'
 import { DependenciesTab } from '@/pages/project/dependencies-tab'
 import { VulnerabilitiesTab } from '@/pages/project/vulnerabilities-tab'
-import { daysAgo, formatDate } from '@/lib/dates'
+import { daysAgo, formatDate, formatDateTime } from '@/lib/dates'
 import { getGroup, hasRole, isStale } from '@/lib/domain'
 import { useSession } from '@/providers/session'
 
@@ -19,14 +19,22 @@ const TABS = [
 
 export function ProjectPage() {
   const { id, tab } = useParams()
-  const { me, myProjects } = useSession()
+  const { me, myProjects, loading } = useSession()
   const navigate = useNavigate()
 
-  const p = myProjects.find(x => x.id === id)
+  if (loading) {
+    return (
+      <ListCard>
+        <Empty>Carregando projeto...</Empty>
+      </ListCard>
+    )
+  }
+
+  const p = myProjects.find((x) => x.id === id)
   if (!p) return <Navigate to="/projetos" replace />
 
-  const tabs = TABS.filter(t => !t.maintainerOnly || hasRole(me, p, 'maintainer'))
-  const active = tabs.find(t => t.slug === tab)?.slug ?? 'vulnerabilidades'
+  const tabs = TABS.filter((t) => !t.maintainerOnly || hasRole(me, p, 'maintainer'))
+  const active = tabs.find((t) => t.slug === tab)?.slug ?? 'vulnerabilidades'
   const age = daysAgo(p.inventory)
 
   return (
@@ -36,21 +44,21 @@ export function ProjectPage() {
         title={p.name}
         sub={
           <>
-            {p.eco} · {p.provider} · Último inventário: {formatDate(p.inventory)} (<InventoryAge project={p} />) · Última consulta às fontes:
-            hoje, 06:00
+            {p.eco} · {p.provider} · Último inventário: {p.inventory ? formatDate(p.inventory) : 'nenhum'} (
+            <InventoryAge project={p} />) · Última consulta às fontes: {formatDateTime(p.lastEvaluatedAt)}
           </>
         }
       />
       {isStale(p) && (
         <Note tone="warn">
-          O inventário tem {age} dias (acima do limite de {p.staleDays} dias). As fontes foram consultadas hoje, mas contra um build
-          antigo: dependências adicionadas depois não estão sendo avaliadas.
+          O inventário tem {age} dias (acima do limite de {p.staleDays} dias). As fontes foram consultadas, mas contra um build antigo:
+          dependências adicionadas depois não estão sendo avaliadas.
         </Note>
       )}
 
-      <Tabs value={active} onValueChange={slug => navigate(`/projetos/${p.id}/${slug}`, { replace: true })} className="gap-3.5">
+      <Tabs value={active} onValueChange={(slug) => navigate(`/projetos/${p.id}/${slug}`, { replace: true })} className="gap-3.5">
         <TabsList variant="line" className="h-auto! w-full flex-wrap justify-start rounded-none border-b p-0">
-          {tabs.map(t => (
+          {tabs.map((t) => (
             <TabsTrigger
               key={t.slug}
               value={t.slug}

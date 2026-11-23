@@ -1,8 +1,9 @@
-import { createContext, useContext, useMemo, useState, type ReactNode } from 'react'
-import { initialFindings, users } from '@/mocks/data'
-import { TODAY_ISO, formatDate } from '@/lib/dates'
-import { STATUS_LABEL, visibleProjects } from '@/lib/domain'
-import type { Finding, Project, User } from '@/types/domain'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { toast } from 'sonner'
+import { users } from '@/mocks/data'
+import { fetchDashboardData, triageFindingApi } from '@/lib/api'
+import { setRuntimeCatalog, visibleProjects } from '@/lib/domain'
+import type { Finding, Group, Project, Source, User } from '@/types/domain'
 
 export type Decision = { status: 'accepted'; why: string; expires: string } | { status: 'na'; why: string }
 
@@ -12,10 +13,15 @@ interface SessionContextValue {
   user: User | null
   login: (id: string) => void
   logout: () => void
-  /** Todos os achados (a API filtraria por permissão; aqui o filtro fica em `myFindings`). */
+  groups: Group[]
+  projects: Project[]
   findings: Finding[]
-  decide: (findingId: string, decision: Decision) => void
-  reopen: (findingId: string) => void
+  sources: Source[]
+  loading: boolean
+  apiError: string | null
+  refresh: () => Promise<void>
+  decide: (findingId: string, decision: Decision) => Promise<void>
+  reopen: (findingId: string) => Promise<void>
 }
 
 const SessionContext = createContext<SessionContextValue | null>(null)
@@ -23,9 +29,9 @@ const SessionContext = createContext<SessionContextValue | null>(null)
 function readStoredUser(): User | null {
   try {
     const id = localStorage.getItem(STORAGE_KEY)
-    return users.find(u => u.id === id) ?? null
+    return users.find((u) => u.id === id) ?? users[0] ?? null
   } catch {
-    return null
+    return users[0] ?? null
   }
 }
 
@@ -34,21 +40,47 @@ function storeUser(id: string | null) {
     if (id) localStorage.setItem(STORAGE_KEY, id)
     else localStorage.removeItem(STORAGE_KEY)
   } catch {
-    // armazenamento indisponível: a sessão vale até o refresh
+    // armazenamento indisponível
   }
 }
 
-/**
- * Sessão simulada até existir login OIDC: o usuário é escolhido na tela de login
- * e as decisões de triagem ficam só em memória (compartilhadas entre usuários, como numa API).
- */
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(readStoredUser)
-  const [findings, setFindings] = useState<Finding[]>(initialFindings)
+  const [groups, setGroups] = useState<Group[]>([])
+  const [projects, setProjects] = useState<Project[]>([])
+  const [findings, setFindings] = useState<Finding[]>([])
+  const [sources, setSources] = useState<Source[]>([])
+  const [loading, setLoading] = useState(true)
+  const [apiError, setApiError] = useState<string | null>(null)
+
+  const refresh = useCallback(async () => {
+    try {
+      const data = await fetchDashboardData()
+      setRuntimeCatalog({
+        projects: data.projects,
+        groups: data.groups,
+        advisories: data.advisories,
+      })
+      setGroups(data.groups)
+      setProjects(data.projects)
+      setFindings(data.findings)
+      setSources(data.sources)
+      setApiError(null)
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Erro ao carregar dados da API'
+      setApiError(msg)
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void refresh()
+  }, [refresh])
 
   const login = (id: string) => {
     storeUser(id)
-    setUser(users.find(u => u.id === id) ?? null)
+    setUser(users.find((u) => u.id === id) ?? null)
   }
 
   const logout = () => {
@@ -56,31 +88,48 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setUser(null)
   }
 
-  const appendEvent = (id: string, change: (f: Finding, actor: User) => Partial<Finding>, text: (actor: User) => string) => {
+  const decide = async (id: string, d: Decision) => {
     if (!user) return
-    setFindings(list =>
-      list.map(f => (f.id === id ? { ...f, ...change(f, user), events: [...f.events, { date: TODAY_ISO, text: text(user) }] } : f)),
-    )
+    try {
+      if (d.status === 'accepted') {
+        await triageFindingApi(id, {
+          status: 'accepted',
+          justification: d.why,
+          acceptedExpiresAt: new Date(`${d.expires}T23:59:59Z`).toISOString(),
+          decidedBy: user.name,
+        })
+      } else {
+        await triageFindingApi(id, {
+          status: 'not_applicable',
+          justification: d.why,
+          decidedBy: user.name,
+        })
+      }
+      await refresh()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Erro ao salvar decisão')
+      throw err
+    }
   }
 
-  const decide = (id: string, d: Decision) => {
-    const expires = d.status === 'accepted' ? d.expires : undefined
-    const suffix = expires ? ` (expira em ${formatDate(expires)})` : ''
-    appendEvent(
-      id,
-      (_, actor) => ({ status: d.status, why: d.why, by: actor.id, expires }),
-      actor => `${STATUS_LABEL[d.status]} por ${actor.name}${suffix}`,
-    )
+  const reopen = async (id: string) => {
+    if (!user) return
+    try {
+      await triageFindingApi(id, { status: 'open', note: `Reaberta por ${user.name}` })
+      await refresh()
+      toast.success('Vulnerabilidade reaberta')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Erro ao reabrir vulnerabilidade')
+    }
   }
 
-  const reopen = (id: string) =>
-    appendEvent(
-      id,
-      () => ({ status: 'open', why: undefined, by: undefined, expires: undefined }),
-      actor => `Reaberta por ${actor.name}`,
-    )
-
-  return <SessionContext.Provider value={{ user, login, logout, findings, decide, reopen }}>{children}</SessionContext.Provider>
+  return (
+    <SessionContext.Provider
+      value={{ user, login, logout, groups, projects, findings, sources, loading, apiError, refresh, decide, reopen }}
+    >
+      {children}
+    </SessionContext.Provider>
+  )
 }
 
 function useSessionContext() {
@@ -101,13 +150,26 @@ export function useSession(): Omit<SessionContextValue, 'user' | 'login' | 'logo
   myProjects: Project[]
   myFindings: Finding[]
 } {
-  const { user, findings, decide, reopen } = useSessionContext()
-  const myProjects = useMemo(() => (user ? visibleProjects(user) : []), [user])
+  const { user, groups, projects, findings, sources, loading, apiError, refresh, decide, reopen } = useSessionContext()
+  const myProjects = useMemo(() => (user ? visibleProjects(user, projects) : []), [user, projects])
   const myFindings = useMemo(() => {
-    const ids = new Set(myProjects.map(p => p.id))
-    return findings.filter(f => ids.has(f.project))
+    const ids = new Set(myProjects.map((p) => p.id))
+    return findings.filter((f) => ids.has(f.project))
   }, [findings, myProjects])
 
   if (!user) throw new Error('useSession exige um usuário logado')
-  return { me: user, findings, myProjects, myFindings, decide, reopen }
+  return {
+    me: user,
+    groups,
+    projects,
+    findings,
+    sources,
+    loading,
+    apiError,
+    refresh,
+    myProjects,
+    myFindings,
+    decide,
+    reopen,
+  }
 }

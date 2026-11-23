@@ -7,7 +7,6 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { ALL, FilterSelect } from '@/components/filter-select'
 import { Empty, ListCard, Muted, Mono, PageHeader, Row, RowSide, RowTitle, SectionTitle, Stat, Stats } from '@/components/page'
 import { KevTag, SeverityTag, Tag } from '@/components/tags'
-import { groups } from '@/mocks/data'
 import { daysUntil, formatDate } from '@/lib/dates'
 import { getAdvisory, getGroup, getProject, getUser, isOverdue, slaInfo } from '@/lib/domain'
 import { useSession } from '@/providers/session'
@@ -16,7 +15,7 @@ import type { Finding, Severity } from '@/types/domain'
 const COUNTED_SEVERITIES: Severity[] = ['critical', 'high', 'medium']
 
 export function ReportsPage() {
-  const { myProjects, findings } = useSession()
+  const { groups, myProjects, findings } = useSession()
   const [params, setParams] = useSearchParams()
   const groupFilter = params.get('cliente') ?? ALL
 

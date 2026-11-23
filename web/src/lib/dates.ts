@@ -1,11 +1,27 @@
-// Data fixa enquanto o painel usa dados mock: os cálculos de SLA e "há N dias" dependem dela.
-export const TODAY_ISO = '2026-11-23'
-const TODAY = new Date(`${TODAY_ISO}T09:00:00`)
 const DAY_MS = 864e5
 
-const toDate = (iso: string) => new Date(`${iso}T09:00:00`)
+export const TODAY_ISO = new Date().toISOString().slice(0, 10)
 
-export const formatDate = (iso: string) => iso.split('-').reverse().join('/')
+const toDateOnly = (iso: string) => iso.slice(0, 10)
+const toDate = (iso: string) => new Date(`${toDateOnly(iso)}T09:00:00`)
+
+export function formatDate(iso: string | null | undefined): string {
+  if (!iso) return '—'
+  return toDateOnly(iso).split('-').reverse().join('/')
+}
+
+export function formatDateTime(iso: string | null | undefined): string {
+  if (!iso) return 'Nunca'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return formatDate(iso)
+  return d.toLocaleString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
 
 export function addDays(iso: string, days: number): string {
   const d = toDate(iso)
@@ -13,12 +29,22 @@ export function addDays(iso: string, days: number): string {
   return d.toISOString().slice(0, 10)
 }
 
-export const daysAgo = (iso: string) => Math.round((TODAY.getTime() - toDate(iso).getTime()) / DAY_MS)
-export const daysUntil = (iso: string) => Math.round((toDate(iso).getTime() - TODAY.getTime()) / DAY_MS)
+export function daysAgo(iso: string | null | undefined): number {
+  if (!iso) return 0
+  const today = toDate(TODAY_ISO)
+  return Math.round((today.getTime() - toDate(iso).getTime()) / DAY_MS)
+}
 
-export function relativeDay(iso: string): string {
+export function daysUntil(iso: string | null | undefined): number {
+  if (!iso) return 0
+  const today = toDate(TODAY_ISO)
+  return Math.round((toDate(iso).getTime() - today.getTime()) / DAY_MS)
+}
+
+export function relativeDay(iso: string | null | undefined): string {
+  if (!iso) return 'sem inventário'
   const n = daysAgo(iso)
-  if (n === 0) return 'hoje'
+  if (n <= 0) return 'hoje'
   if (n === 1) return 'ontem'
   return `há ${n} dias`
 }

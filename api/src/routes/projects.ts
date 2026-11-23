@@ -1,9 +1,17 @@
-import { desc, eq, isNull } from 'drizzle-orm'
+import { desc, eq } from 'drizzle-orm'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { ensureDefaultTenant } from '../db/bootstrap.js'
 import { db } from '../db/index.js'
-import { finding, ingestToken, project, snapshot } from '../db/schema.js'
+import {
+  clientGroup,
+  finding,
+  ingestToken,
+  packageVersion,
+  project,
+  snapshot,
+  snapshotComponent,
+} from '../db/schema.js'
 import { createIngestToken } from '../services/tokens.js'
 
 const createProjectSchema = z.object({
@@ -14,16 +22,32 @@ const createProjectSchema = z.object({
   privatePackagePatterns: z.array(z.string()).default([]),
 })
 
+const updateProjectSchema = z.object({
+  name: z.string().min(1).max(120).optional(),
+  repoRef: z.string().max(200).nullable().optional(),
+  collectionMode: z.enum(['push', 'pull']).optional(),
+  scanIntervalHours: z.union([z.literal(6), z.literal(12), z.literal(24)]).optional(),
+  staleAfterDays: z.number().int().min(1).max(365).optional(),
+  privatePackagePatterns: z.array(z.string()).optional(),
+})
+
 const createTokenSchema = z.object({
   name: z.string().min(1).max(80).default('ci'),
 })
 
 export async function projectRoutes(app: FastifyInstance) {
   app.get('/api/v1/projects', async () => {
-    const projects = await db.select().from(project).orderBy(desc(project.createdAt))
+    const rows = await db
+      .select({
+        project,
+        groupName: clientGroup.name,
+      })
+      .from(project)
+      .innerJoin(clientGroup, eq(clientGroup.id, project.groupId))
+      .orderBy(desc(project.createdAt))
 
     const enriched = await Promise.all(
-      projects.map(async (p) => {
+      rows.map(async ({ project: p, groupName }) => {
         const [latestSnap] = await db
           .select({
             id: snapshot.id,
@@ -35,6 +59,29 @@ export async function projectRoutes(app: FastifyInstance) {
           .orderBy(desc(snapshot.receivedAt))
           .limit(1)
 
+        let primaryEcosystem: string | null = null
+        let componentsCount = 0
+        if (latestSnap) {
+          const comps = await db
+            .select({ ecosystem: packageVersion.ecosystem })
+            .from(snapshotComponent)
+            .innerJoin(packageVersion, eq(packageVersion.id, snapshotComponent.packageVersionId))
+            .where(eq(snapshotComponent.snapshotId, latestSnap.id))
+
+          componentsCount = comps.length
+          const ecoCounts = new Map<string, number>()
+          for (const c of comps) {
+            ecoCounts.set(c.ecosystem, (ecoCounts.get(c.ecosystem) ?? 0) + 1)
+          }
+          let maxCount = 0
+          for (const [eco, count] of ecoCounts) {
+            if (count > maxCount) {
+              maxCount = count
+              primaryEcosystem = eco
+            }
+          }
+        }
+
         const openFindings = await db
           .select({ id: finding.id })
           .from(finding)
@@ -42,6 +89,9 @@ export async function projectRoutes(app: FastifyInstance) {
 
         return {
           ...p,
+          groupName,
+          primaryEcosystem,
+          componentsCount,
           latestSnapshot: latestSnap ?? null,
           totalFindings: openFindings.length,
         }
@@ -77,7 +127,7 @@ export async function projectRoutes(app: FastifyInstance) {
     const { record: tokenRecord, rawToken } = await createIngestToken(created.id, 'default')
 
     return reply.status(201).send({
-      project: created,
+      project: { ...created, groupName: group.name },
       ingestToken: {
         id: tokenRecord.id,
         name: tokenRecord.name,
@@ -85,6 +135,23 @@ export async function projectRoutes(app: FastifyInstance) {
         token: rawToken, // retornado apenas na criação
       },
     })
+  })
+
+  app.patch('/api/v1/projects/:id', async (req, reply) => {
+    const { id } = req.params as { id: string }
+    const parsed = updateProjectSchema.safeParse(req.body)
+    if (!parsed.success) {
+      return reply.status(400).send({ error: 'Payload inválido', details: parsed.error.flatten() })
+    }
+
+    const [updated] = await db
+      .update(project)
+      .set(parsed.data)
+      .where(eq(project.id, id))
+      .returning()
+
+    if (!updated) return reply.status(404).send({ error: 'Projeto não encontrado' })
+    return { project: updated }
   })
 
   app.get('/api/v1/projects/:id', async (req, reply) => {
@@ -113,6 +180,62 @@ export async function projectRoutes(app: FastifyInstance) {
       .limit(1)
 
     return { project: proj, latestSnapshot: latestSnapshot ?? null, tokens }
+  })
+
+  app.get('/api/v1/projects/:id/dependencies', async (req, reply) => {
+    const { id } = req.params as { id: string }
+    const [proj] = await db.select().from(project).where(eq(project.id, id)).limit(1)
+    if (!proj) return reply.status(404).send({ error: 'Projeto não encontrado' })
+
+    const [latestSnap] = await db
+      .select()
+      .from(snapshot)
+      .where(eq(snapshot.projectId, id))
+      .orderBy(desc(snapshot.receivedAt))
+      .limit(1)
+
+    if (!latestSnap) {
+      return { commitSha: null, receivedAt: null, total: 0, dependencies: [] }
+    }
+
+    const comps = await db
+      .select({
+        component: snapshotComponent,
+        pkg: packageVersion,
+      })
+      .from(snapshotComponent)
+      .innerJoin(packageVersion, eq(packageVersion.id, snapshotComponent.packageVersionId))
+      .where(eq(snapshotComponent.snapshotId, latestSnap.id))
+
+    const activeFindings = await db
+      .select({ packageVersionId: finding.packageVersionId, status: finding.status })
+      .from(finding)
+      .where(eq(finding.projectId, id))
+
+    const affectedPkgIds = new Set(
+      activeFindings.filter((f) => f.status !== 'resolved' && f.status !== 'withdrawn').map((f) => f.packageVersionId),
+    )
+
+    const dependencies = comps
+      .map(({ component, pkg }) => ({
+        purl: pkg.purl,
+        ecosystem: pkg.ecosystem,
+        name: pkg.name,
+        version: pkg.version,
+        isDirect: component.isDirect,
+        isDev: component.isDev,
+        manifestPath: component.manifestPath,
+        introducedBy: component.introducedBy,
+        affected: affectedPkgIds.has(pkg.id),
+      }))
+      .sort((a, b) => Number(b.affected) - Number(a.affected) || Number(b.isDirect) - Number(a.isDirect) || a.name.localeCompare(b.name))
+
+    return {
+      commitSha: latestSnap.commitSha,
+      receivedAt: latestSnap.receivedAt,
+      total: dependencies.length,
+      dependencies,
+    }
   })
 
   app.post('/api/v1/projects/:id/tokens', async (req, reply) => {

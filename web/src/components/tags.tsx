@@ -12,6 +12,7 @@ const TONES = {
   high: 'bg-sev-high-soft text-sev-high-text border-sev-high-border',
   medium: 'bg-sev-med-soft text-sev-med-text border-sev-med-border',
   low: 'bg-sev-low-soft text-sev-low-text border-sev-low-border',
+  unknown: 'bg-subtle text-muted-foreground border-border font-medium',
   kev: 'bg-kev-bg text-kev-fg border-kev-border tracking-wide before:size-1.5 before:rounded-full before:bg-kev-dot',
   danger: 'bg-danger-soft text-danger-text border-danger-border',
   warn: 'bg-warn-soft text-warn-text border-warn-border',
@@ -48,7 +49,13 @@ export function KevTag({ advisory, children }: { advisory?: Advisory; children?:
   )
 }
 
-const STATUS_TONE: Record<FindingStatus, TagTone> = { open: 'neutral', resolved: 'ok', accepted: 'info', na: 'muted' }
+const STATUS_TONE: Record<FindingStatus, TagTone> = {
+  open: 'neutral',
+  resolved: 'ok',
+  accepted: 'info',
+  na: 'muted',
+  withdrawn: 'muted',
+}
 
 export function StatusTag({ status }: { status: FindingStatus }) {
   return <Tag tone={STATUS_TONE[status]}>{STATUS_LABEL[status]}</Tag>

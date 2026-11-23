@@ -1,7 +1,7 @@
-export type Severity = 'critical' | 'high' | 'medium' | 'low'
-export type FindingStatus = 'open' | 'resolved' | 'accepted' | 'na'
+export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'unknown'
+export type FindingStatus = 'open' | 'resolved' | 'accepted' | 'na' | 'withdrawn'
 export type Role = 'admin' | 'maintainer' | 'reader'
-export type Ecosystem = 'NuGet' | 'npm' | 'Maven' | 'Go' | 'PyPI'
+export type Ecosystem = string
 export type Provider = 'GitHub' | 'GitLab'
 export type CollectMode = 'push' | 'pull'
 
@@ -24,6 +24,9 @@ export interface Project {
   commit: string
   privatePatterns: string
   staleDays: number
+  repoRef?: string | null
+  lastEvaluatedAt?: string | null
+  componentsCount?: number
 }
 
 export type RoleAssignment =
@@ -47,6 +50,7 @@ export interface Advisory {
   published: string
   aliases: string[]
   text: string
+  sourceUrl?: string | null
 }
 
 export interface AuditEvent {
@@ -78,6 +82,27 @@ export interface Finding {
 /** [nome, versão, direta, dev] */
 export type CleanDependency = [string, string, boolean, boolean]
 
+export interface ProjectDependency {
+  purl: string
+  ecosystem: string
+  name: string
+  version: string
+  isDirect: boolean
+  isDev: boolean
+  manifestPath: string
+  introducedBy: string | null
+  affected: boolean
+}
+
+export interface ProjectToken {
+  id: string
+  name: string
+  tokenPrefix: string
+  lastUsedAt: string | null
+  revokedAt: string | null
+  createdAt: string
+}
+
 export interface Channel {
   id: string
   type: 'Slack' | 'Discord'
@@ -97,6 +122,7 @@ export interface Source {
   role: string
   sync: string
   info: string
+  synced?: boolean
 }
 
 export interface LeakedSecret {
