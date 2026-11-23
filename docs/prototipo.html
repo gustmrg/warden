@@ -1,0 +1,1485 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Warden — Monitor de Vulnerabilidades</title>
+<style>
+  /* ==========================================================================
+     Warden Design System — Tokens semânticos (Indigo/Cobalt + Slate neutro)
+     ========================================================================== */
+  :root {
+    color-scheme: light;
+    /* Superfícies */
+    --bg-canvas: #f4f6f9;
+    --bg-surface: #ffffff;
+    --bg-subtle: #eef1f6;
+    --bg-hover: #f1f5f9;
+    --bg-popover: #ffffff;
+    --bg-code: #f1f5f9;
+
+    /* Bordas */
+    --border: #e2e8f0;
+    --border-strong: #cbd5e1;
+
+    /* Tipografia */
+    --text: #0f172a;
+    --text-secondary: #334155;
+    --text-muted: #64748b;
+
+    /* Marca (Indigo / Cobalt) */
+    --brand: #4f46e5;
+    --brand-hover: #4338ca;
+    --brand-fg: #ffffff;
+    --brand-soft: #eef2ff;
+    --brand-border: #c7d2fe;
+
+    /* Severidades (cada nível com matiz próprio) */
+    --sev-crit-bg: #dc2626;
+    --sev-crit-fg: #ffffff;
+    --sev-crit-soft: #fef2f2;
+    --sev-crit-text: #b91c1c;
+    --sev-crit-border: #fecaca;
+
+    --sev-high-soft: #fff7ed;
+    --sev-high-text: #c2410c;
+    --sev-high-border: #fed7aa;
+
+    --sev-med-soft: #fefce8;
+    --sev-med-text: #a16207;
+    --sev-med-border: #fde68a;
+
+    --sev-low-soft: #f1f5f9;
+    --sev-low-text: #475569;
+    --sev-low-border: #cbd5e1;
+
+    /* KEV */
+    --kev-bg: #fff1f2;
+    --kev-fg: #be123c;
+    --kev-border: #fda4af;
+    --kev-dot: #e11d48;
+
+    /* Estados semânticos */
+    --ok-soft: #f0fdf4;
+    --ok-text: #15803d;
+    --ok-border: #bbf7d0;
+
+    --warn-soft: #fffbeb;
+    --warn-text: #b45309;
+    --warn-border: #fde68a;
+
+    --danger-soft: #fef2f2;
+    --danger-text: #dc2626;
+    --danger-border: #fecaca;
+
+    --info-soft: #eff6ff;
+    --info-text: #1d4ed8;
+    --info-border: #bfdbfe;
+
+    /* Sombras e raios */
+    --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+    --shadow-pop: 0 12px 32px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
+    --r: 10px;
+    --r-sm: 7px;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  }
+
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg-canvas: #0b0f17;
+    --bg-surface: #121824;
+    --bg-subtle: #1a2232;
+    --bg-hover: #1d2638;
+    --bg-popover: #171f2e;
+    --bg-code: #0f1520;
+
+    --border: #232d40;
+    --border-strong: #334155;
+
+    --text: #f1f5f9;
+    --text-secondary: #cbd5e1;
+    --text-muted: #8b9bb4;
+
+    --brand: #6366f1;
+    --brand-hover: #818cf8;
+    --brand-fg: #ffffff;
+    --brand-soft: rgba(99, 102, 241, 0.16);
+    --brand-border: rgba(129, 140, 248, 0.36);
+
+    --sev-crit-bg: #dc2626;
+    --sev-crit-fg: #ffffff;
+    --sev-crit-soft: rgba(239, 68, 68, 0.16);
+    --sev-crit-text: #fca5a5;
+    --sev-crit-border: rgba(239, 68, 68, 0.38);
+
+    --sev-high-soft: rgba(249, 115, 22, 0.16);
+    --sev-high-text: #fdba74;
+    --sev-high-border: rgba(249, 115, 22, 0.38);
+
+    --sev-med-soft: rgba(234, 179, 8, 0.14);
+    --sev-med-text: #fde047;
+    --sev-med-border: rgba(234, 179, 8, 0.34);
+
+    --sev-low-soft: rgba(148, 163, 184, 0.14);
+    --sev-low-text: #cbd5e1;
+    --sev-low-border: rgba(148, 163, 184, 0.28);
+
+    --kev-bg: rgba(244, 63, 94, 0.16);
+    --kev-fg: #fda4af;
+    --kev-border: rgba(244, 63, 94, 0.45);
+    --kev-dot: #fb7185;
+
+    --ok-soft: rgba(34, 197, 94, 0.14);
+    --ok-text: #4ade80;
+    --ok-border: rgba(34, 197, 94, 0.32);
+
+    --warn-soft: rgba(245, 158, 11, 0.14);
+    --warn-text: #fbbf24;
+    --warn-border: rgba(245, 158, 11, 0.34);
+
+    --danger-soft: rgba(239, 68, 68, 0.14);
+    --danger-text: #f87171;
+    --danger-border: rgba(239, 68, 68, 0.35);
+
+    --info-soft: rgba(99, 102, 241, 0.14);
+    --info-text: #a5b4fc;
+    --info-border: rgba(99, 102, 241, 0.34);
+
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-pop: 0 16px 38px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.04);
+    --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%238b9bb4' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }
+  body {
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.48;
+    color: var(--text);
+    background: var(--bg-canvas);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button, select, input, textarea { font: inherit; color: inherit; }
+  a { color: var(--brand); text-decoration: none; cursor: pointer; }
+  a:hover { text-decoration: underline; }
+  button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 1px;
+  }
+
+  /* Layout principal: sidebar fixa e scroll apenas no conteúdo */
+  .app { display: flex; align-items: stretch; height: 100%; overflow: hidden; }
+  .side {
+    width: 248px;
+    height: 100%;
+    flex-shrink: 0;
+    background: var(--bg-surface);
+    border-right: 1px solid var(--border);
+    position: relative;
+    z-index: 20;
+  }
+  .side-in {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    padding: 16px 12px 14px;
+    gap: 10px;
+  }
+  .main-scroll {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    overflow-y: auto;
+  }
+  .main {
+    max-width: 1140px;
+    padding: 24px 32px 48px;
+  }
+
+  /* Cabeçalho da sidebar + Logo */
+  .side-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 2px 6px 6px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 700;
+    font-size: 16px;
+    letter-spacing: -0.02em;
+    color: var(--text);
+    cursor: pointer;
+  }
+  .brand-logo { width: 28px; height: 28px; flex-shrink: 0; display: block; }
+  .icon-btn {
+    width: 30px;
+    height: 30px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid transparent;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+  }
+  .icon-btn:hover { background: var(--bg-hover); color: var(--text); border-color: var(--border); }
+  .icon-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* Navegação */
+  nav { display: flex; flex-direction: column; gap: 2px; flex: 1; overflow-y: auto; }
+  nav .sec {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-muted);
+    padding: 12px 10px 4px;
+  }
+  nav .sec:first-child { padding-top: 4px; }
+  nav button {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    text-align: left;
+    background: none;
+    border: 0;
+    border-radius: var(--r-sm);
+    padding: 8px 10px;
+    cursor: pointer;
+    color: var(--text-muted);
+    font-weight: 500;
+    white-space: nowrap;
+    transition: background 0.12s, color 0.12s;
+  }
+  nav button:hover { color: var(--text); background: var(--bg-hover); }
+  nav button.on {
+    color: var(--brand);
+    background: var(--brand-soft);
+    font-weight: 600;
+  }
+  nav svg { width: 16px; height: 16px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .soon {
+    font-size: 10px;
+    font-weight: 500;
+    padding: 1px 6px;
+    border-radius: 99px;
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    background: var(--bg-subtle);
+  }
+  nav .soon { margin-left: auto; }
+  nav .nav-count {
+    margin-left: auto;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 1px 7px;
+    border-radius: 99px;
+    background: var(--bg-subtle);
+    color: var(--text-secondary);
+  }
+  nav button.on .nav-count { background: var(--brand-border); color: var(--brand); }
+
+  /* Card de perfil + Popover de troca de usuário (Opção 1) */
+  .user-wrap { position: relative; border-top: 1px solid var(--border); padding-top: 10px; margin-top: auto; }
+  .user-btn {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px;
+    border: 1px solid transparent;
+    border-radius: var(--r-sm);
+    background: transparent;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s;
+  }
+  .user-btn:hover, .user-btn[aria-expanded="true"] {
+    background: var(--bg-hover);
+    border-color: var(--border);
+  }
+  .avatar {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 700;
+    flex-shrink: 0;
+    background: var(--brand-soft);
+    color: var(--brand);
+    border: 1px solid var(--brand-border);
+  }
+  .avatar.role-maintainer { background: var(--info-soft); color: var(--info-text); border-color: var(--info-border); }
+  .avatar.role-reader { background: var(--bg-subtle); color: var(--text-secondary); border-color: var(--border); }
+  .user-meta { flex: 1; min-width: 0; }
+  .user-name { font-size: 13px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .user-role { font-size: 11.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .user-chev { width: 15px; height: 15px; color: var(--text-muted); flex-shrink: 0; }
+
+  .popover {
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + 6px);
+    width: 292px;
+    background: var(--bg-popover);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    box-shadow: var(--shadow-pop);
+    padding: 8px;
+    z-index: 50;
+    display: none;
+  }
+  .popover.open { display: block; }
+  .pop-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 8px 8px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 6px;
+  }
+  .pop-title { font-size: 11.5px; font-weight: 600; color: var(--text-secondary); }
+  .pop-tag { font-size: 10px; font-weight: 500; color: var(--text-muted); background: var(--bg-subtle); border: 1px solid var(--border); border-radius: 99px; padding: 1px 7px; }
+  .pop-group { font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); padding: 6px 8px 3px; }
+  .pop-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 7px 8px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.12s;
+  }
+  .pop-item:hover { background: var(--bg-hover); }
+  .pop-item.on { background: var(--brand-soft); }
+  .pop-item .avatar { width: 28px; height: 28px; font-size: 11px; border-radius: 7px; }
+  .pop-item-info { flex: 1; min-width: 0; }
+  .pop-item-name { font-size: 13px; font-weight: 600; color: var(--text); }
+  .pop-item-scope { font-size: 11.5px; color: var(--text-muted); line-height: 1.3; }
+  .pop-check { width: 15px; height: 15px; color: var(--brand); flex-shrink: 0; }
+  .pop-foot {
+    border-top: 1px solid var(--border);
+    margin-top: 8px;
+    padding: 8px 6px 2px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  /* Tipografia de página */
+  h1 { font-size: 22px; font-weight: 700; margin: 0 0 4px; letter-spacing: -0.02em; color: var(--text); }
+  h2 { font-size: 14px; font-weight: 600; margin: 22px 0 8px; color: var(--text); }
+  .sub { color: var(--text-muted); margin: 0 0 18px; font-size: 13.5px; }
+  .crumb { font-size: 12.5px; color: var(--text-muted); margin-bottom: 6px; }
+
+  /* KPIs */
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 16px; }
+  .stat {
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    padding: 12px 14px;
+    box-shadow: var(--shadow-sm);
+  }
+  .stat b { display: block; font-size: 24px; font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; margin-bottom: 3px; }
+  .stat span { font-size: 12px; color: var(--text-muted); }
+  .stat.danger { border-color: var(--danger-border); }
+  .stat.danger b { color: var(--danger-text); }
+  .stat.warn { border-color: var(--warn-border); }
+  .stat.warn b { color: var(--warn-text); }
+  .stat.ok b { color: var(--ok-text); }
+
+  /* Inputs e filtros padronizados */
+  .filters { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; align-items: center; }
+  .filters input[type=text] { flex: 1; min-width: 190px; }
+  select, input[type=text], input[type=date], textarea {
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    color: var(--text);
+    transition: border-color 0.12s;
+  }
+  select, input[type=text], input[type=date] { height: 36px; padding: 0 10px; font-size: 13px; }
+  select {
+    appearance: none;
+    -webkit-appearance: none;
+    padding-right: 30px;
+    background-image: var(--chevron);
+    background-repeat: no-repeat;
+    background-position: right 9px center;
+    cursor: pointer;
+  }
+  select:hover, input[type=text]:hover, input[type=date]:hover, textarea:hover { border-color: var(--border-strong); }
+  textarea { width: 100%; min-height: 76px; padding: 8px 10px; resize: vertical; font-size: 13.5px; }
+  .check { display: inline-flex; align-items: center; gap: 6px; margin-right: 16px; font-size: 13.5px; cursor: pointer; }
+
+  /* Cards e linhas */
+  .card {
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    box-shadow: var(--shadow-sm);
+    overflow: hidden;
+  }
+  .pad { padding: 16px 18px; }
+  .row {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    transition: background 0.1s;
+  }
+  .row:last-child { border-bottom: 0; }
+  .row.click { cursor: pointer; }
+  .row.click:hover { background: var(--bg-hover); }
+  .grow { flex: 1; min-width: 0; }
+  .right { text-align: right; flex-shrink: 0; font-size: 12px; color: var(--text-muted); display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+  .t { font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+  .s { font-size: 12.5px; color: var(--text-muted); overflow-wrap: anywhere; }
+  .mono { font-family: var(--mono); font-size: 12.5px; }
+  .empty { padding: 34px 20px; text-align: center; color: var(--text-muted); }
+
+  /* Badges semânticos */
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 99px;
+    white-space: nowrap;
+    background: var(--bg-subtle);
+    color: var(--text-secondary);
+    border: 1px solid var(--border);
+    line-height: 1.45;
+  }
+  .sev { min-width: 64px; justify-content: center; flex-shrink: 0; }
+  .sev.critical { background: var(--sev-crit-bg); color: var(--sev-crit-fg); border-color: transparent; }
+  .sev.high { background: var(--sev-high-soft); color: var(--sev-high-text); border-color: var(--sev-high-border); }
+  .sev.medium { background: var(--sev-med-soft); color: var(--sev-med-text); border-color: var(--sev-med-border); }
+  .sev.low { background: var(--sev-low-soft); color: var(--sev-low-text); border-color: var(--sev-low-border); }
+
+  .kev { background: var(--kev-bg); color: var(--kev-fg); border-color: var(--kev-border); letter-spacing: 0.02em; }
+  .kev::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--kev-dot); }
+
+  .tag-dev { background: var(--bg-subtle); color: var(--text-muted); border-color: var(--border); font-weight: 500; }
+  .tag-sla-over { background: var(--danger-soft); color: var(--danger-text); border-color: var(--danger-border); }
+  .tag-sla-soon { background: var(--warn-soft); color: var(--warn-text); border-color: var(--warn-border); }
+  .tag-sla-ok { background: var(--bg-subtle); color: var(--text-muted); border-color: var(--border); font-weight: 500; }
+  .st-resolved { background: var(--ok-soft); color: var(--ok-text); border-color: var(--ok-border); }
+  .st-accepted { background: var(--info-soft); color: var(--info-text); border-color: var(--info-border); }
+  .st-na { background: var(--bg-subtle); color: var(--text-muted); border-color: var(--border); }
+  .stale { color: var(--warn-text); font-weight: 600; }
+  .chips { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
+  .sev-col { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; width: 68px; flex-shrink: 0; }
+
+  /* Tabs e botões unificados com --brand */
+  .tabs { display: flex; gap: 4px; margin: 14px 0 14px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  .tabs button {
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: none;
+    padding: 8px 12px;
+    margin-bottom: -1px;
+    cursor: pointer;
+    color: var(--text-muted);
+    font-weight: 500;
+    transition: color 0.12s, border-color 0.12s;
+  }
+  .tabs button:hover { color: var(--text); }
+  .tabs button.on { color: var(--brand); border-bottom-color: var(--brand); font-weight: 600; }
+
+  .btn {
+    height: 34px;
+    padding: 0 13px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg-surface);
+    color: var(--text);
+    border-radius: var(--r-sm);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s;
+  }
+  .btn:hover { background: var(--bg-hover); border-color: var(--border-strong); }
+  .btn.primary { background: var(--brand); color: var(--brand-fg); border-color: var(--brand); }
+  .btn.primary:hover { background: var(--brand-hover); border-color: var(--brand-hover); }
+  .btns { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .head { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+  .head .btns { margin-left: auto; }
+
+  /* Detalhes, listas e notas */
+  dl { display: grid; grid-template-columns: 170px 1fr; gap: 10px 14px; margin: 0; }
+  dt { color: var(--text-muted); font-size: 13px; }
+  dd { margin: 0; color: var(--text); overflow-wrap: anywhere; font-size: 13.5px; }
+  pre {
+    background: var(--bg-code);
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    padding: 12px 14px;
+    overflow-x: auto;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.5;
+    margin: 10px 0 0;
+  }
+  .note {
+    border-left: 3px solid var(--brand);
+    background: var(--info-soft);
+    color: var(--text);
+    padding: 11px 14px;
+    border-radius: 0 var(--r-sm) var(--r-sm) 0;
+    margin-bottom: 14px;
+    font-size: 13px;
+  }
+  .note.warn { border-left-color: var(--warn-text); background: var(--warn-soft); }
+  .note.ok { border-left-color: var(--ok-text); background: var(--ok-soft); }
+
+  .field { margin-bottom: 14px; }
+  .field label { display: block; font-size: 12px; font-weight: 500; color: var(--text-muted); margin-bottom: 5px; }
+  .field-row { display: grid; grid-template-columns: 1fr 220px; gap: 12px; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: var(--r-sm); overflow: hidden; background: var(--bg-subtle); padding: 2px; gap: 2px; }
+  .seg button { border: 0; background: transparent; padding: 5px 11px; border-radius: 5px; cursor: pointer; font-size: 12.5px; color: var(--text-muted); font-weight: 500; }
+  .seg button.on { background: var(--brand); color: var(--brand-fg); }
+
+  /* Tabela de relatórios */
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--bg-subtle); }
+  td { padding: 11px 14px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  tr:last-child td { border-bottom: 0; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+
+  /* Timeline de auditoria */
+  .timeline { display: flex; flex-direction: column; gap: 10px; }
+  .tl-item { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; }
+  .tl-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--brand); margin-top: 6px; flex-shrink: 0; }
+  .tl-dot.muted { background: var(--border-strong); }
+
+  /* Toast */
+  #toast {
+    position: fixed;
+    left: 50%;
+    bottom: 20px;
+    transform: translateX(-50%);
+    background: var(--text);
+    color: var(--bg-surface);
+    padding: 9px 16px;
+    border-radius: 99px;
+    font-size: 13px;
+    font-weight: 500;
+    box-shadow: var(--shadow-pop);
+    opacity: 0;
+    transition: opacity 0.2s;
+    pointer-events: none;
+    z-index: 100;
+  }
+  #toast.show { opacity: 1; }
+
+  @media (max-width: 760px) {
+    html, body { height: auto; overflow: auto; }
+    .app { height: auto; overflow: visible; flex-direction: column; }
+    .side { width: 100%; height: auto; border-right: 0; border-bottom: 1px solid var(--border); }
+    .side-in { height: auto; padding: 12px; }
+    .main-scroll { height: auto; overflow-y: visible; }
+    .main { padding: 16px; }
+    nav { flex-direction: row; overflow-x: auto; flex: none; }
+    nav .sec { display: none; }
+    nav button { width: auto; }
+    .popover { left: 0; right: 0; width: auto; bottom: auto; top: calc(100% + 6px); }
+    dl, .field-row { grid-template-columns: 1fr; gap: 4px; }
+    dd { margin-bottom: 8px; }
+    .row { flex-wrap: wrap; }
+    .right { align-items: flex-start; text-align: left; width: 100%; padding-left: 82px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="side-in">
+      <div class="side-top">
+        <div class="brand" data-go="fila">
+          <!-- Logo Warden: Escudo com grafo de dependências -->
+          <svg class="brand-logo" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="warden-shield" x1="4" y1="2" x2="24" y2="26" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#6366F1"/>
+                <stop offset="1" stop-color="#3730A3"/>
+              </linearGradient>
+            </defs>
+            <path d="M14 2L23.6 5.6V13.1C23.6 19.2 19.5 23.7 14 26C8.5 23.7 4.4 19.2 4.4 13.1V5.6L14 2Z" fill="url(#warden-shield)"/>
+            <path d="M14 9L9.6 14.3M14 9L18.4 14.3M9.6 14.3L14 19L18.4 14.3" stroke="white" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.92"/>
+            <circle cx="14" cy="9" r="2.1" fill="white"/>
+            <circle cx="9.6" cy="14.3" r="1.75" fill="white"/>
+            <circle cx="18.4" cy="14.3" r="1.75" fill="white"/>
+            <circle cx="14" cy="19.1" r="1.85" fill="#C7D2FE"/>
+          </svg>
+          <span>Warden</span>
+        </div>
+        <button class="icon-btn" id="theme-toggle" title="Alternar tema claro/escuro" aria-label="Alternar tema"></button>
+      </div>
+
+      <nav id="nav"></nav>
+
+      <div class="user-wrap">
+        <div class="popover" id="user-pop" role="menu"></div>
+        <button class="user-btn" id="user-btn" aria-haspopup="menu" aria-expanded="false"></button>
+      </div>
+    </div>
+  </aside>
+
+  <div class="main-scroll" id="main-scroll">
+    <main class="main" id="view"></main>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script>
+const TODAY = new Date('2026-11-23T09:00:00');
+
+/* Política padrão de SLA e expiração de risco aceito (projeto.md §3) */
+const SLA_DAYS = { kev: 7, critical: 15, high: 30, medium: 90, low: null };
+const ACCEPTED_MAX_DAYS = { kev: 30, critical: 30, high: 90, medium: 180, low: 180 };
+
+const groups = [
+  { id: 'aurora', name: 'Banco Aurora', compliance: 'PCI DSS · BACEN' },
+  { id: 'vertice', name: 'Seguradora Vértice', compliance: 'SUSEP · Interno' },
+  { id: 'interno', name: 'Interno', compliance: 'Interno' },
+];
+
+const projects = [
+  { id: 'aurora-pag', group: 'aurora', name: 'aurora-pagamentos-api', eco: 'NuGet', provider: 'GitHub', mode: 'push', interval: 6, owner: 'carlos', inventory: '2026-11-22', commit: 'a41f9c2', privatePatterns: 'Aurora.*, BancoAurora.*', staleDays: 30 },
+  { id: 'aurora-web', group: 'aurora', name: 'aurora-app-web', eco: 'npm', provider: 'GitHub', mode: 'push', interval: 12, owner: 'carlos', inventory: '2026-11-23', commit: '7be03d1', privatePatterns: '@aurora/*', staleDays: 30 },
+  { id: 'aurora-conc', group: 'aurora', name: 'aurora-conciliacao', eco: 'Maven', provider: 'GitLab', mode: 'pull', interval: 6, owner: 'carlos', inventory: '2026-11-19', commit: 'c90e7aa', privatePatterns: 'br.com.aurora:*', staleDays: 30 },
+  { id: 'vertice-portal', group: 'vertice', name: 'vertice-portal', eco: 'npm', provider: 'GitHub', mode: 'pull', interval: 24, owner: 'rafael', inventory: '2026-11-21', commit: '19d4b6e', privatePatterns: '@vertice/*', staleDays: 30 },
+  { id: 'vertice-sin', group: 'vertice', name: 'vertice-sinistros-api', eco: 'Go', provider: 'GitLab', mode: 'push', interval: 12, owner: 'rafael', inventory: '2026-11-20', commit: 'e2a7715', privatePatterns: 'gitlab.vertice.internal/*', staleDays: 30 },
+  { id: 'interno-okr', group: 'interno', name: 'interno-okr', eco: 'PyPI', provider: 'GitHub', mode: 'push', interval: 24, owner: 'ana', inventory: '2026-08-21', commit: '5fd1c08', privatePatterns: 'empresa-*', staleDays: 30 },
+];
+
+const users = [
+  { id: 'ana', initials: 'AR', name: 'Ana Ribeiro', email: 'ana@exemplo.dev', roles: [{ role: 'admin', scope: 'org' }] },
+  { id: 'carlos', initials: 'CM', name: 'Carlos Menezes', email: 'carlos@exemplo.dev', roles: [{ role: 'maintainer', scope: 'group', id: 'aurora' }] },
+  { id: 'rafael', initials: 'RD', name: 'Rafael Dias', email: 'rafael@exemplo.dev', roles: [{ role: 'maintainer', scope: 'group', id: 'vertice' }] },
+  { id: 'julia', initials: 'JT', name: 'Júlia Tavares', email: 'julia@exemplo.dev', roles: [{ role: 'reader', scope: 'project', id: 'aurora-web' }] },
+  { id: 'bruno', initials: 'BS', name: 'Bruno Sato', email: 'bruno@exemplo.dev', roles: [{ role: 'reader', scope: 'project', id: 'vertice-sin' }, { role: 'reader', scope: 'project', id: 'interno-okr' }] },
+];
+
+const advisories = {
+  'CVE-2021-44228': { title: 'Execução remota de código via JNDI (Log4Shell)', sev: 'critical', cvss: 10.0, epss: 0.94, kev: true, published: '2021-12-10', aliases: ['GHSA-jfh8-c2jp-5v3q'], text: 'Mensagens de log controladas por um atacante podem carregar e executar código de servidores LDAP externos.' },
+  'CVE-2022-22965': { title: 'Execução remota de código por data binding (Spring4Shell)', sev: 'critical', cvss: 9.8, epss: 0.94, kev: true, published: '2022-03-31', aliases: ['GHSA-36p3-wjmg-h94x'], text: 'Aplicações Spring MVC ou WebFlux em JDK 9+ podem ser exploradas por meio de data binding.' },
+  'CVE-2023-44487': { title: 'Negação de serviço HTTP/2 (Rapid Reset)', sev: 'high', cvss: 7.5, epss: 0.91, kev: true, published: '2023-10-10', aliases: ['GO-2023-2102'], text: 'O cancelamento rápido de streams HTTP/2 permite esgotar recursos do servidor.' },
+  'CVE-2024-21907': { title: 'Negação de serviço ao desserializar JSON muito aninhado', sev: 'high', cvss: 7.5, epss: 0.01, kev: false, published: '2024-01-03', aliases: ['GHSA-5crp-9r3c-p9vr'], text: 'Entradas com aninhamento profundo causam estouro de pilha ou alto consumo de CPU e memória.' },
+  'CVE-2024-43485': { title: 'Negação de serviço na desserialização com JsonExtensionData', sev: 'high', cvss: 7.5, epss: 0.004, kev: false, published: '2024-10-08', aliases: ['GHSA-8g4q-xg66-9fp4'], text: 'Desserializar entrada em um modelo com propriedade de extensão pode esgotar recursos.' },
+  'CVE-2021-23337': { title: 'Injeção de comando na função template', sev: 'high', cvss: 7.2, epss: 0.02, kev: false, published: '2021-02-15', aliases: ['GHSA-35jh-r3h4-6jhm'], text: 'A função template permite injeção de código quando recebe opções controladas pelo usuário.' },
+  'CVE-2024-4068': { title: 'Consumo descontrolado de memória ao expandir padrões', sev: 'high', cvss: 7.5, epss: 0.002, kev: false, published: '2024-05-14', aliases: ['GHSA-grv7-fg5c-xmjg'], text: 'Padrões com chaves desbalanceadas levam a alocação excessiva de memória.' },
+  'CVE-2023-45857': { title: 'Vazamento do token XSRF para hosts de terceiros', sev: 'medium', cvss: 6.5, epss: 0.003, kev: false, published: '2023-11-08', aliases: ['GHSA-wf5p-g6vw-rhxx'], text: 'O cabeçalho X-XSRF-TOKEN é incluído em requisições para qualquer host.' },
+  'CVE-2023-32681': { title: 'Vazamento do cabeçalho Proxy-Authorization em redirecionamentos', sev: 'medium', cvss: 6.1, epss: 0.06, kev: false, published: '2023-05-26', aliases: ['PYSEC-2023-74'], text: 'Credenciais de proxy podem ser reenviadas ao servidor de destino em redirecionamentos HTTPS.' },
+  'CVE-2024-47764': { title: 'Caracteres fora do permitido em nome, caminho e domínio de cookie', sev: 'low', cvss: null, epss: 0.001, kev: false, published: '2024-10-04', aliases: ['GHSA-pxg6-pf52-xh8x'], text: 'Valores não validados permitem alterar outros campos do cookie.' },
+};
+
+const findings = [
+  { id: 'f1', project: 'aurora-conc', adv: 'CVE-2021-44228', pkg: 'org.apache.logging.log4j:log4j-core', ver: '2.14.1', fix: '2.17.1', direct: false, dev: false, via: 'spring-boot-starter-log4j2', manifest: 'services/conciliacao/pom.xml', ticket: 'AUR-412', status: 'open', seen: '2026-11-19', events: [{ date: '2026-11-19', text: 'Detectada no inventário do commit c90e7aa' }] },
+  { id: 'f2', project: 'aurora-conc', adv: 'CVE-2022-22965', pkg: 'org.springframework:spring-beans', ver: '5.3.17', fix: '5.3.18', direct: true, dev: false, via: null, manifest: 'services/conciliacao/pom.xml', ticket: 'AUR-413', status: 'open', seen: '2026-11-19', events: [{ date: '2026-11-19', text: 'Detectada no inventário do commit c90e7aa' }] },
+  { id: 'f3', project: 'aurora-pag', adv: 'CVE-2024-21907', pkg: 'Newtonsoft.Json', ver: '12.0.3', fix: '13.0.1', direct: true, dev: false, via: null, manifest: 'src/Pagamentos.Api/packages.lock.json', ticket: null, status: 'open', seen: '2026-10-18', events: [{ date: '2026-10-18', text: 'Detectada no inventário do commit 9c01e4a' }] },
+  { id: 'f4', project: 'aurora-pag', adv: 'CVE-2024-43485', pkg: 'System.Text.Json', ver: '8.0.4', fix: '8.0.5', direct: false, dev: false, via: 'Microsoft.AspNetCore.Authentication.JwtBearer', manifest: 'src/Pagamentos.Api/packages.lock.json', ticket: null, status: 'open', seen: '2026-10-30', events: [{ date: '2026-10-30', text: 'Detectada no inventário do commit 38a4b21' }] },
+  { id: 'f5', project: 'aurora-web', adv: 'CVE-2021-23337', pkg: 'lodash', ver: '4.17.20', fix: '4.17.21', direct: true, dev: false, via: null, manifest: 'apps/web/package-lock.json', ticket: null, status: 'open', seen: '2026-11-04', events: [{ date: '2026-11-04', text: 'Detectada no inventário do commit 12af009' }] },
+  { id: 'f6', project: 'aurora-web', adv: 'CVE-2023-45857', pkg: 'axios', ver: '1.5.1', fix: '1.6.0', direct: true, dev: false, via: null, manifest: 'apps/web/package-lock.json', ticket: null, status: 'open', seen: '2026-11-04', events: [{ date: '2026-11-04', text: 'Detectada no inventário do commit 12af009' }] },
+  { id: 'f7', project: 'aurora-web', adv: 'CVE-2024-4068', pkg: 'braces', ver: '3.0.2', fix: '3.0.3', direct: false, dev: true, via: 'vitest → chokidar', manifest: 'apps/web/package-lock.json', ticket: null, status: 'resolved', seen: '2026-11-04', resolved: '2026-11-23', events: [{ date: '2026-11-04', text: 'Detectada no inventário do commit 12af009' }, { date: '2026-11-23', text: 'Resolvida automaticamente no commit 7be03d1' }] },
+  { id: 'f8', project: 'vertice-portal', adv: 'CVE-2021-23337', pkg: 'lodash', ver: '4.17.20', fix: '4.17.21', direct: false, dev: true, via: 'vite-plugin-svg-icons', manifest: 'packages/portal/package-lock.json', ticket: null, status: 'accepted', seen: '2026-09-01', by: 'rafael', expires: '2026-11-28', why: 'Usado só no build; a função template não recebe entrada de usuário. Revisar na migração para o Vite 7.', events: [{ date: '2026-09-01', text: 'Detectada no inventário' }, { date: '2026-09-02', text: 'Risco aceito por Rafael Dias (expira em 28/11/2026)' }] },
+  { id: 'f9', project: 'vertice-portal', adv: 'CVE-2024-47764', pkg: 'cookie', ver: '0.5.0', fix: '0.7.0', direct: false, dev: true, via: 'msw', manifest: 'packages/portal/package-lock.json', ticket: null, status: 'open', seen: '2026-10-12', events: [{ date: '2026-10-12', text: 'Detectada no inventário do commit 19d4b6e' }] },
+  { id: 'f10', project: 'vertice-portal', adv: 'CVE-2023-45857', pkg: 'axios', ver: '1.5.1', fix: '1.6.0', direct: true, dev: false, via: null, manifest: 'packages/portal/package-lock.json', ticket: null, status: 'open', seen: '2026-10-12', events: [{ date: '2026-10-12', text: 'Detectada no inventário do commit 19d4b6e' }] },
+  { id: 'f11', project: 'vertice-sin', adv: 'CVE-2023-44487', pkg: 'golang.org/x/net', ver: '0.15.0', fix: '0.17.0', direct: false, dev: false, via: 'google.golang.org/grpc', manifest: 'go.mod', ticket: 'VRT-108', status: 'open', seen: '2026-11-20', events: [{ date: '2026-11-20', text: 'Detectada no inventário do commit e2a7715' }] },
+  { id: 'f12', project: 'interno-okr', adv: 'CVE-2023-32681', pkg: 'requests', ver: '2.30.0', fix: '2.31.0', direct: true, dev: false, via: null, manifest: 'poetry.lock', ticket: null, status: 'open', seen: '2026-08-21', events: [{ date: '2026-08-21', text: 'Detectada no inventário do commit 5fd1c08' }] },
+];
+
+const cleanDeps = {
+  NuGet: [['Dapper', '2.1.35', true, false], ['Serilog', '4.0.1', true, false], ['Polly', '8.4.1', true, false], ['xunit', '2.9.2', true, true]],
+  npm: [['react', '19.1.0', true, false], ['zod', '3.23.8', true, false], ['vite', '6.0.3', true, true], ['picocolors', '1.1.0', false, true]],
+  Maven: [['com.fasterxml.jackson.core:jackson-databind', '2.17.2', true, false], ['org.postgresql:postgresql', '42.7.4', true, false], ['org.slf4j:slf4j-api', '2.0.13', false, false]],
+  Go: [['github.com/go-chi/chi/v5', '5.1.0', true, false], ['github.com/jackc/pgx/v5', '5.7.1', true, false], ['golang.org/x/sync', '0.8.0', false, false]],
+  PyPI: [['fastapi', '0.115.0', true, false], ['pydantic', '2.9.2', true, false], ['pytest', '8.3.3', true, true]],
+};
+
+const channels = [
+  { id: 'c1', type: 'Slack', name: '#seguranca' },
+  { id: 'c2', type: 'Discord', name: '#aurora-alertas' },
+  { id: 'c3', type: 'Slack', name: '#vertice-dev' },
+];
+const rules = [
+  { scope: 'Organização', target: 'Padrão para todos os projetos', channel: 'c1', when: 'No KEV, crítica em produção ou risco aceito expirado', mode: 'Imediato' },
+  { scope: 'Organização', target: 'Padrão para todos os projetos', channel: 'c1', when: 'Alta ou superior · aviso 7d antes de expiração', mode: 'Resumo diário' },
+  { scope: 'Grupo', target: 'Banco Aurora', channel: 'c2', when: 'Alta ou superior em produção', mode: 'Imediato' },
+  { scope: 'Projeto', target: 'vertice-portal', channel: 'c3', when: 'Inventário obsoleto (> 30 dias)', mode: 'Resumo diário' },
+];
+const sources = [
+  { name: 'OSV.dev', role: 'Base principal de avisos por purl / pacote e versão (com filtro de prefixos privados)', sync: '23/11/2026 06:00', info: '312 avisos novos ou alterados nas últimas 24h · aliases canonizados' },
+  { name: 'CISA KEV', role: 'Priorização: exploração ativa confirmada (cruzada via CVE)', sync: '23/11/2026 06:00', info: '2 entradas novas nas últimas 24h' },
+  { name: 'EPSS (FIRST.org)', role: 'Priorização: probabilidade de exploração em 30 dias (cruzada via CVE)', sync: '23/11/2026 04:30', info: 'Pontuações atualizadas diariamente' },
+];
+const secrets = [
+  { project: 'aurora-pag', rule: 'String de conexão de banco', file: 'src/Api/appsettings.Production.json:12', masked: 'Server=db-prod;Password=••••••••', commit: 'a41f9c2', active: 'Ativa', seen: '2026-11-22' },
+  { project: 'vertice-portal', rule: 'Chave de acesso AWS', file: 'scripts/deploy.sh:8', masked: 'AKIA••••••••••••3F2Q', commit: '0c3e9d4', active: 'Ativa', seen: '2026-11-18' },
+  { project: 'aurora-web', rule: 'Token de API genérico', file: 'src/mocks/handlers.ts:41', masked: 'sk_test_••••••••', commit: '7be03d1', active: 'Não verificada', seen: '2026-11-23' },
+];
+
+const SEV = { critical: 'Crítica', high: 'Alta', medium: 'Média', low: 'Baixa' };
+const SEV_RANK = { critical: 4, high: 3, medium: 2, low: 1 };
+const STATUS = { open: 'Aberta', resolved: 'Resolvida', accepted: 'Risco aceito', na: 'Não se aplica' };
+const ROLE = { admin: 'Admin', maintainer: 'Mantenedor', reader: 'Leitor' };
+const ROLE_RANK = { reader: 1, maintainer: 2, admin: 3 };
+
+const ICON = {
+  fila: 'M4 6h16M4 12h16M4 18h10',
+  projetos: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
+  relatorios: 'M9 17v-5M13 17V9M17 17v-3M4 4h16v16H4z',
+  segredos: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3',
+  alertas: 'M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0',
+  membros: 'M16 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1M9.5 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6M21 19v-1a4 4 0 0 0-3-3.8M16 4.2a3 3 0 0 1 0 5.6',
+  fontes: 'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6',
+  sun: 'M12 4V2M12 22v-2M4.9 4.9 3.5 3.5M20.5 20.5l-1.4-1.4M4 12H2M22 12h-2M4.9 19.1l-1.4 1.4M20.5 3.5l-1.4 1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z',
+  moon: 'M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z',
+  check: 'M5 13l4 4L19 7',
+  chevrons: 'M7 15l5 5 5-5M7 9l5-5 5 5',
+};
+
+const state = {
+  user: 'ana',
+  page: 'fila',
+  id: null,
+  tab: 'vulns',
+  filters: { group: '', sev: '', scope: '', sla: '', status: 'open', q: '' },
+  reportGroup: '',
+  decide: null,
+  popOpen: false,
+  theme: window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
+};
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = d => d.split('-').reverse().join('/');
+const addDaysISO = (d, n) => {
+  const dt = new Date(d + 'T09:00:00');
+  dt.setDate(dt.getDate() + n);
+  return dt.toISOString().slice(0, 10);
+};
+const daysAgo = d => Math.round((TODAY - new Date(d + 'T09:00:00')) / 864e5);
+const daysUntil = d => Math.round((new Date(d + 'T09:00:00') - TODAY) / 864e5);
+const ago = d => { const n = daysAgo(d); return n === 0 ? 'hoje' : n === 1 ? 'ontem' : `há ${n} dias`; };
+const byId = (list, id) => list.find(x => x.id === id);
+const me = () => byId(users, state.user);
+
+function applyTheme() {
+  document.documentElement.setAttribute('data-theme', state.theme);
+  const btn = $('#theme-toggle');
+  const next = state.theme === 'dark' ? 'claro' : 'escuro';
+  btn.title = `Mudar para tema ${next}`;
+  btn.innerHTML = `<svg viewBox="0 0 24 24"><path d="${state.theme === 'dark' ? ICON.sun : ICON.moon}"/></svg>`;
+}
+
+function slaInfo(f) {
+  const a = advisories[f.adv];
+  if (f.dev) return null;
+  const days = a.kev ? SLA_DAYS.kev : SLA_DAYS[a.sev];
+  if (!days) return null;
+  const due = addDaysISO(f.seen, days);
+  const left = daysUntil(due);
+  return { days, due, left, overdue: left < 0, soon: left >= 0 && left <= 5 };
+}
+
+function defaultAcceptDays(f) {
+  const a = advisories[f.adv];
+  return a.kev ? ACCEPTED_MAX_DAYS.kev : ACCEPTED_MAX_DAYS[a.sev];
+}
+
+function roleIn(user, project) {
+  let best = null, origin = '';
+  for (const r of user.roles) {
+    const hit = r.scope === 'org' || (r.scope === 'group' && r.id === project.group) || (r.scope === 'project' && r.id === project.id);
+    if (hit && (!best || ROLE_RANK[r.role] > ROLE_RANK[best])) {
+      best = r.role;
+      origin = r.scope === 'org' ? 'herdado da organização' : r.scope === 'group' ? 'herdado do grupo' : 'direto no projeto';
+    }
+  }
+  return best ? { role: best, origin } : null;
+}
+
+function userPrimaryScope(u) {
+  const r = u.roles[0];
+  const count = projects.filter(p => roleIn(u, p)).length;
+  const projLabel = `${count} ${count === 1 ? 'projeto' : 'projetos'}`;
+  if (r.scope === 'org') return { role: r.role, short: 'Admin · Organização', detail: `Todos os clientes · ${projLabel}` };
+  if (r.scope === 'group') {
+    const gName = byId(groups, r.id).name;
+    return { role: r.role, short: `${ROLE[r.role]} · ${gName}`, detail: `Grupo ${gName} · ${projLabel}` };
+  }
+  const names = u.roles.map(x => byId(projects, x.id).name).join(', ');
+  return { role: r.role, short: `${ROLE[r.role]} · ${projLabel}`, detail: `${names}` };
+}
+
+const can = (project, min) => { const r = roleIn(me(), project); return !!r && ROLE_RANK[r.role] >= ROLE_RANK[min]; };
+const isAdmin = () => me().roles.some(r => r.role === 'admin');
+const isMaintainerSomewhere = () => me().roles.some(r => ROLE_RANK[r.role] >= 2);
+const myProjects = () => projects.filter(p => roleIn(me(), p));
+const myFindings = () => { const ids = myProjects().map(p => p.id); return findings.filter(f => ids.includes(f.project)); };
+
+/* Priorização determinística (projeto.md §6): KEV -> EPSS>=10% + Crit/High prod -> prod antes de dev -> severidade -> EPSS */
+const priority = (a, b) => {
+  const x = advisories[a.adv], y = advisories[b.adv];
+  const xHot = !a.dev && x.epss >= 0.1 && SEV_RANK[x.sev] >= 3 ? 1 : 0;
+  const yHot = !b.dev && y.epss >= 0.1 && SEV_RANK[y.sev] >= 3 ? 1 : 0;
+  return (y.kev - x.kev) || (yHot - xHot) || (a.dev - b.dev) || (SEV_RANK[y.sev] - SEV_RANK[x.sev]) || (y.epss - x.epss);
+};
+
+function toast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 2300);
+}
+const mock = () => toast('Ação simulada — este é um protótipo');
+
+function go(page, id, tab) {
+  state.page = page; state.id = id || null; state.tab = tab || 'vulns'; state.decide = null; state.popOpen = false;
+  render();
+  const sc = $('#main-scroll');
+  if (sc) sc.scrollTop = 0;
+  window.scrollTo && window.scrollTo(0, 0);
+}
+
+const sevBadge = s => `<span class="badge sev ${s}">${SEV[s]}</span>`;
+const kevBadge = a => a.kev ? '<span class="badge kev" title="Exploração ativa confirmada (CISA KEV)">KEV</span>' : '';
+
+function slaBadge(f) {
+  if (f.status !== 'open') return '';
+  const sla = slaInfo(f);
+  if (!sla) return '';
+  if (sla.overdue) return `<span class="badge tag-sla-over" title="Prazo venceu em ${fmt(sla.due)}">SLA vencido · ${Math.abs(sla.left)}d</span>`;
+  if (sla.soon) return `<span class="badge tag-sla-soon" title="Prazo em ${fmt(sla.due)}">SLA: ${sla.left}d</span>`;
+  return `<span class="badge tag-sla-ok" title="Prazo em ${fmt(sla.due)}">SLA: ${sla.left}d</span>`;
+}
+
+function findingRow(f, showProject, showOpenBadge) {
+  const a = advisories[f.adv], p = byId(projects, f.project);
+  const showStatus = f.status !== 'open' || showOpenBadge;
+  const expSoon = f.status === 'accepted' && f.expires && daysUntil(f.expires) <= 7;
+  return `<div class="row click" data-go="vuln" data-id="${f.id}">
+    <div class="sev-col">
+      ${sevBadge(a.sev)}
+      ${kevBadge(a)}
+    </div>
+    <div class="grow">
+      <div class="t">
+        <span class="mono">${esc(f.pkg)}</span>
+        <span class="s mono">${f.ver} → ${f.fix}</span>
+        ${f.dev ? '<span class="badge tag-dev" style="margin-left:4px">dev</span>' : ''}
+      </div>
+      <div class="s">${f.adv} · ${esc(a.title)}</div>
+      ${!f.direct && f.via ? `<div class="s" style="font-size:11.5px;margin-top:2px">Transitiva via <span class="mono">${esc(f.via)}</span> · <span class="mono">${esc(f.manifest)}</span></div>` : `<div class="s" style="font-size:11.5px;margin-top:2px">${f.direct ? 'Direta' : 'Transitiva'} · <span class="mono">${esc(f.manifest)}</span></div>`}
+    </div>
+    <div class="right">
+      <div class="chips" style="justify-content:flex-end">
+        ${slaBadge(f)}
+        ${expSoon ? `<span class="badge tag-sla-soon">Expira em ${daysUntil(f.expires)}d</span>` : ''}
+        ${showStatus ? `<span class="badge st-${f.status}">${STATUS[f.status]}</span>` : ''}
+      </div>
+      <div>${showProject ? esc(p.name) + ' · ' : ''}EPSS ${(a.epss * 100).toFixed(1)}%</div>
+    </div>
+  </div>`;
+}
+
+function renderNav() {
+  const openCount = myFindings().filter(f => f.status === 'open').length;
+  const config = [];
+  if (isMaintainerSomewhere()) config.push(['alertas', 'Alertas']);
+  if (isAdmin()) config.push(['membros', 'Membros']);
+  config.push(['fontes', 'Fontes']);
+  const sections = [
+    ['Monitoramento', [
+      ['fila', 'Fila de correção', openCount ? `<span class="nav-count">${openCount}</span>` : ''],
+      ['projetos', 'Projetos', ''],
+      ['relatorios', 'Relatórios', ''],
+      ['segredos', 'Segredos', '<span class="soon">futuro</span>'],
+    ]],
+    ['Configuração', config.map(([k, l]) => [k, l, ''])],
+  ];
+  const active = { vuln: 'fila', projeto: 'projetos' }[state.page] || state.page;
+  if (!sections.some(s => s[1].some(i => i[0] === active))) { state.page = 'fila'; return renderNav(); }
+  $('#nav').innerHTML = sections.map(([title, items]) => `<div class="sec">${title}</div>` + items.map(([k, l, extra]) =>
+    `<button class="${k === active ? 'on' : ''}" data-go="${k}"><svg viewBox="0 0 24 24"><path d="${ICON[k]}"/></svg><span>${l}</span>${extra}</button>`).join('')).join('');
+}
+
+function renderUserSwitcher() {
+  const u = me(), meta = userPrimaryScope(u);
+  const btn = $('#user-btn');
+  btn.setAttribute('aria-expanded', state.popOpen ? 'true' : 'false');
+  btn.innerHTML = `
+    <span class="avatar role-${meta.role}">${u.initials}</span>
+    <div class="user-meta">
+      <div class="user-name">${esc(u.name)}</div>
+      <div class="user-role">${esc(meta.short)}</div>
+    </div>
+    <svg class="user-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${ICON.chevrons}"/></svg>`;
+
+  const pop = $('#user-pop');
+  pop.classList.toggle('open', state.popOpen);
+  const byRole = [
+    ['Admin', users.filter(x => x.roles[0].role === 'admin')],
+    ['Mantenedor', users.filter(x => x.roles[0].role === 'maintainer')],
+    ['Leitor', users.filter(x => x.roles[0].role === 'reader')],
+  ];
+  pop.innerHTML = `
+    <div class="pop-head">
+      <span class="pop-title">Alternar perfil</span>
+      <span class="pop-tag">protótipo · dados fictícios</span>
+    </div>
+    ${byRole.map(([label, list]) => `<div class="pop-group">${label}</div>` + list.map(x => {
+      const m = userPrimaryScope(x);
+      const on = x.id === state.user;
+      return `<button class="pop-item ${on ? 'on' : ''}" data-user="${x.id}" role="menuitem">
+        <span class="avatar role-${m.role}">${x.initials}</span>
+        <div class="pop-item-info">
+          <div class="pop-item-name">${esc(x.name)}</div>
+          <div class="pop-item-scope">${esc(m.detail)}</div>
+        </div>
+        ${on ? `<svg class="pop-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="${ICON.check}"/></svg>` : ''}
+      </button>`;
+    }).join('')).join('')}
+    <div class="pop-foot">
+      <span>Tema: <b>${state.theme === 'dark' ? 'Escuro' : 'Claro'}</b></span>
+      <a data-act="toggle-theme">Alternar</a>
+    </div>`;
+}
+
+function filaList() {
+  const f = state.filters, q = f.q.trim().toLowerCase();
+  const list = myFindings().filter(x => {
+    const a = advisories[x.adv], p = byId(projects, x.project);
+    const sla = slaInfo(x);
+    if (f.group && p.group !== f.group) return false;
+    if (f.sev && a.sev !== f.sev) return false;
+    if (f.status && x.status !== f.status) return false;
+    if (f.scope === 'prod' && x.dev) return false;
+    if (f.scope === 'dev' && !x.dev) return false;
+    if (f.sla === 'overdue' && !(x.status === 'open' && sla && sla.overdue)) return false;
+    if (f.sla === 'soon' && !(x.status === 'open' && sla && (sla.overdue || sla.soon))) return false;
+    if (q && ![x.pkg, x.adv, a.title, p.name, x.via || '', x.manifest || ''].some(s => s.toLowerCase().includes(q))) return false;
+    return true;
+  }).sort(priority);
+  const showOpenBadge = f.status !== 'open';
+  return list.length ? list.map(x => findingRow(x, true, showOpenBadge)).join('') : '<div class="empty">Nenhuma vulnerabilidade encontrada com esses filtros.</div>';
+}
+
+function pageFila() {
+  const open = myFindings().filter(f => f.status === 'open');
+  const kev = open.filter(f => advisories[f.adv].kev).length;
+  const overdue = open.filter(f => { const s = slaInfo(f); return s && s.overdue; }).length;
+  const crit = open.filter(f => advisories[f.adv].sev === 'critical').length;
+  const stale = myProjects().filter(p => daysAgo(p.inventory) > p.staleDays).length;
+  const myGroups = groups.filter(g => myProjects().some(p => p.group === g.id));
+  const f = state.filters;
+  const opt = (v, l, cur) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${l}</option>`;
+  return `<h1>Fila de correção</h1>
+  <p class="sub">Ordenada por exploração ativa (KEV), risco em produção (EPSS + severidade) e dependências de dev ao final.</p>
+  <div class="stats">
+    <div class="stat"><b>${open.length}</b><span>Abertas</span></div>
+    <div class="stat ${kev ? 'danger' : ''}"><b>${kev}</b><span>No CISA KEV</span></div>
+    <div class="stat ${overdue ? 'danger' : ''}"><b>${overdue}</b><span>SLA vencido</span></div>
+    <div class="stat ${crit ? 'danger' : ''}"><b>${crit}</b><span>Críticas</span></div>
+    <div class="stat ${stale ? 'warn' : ''}"><b>${stale}</b><span>Inventário obsoleto</span></div>
+  </div>
+  <div class="filters">
+    <input type="text" id="q" placeholder="Buscar pacote, CVE ou projeto" value="${esc(f.q)}">
+    <select data-filter="group">${opt('', 'Todos os clientes', f.group)}${myGroups.map(g => opt(g.id, g.name, f.group)).join('')}</select>
+    <select data-filter="sev">${opt('', 'Toda severidade', f.sev)}${Object.keys(SEV).map(s => opt(s, SEV[s], f.sev)).join('')}</select>
+    <select data-filter="scope">${opt('', 'Prod e dev', f.scope)}${opt('prod', 'Só produção', f.scope)}${opt('dev', 'Só dev', f.scope)}</select>
+    <select data-filter="sla">${opt('', 'Todo SLA', f.sla)}${opt('overdue', 'SLA vencido', f.sla)}${opt('soon', 'Vencido ou ≤ 5d', f.sla)}</select>
+    <select data-filter="status">${opt('', 'Todo status', f.status)}${Object.keys(STATUS).map(s => opt(s, STATUS[s], f.status)).join('')}</select>
+  </div>
+  <div class="card" id="fila-list">${filaList()}</div>`;
+}
+
+function pageVuln() {
+  const f = byId(findings, state.id);
+  const a = advisories[f.adv], p = byId(projects, f.project), g = byId(groups, p.group);
+  const others = myFindings().filter(x => x.adv === f.adv && x.id !== f.id);
+  const editable = can(p, 'maintainer') && f.status === 'open';
+  const sla = slaInfo(f);
+  const defDays = defaultAcceptDays(f);
+  const defExp = addDaysISO('2026-11-23', defDays);
+
+  let decision = '';
+  if (state.decide) {
+    decision = `<div class="card pad" style="margin-top:14px">
+      <div class="${state.decide === 'accepted' ? 'field-row' : ''}">
+        <div class="field"><label>Justificativa para marcar como "${STATUS[state.decide]}" (obrigatória)</label><textarea id="why" placeholder="Explique o contexto técnico ou medida mitigadora..."></textarea></div>
+        ${state.decide === 'accepted' ? `<div class="field"><label>Expira em (máx. ${defDays}d pela política)</label><input type="date" id="exp" value="${defExp}" max="${defExp}"><div class="s" style="margin-top:5px;font-size:11.5px">Aviso prévio 7 dias antes do vencimento.</div></div>` : ''}
+      </div>
+      <div class="btns"><button class="btn primary" data-act="confirm">Confirmar</button><button class="btn" data-act="cancel">Cancelar</button></div>
+    </div>`;
+  } else if (f.why) {
+    const expTxt = f.expires ? ` · expira em <b>${fmt(f.expires)}</b> (${daysUntil(f.expires) >= 0 ? `em ${daysUntil(f.expires)} dias` : 'expirado'})` : '';
+    decision = `<div class="note ${f.expires && daysUntil(f.expires) <= 7 ? 'warn' : ''}" style="margin-top:14px">
+      <b>${STATUS[f.status]}</b> por ${esc(byId(users, f.by).name)}${expTxt}<br>${esc(f.why)}
+      ${can(p, 'maintainer') ? '<div style="margin-top:10px"><button class="btn" data-act="reopen">Reabrir</button></div>' : ''}
+    </div>`;
+  } else if (f.status === 'resolved') {
+    decision = `<div class="note ok" style="margin-top:14px">Resolvida em ${fmt(f.resolved)}: o inventário do commit <span class="mono">${p.commit}</span> não contém mais a versão afetada.</div>`;
+  }
+
+  return `<div class="crumb"><a data-go="fila">Fila de correção</a> / ${f.adv}</div>
+  <div class="head">
+    <div class="grow">
+      <h1>${esc(a.title)}</h1>
+      <div class="chips" style="margin:8px 0 16px">
+        ${sevBadge(a.sev)}${kevBadge(a)}${slaBadge(f)}
+        ${f.dev ? '<span class="badge tag-dev">devDependency</span>' : '<span class="badge">Produção</span>'}
+        <span class="badge st-${f.status}">${STATUS[f.status]}</span>
+      </div>
+    </div>
+    ${editable && !state.decide ? `<div class="btns"><button class="btn" data-act="accepted">Aceitar risco</button><button class="btn" data-act="na">Não se aplica</button></div>` : ''}
+  </div>
+  <div class="card pad">
+    <dl>
+      <dt>Pacote</dt><dd class="mono">${esc(f.pkg)}</dd>
+      <dt>Versão encontrada</dt><dd class="mono">${f.ver}</dd>
+      <dt>Versão corrigida</dt><dd class="mono"><b>${f.fix}</b></dd>
+      <dt>Dependência</dt><dd>${f.direct ? 'Direta' : `Transitiva — introduzida por <span class="mono">${esc(f.via)}</span>`}</dd>
+      <dt>Manifest</dt><dd class="mono">${esc(f.manifest)}</dd>
+      <dt>Projeto</dt><dd><a data-go="projeto" data-id="${p.id}">${esc(p.name)}</a> · ${esc(g.name)}</dd>
+      <dt>Prazo de SLA</dt><dd>${sla ? `${fmt(sla.due)} (${sla.days} dias a partir da detecção${sla.overdue ? ` — <span style="color:var(--danger-text);font-weight:600">vencido há ${Math.abs(sla.left)} dias</span>` : ` — restam ${sla.left} dias`})` : 'Sem SLA obrigatório (baixa / dev)'}</dd>
+      <dt>Ticket externo</dt><dd>${f.ticket ? `<span class="mono">${f.ticket}</span> · <a data-act="mock">Abrir no issue tracker</a>` : `<a data-act="mock">Vincular ticket (Jira / GitHub / GitLab)</a>`}</dd>
+      <dt>Evidência</dt><dd>Presente no inventário do commit <span class="mono">${p.commit}</span>, recebido em ${fmt(p.inventory)}</dd>
+      <dt>Aviso canônico</dt><dd>${f.adv}${a.aliases.length ? ` <span class="s">(aliases: ${a.aliases.join(', ')})</span>` : ''} · publicado em ${fmt(a.published)} · fonte OSV.dev</dd>
+      <dt>CVSS / EPSS / KEV</dt><dd>CVSS ${a.cvss ? a.cvss.toFixed(1) : 'N/I'} · EPSS ${(a.epss * 100).toFixed(1)}% (30d) · ${a.kev ? '<b>No CISA KEV</b>' : 'Fora do KEV'}</dd>
+      <dt>Descrição</dt><dd>${esc(a.text)}</dd>
+    </dl>
+  </div>
+  ${decision}
+  <h2>Histórico de auditoria</h2>
+  <div class="card pad">
+    <div class="timeline">
+      ${f.events.map((ev, i) => `<div class="tl-item"><span class="tl-dot ${i === 0 ? 'muted' : ''}"></span><div><b>${fmt(ev.date)}</b> — ${esc(ev.text)}</div></div>`).join('')}
+    </div>
+  </div>
+  ${others.length ? `<h2>Outros projetos com o mesmo aviso</h2><div class="card">${others.map(x => findingRow(x, true, true)).join('')}</div>` : ''}`;
+}
+
+function invDate(p) {
+  const n = daysAgo(p.inventory);
+  return `<span class="${n > p.staleDays ? 'stale' : ''}">${ago(p.inventory)}${n > p.staleDays ? ' ⚠' : ''}</span>`;
+}
+
+function pageProjetos() {
+  const mine = myProjects();
+  const canCreate = isMaintainerSomewhere();
+  const body = groups.filter(g => mine.some(p => p.group === g.id)).map(g => `
+    <h2>${esc(g.name)} <span class="s" style="font-weight:400">· ${esc(g.compliance)}</span></h2>
+    <div class="card">${mine.filter(p => p.group === g.id).map(p => {
+      const open = findings.filter(f => f.project === p.id && f.status === 'open');
+      const overdue = open.filter(f => { const s = slaInfo(f); return s && s.overdue; }).length;
+      const count = s => open.filter(f => advisories[f.adv].sev === s).length;
+      const chips = Object.keys(SEV).filter(count).map(s => `<span class="badge sev ${s}" style="min-width:auto">${count(s)} ${SEV[s].toLowerCase()}</span>`).join('');
+      return `<div class="row click" data-go="projeto" data-id="${p.id}">
+        <div class="grow">
+          <div class="t">${esc(p.name)}</div>
+          <div class="s">${p.eco} · ${p.provider} · ${p.mode === 'push' ? 'Via CI (nível 1)' : 'Acesso direto (nível 3)'} · a cada ${p.interval}h</div>
+          <div class="chips" style="margin-top:6px">
+            ${chips || '<span class="badge st-resolved">Sem vulnerabilidades abertas</span>'}
+            ${overdue ? `<span class="badge tag-sla-over">${overdue} SLA vencido</span>` : ''}
+          </div>
+        </div>
+        <div class="right"><div>Inventário: ${invDate(p)}</div><div>Fontes: hoje, 06:00</div></div>
+      </div>`;
+    }).join('')}</div>`).join('');
+  return `<div class="head"><div class="grow"><h1>Projetos</h1><p class="sub">1 repositório = 1 projeto. Você enxerga ${mine.length} de ${projects.length} projetos da organização.</p></div>
+    ${canCreate ? '<div class="btns"><button class="btn primary" data-act="mock">Novo projeto</button></div>' : ''}</div>${body}`;
+}
+
+function pageRelatorios() {
+  const mine = myProjects();
+  const myGroups = groups.filter(g => mine.some(p => p.group === g.id));
+  const selectedGroups = state.reportGroup ? myGroups.filter(g => g.id === state.reportGroup) : myGroups;
+  const scopedProjects = mine.filter(p => selectedGroups.some(g => g.id === p.group));
+  const scopedIds = scopedProjects.map(p => p.id);
+  const scopedFindings = findings.filter(f => scopedIds.includes(f.project));
+
+  const openProd = scopedFindings.filter(f => f.status === 'open' && !f.dev);
+  const withSla = openProd.filter(f => slaInfo(f));
+  const withinSla = withSla.filter(f => !slaInfo(f).overdue).length;
+  const slaPct = withSla.length ? Math.round((withinSla / withSla.length) * 100) : 100;
+  const accepted = scopedFindings.filter(f => f.status === 'accepted');
+  const expiringSoon = accepted.filter(f => f.expires && daysUntil(f.expires) <= 7).length;
+
+  const opt = (v, l, cur) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${l}</option>`;
+  return `<div class="head">
+    <div class="grow">
+      <h1>Relatórios</h1>
+      <p class="sub">Visão executiva por cliente, aderência a SLA e conformidade (PCI DSS / BACEN).</p>
+    </div>
+    <div class="btns">
+      <select id="report-group">${opt('', 'Todos os clientes', state.reportGroup)}${myGroups.map(g => opt(g.id, g.name, state.reportGroup)).join('')}</select>
+      <button class="btn" data-act="export-csv">Exportar CSV</button>
+      <button class="btn primary" data-act="export-pdf">Exportar PDF</button>
+    </div>
+  </div>
+  <div class="stats">
+    <div class="stat"><b>${openProd.length}</b><span>Abertas em produção</span></div>
+    <div class="stat ${slaPct < 80 ? 'danger' : 'ok'}"><b>${slaPct}%</b><span>Dentro do SLA</span></div>
+    <div class="stat"><b>11 dias</b><span>Tempo médio de correção</span></div>
+    <div class="stat ${expiringSoon ? 'warn' : ''}"><b>${accepted.length}</b><span>Riscos aceitos (${expiringSoon} vencendo)</span></div>
+  </div>
+  <h2>Resumo por cliente</h2>
+  <div class="card">
+    <table>
+      <thead>
+        <tr>
+          <th>Cliente</th>
+          <th>Conformidade</th>
+          <th class="num">Projetos</th>
+          <th class="num">KEV</th>
+          <th class="num">Crítica</th>
+          <th class="num">Alta</th>
+          <th class="num">Média</th>
+          <th class="num">SLA vencido</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${selectedGroups.map(g => {
+          const gp = scopedProjects.filter(p => p.group === g.id);
+          const gf = scopedFindings.filter(f => gp.some(p => p.id === f.project) && f.status === 'open');
+          const c = s => gf.filter(f => advisories[f.adv].sev === s).length;
+          const k = gf.filter(f => advisories[f.adv].kev).length;
+          const ov = gf.filter(f => { const s = slaInfo(f); return s && s.overdue; }).length;
+          return `<tr>
+            <td><b>${esc(g.name)}</b></td>
+            <td class="s">${esc(g.compliance)}</td>
+            <td class="num">${gp.length}</td>
+            <td class="num">${k ? `<span class="badge kev">${k}</span>` : '0'}</td>
+            <td class="num">${c('critical') ? `<span class="badge sev critical" style="min-width:auto">${c('critical')}</span>` : '0'}</td>
+            <td class="num">${c('high') ? `<span class="badge sev high" style="min-width:auto">${c('high')}</span>` : '0'}</td>
+            <td class="num">${c('medium') ? `<span class="badge sev medium" style="min-width:auto">${c('medium')}</span>` : '0'}</td>
+            <td class="num">${ov ? `<span class="badge tag-sla-over">${ov}</span>` : '<span class="badge st-resolved">Em dia</span>'}</td>
+          </tr>`;
+        }).join('')}
+      </tbody>
+    </table>
+  </div>
+  <h2>Riscos aceitos ativos</h2>
+  <div class="card">
+    ${accepted.length ? accepted.map(f => {
+      const p = byId(projects, f.project), g = byId(groups, p.group);
+      const left = f.expires ? daysUntil(f.expires) : null;
+      return `<div class="row click" data-go="vuln" data-id="${f.id}">
+        <div class="grow">
+          <div class="t"><span class="mono">${esc(f.pkg)}</span> · ${f.adv} <span class="s">(${esc(g.name)} / ${esc(p.name)})</span></div>
+          <div class="s">${esc(f.why)}</div>
+        </div>
+        <div class="right">
+          ${left !== null ? `<span class="badge ${left <= 7 ? 'tag-sla-soon' : 'st-accepted'}">Expira em ${fmt(f.expires)} (${left}d)</span>` : ''}
+          <div>Decidido por ${esc(byId(users, f.by).name)}</div>
+        </div>
+      </div>`;
+    }).join('') : '<div class="empty">Nenhum risco aceito ativo no escopo selecionado.</div>'}
+  </div>`;
+}
+
+function ciSnippet(p) {
+  const gh = p.provider === 'GitHub';
+  const dotnetNote = p.eco === 'NuGet' ? '\n      # Em .NET sem packages.lock.json, rode dotnet restore antes do Trivy\n      - run: dotnet restore\n' : '';
+  return gh ? `# .github/workflows/warden.yml
+name: Warden
+on:
+  push:
+    branches: [main]
+
+jobs:
+  inventario:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4${dotnetNote}
+      - name: Gerar SBOM
+        uses: aquasecurity/trivy-action@master   # em produção, fixar por SHA
+        with:
+          scan-type: fs
+          format: cyclonedx
+          output: sbom.json
+
+      - name: Enviar inventário
+        run: |
+          curl -fsS -X POST https://warden.exemplo.dev/api/v1/ingest \\
+            -H "Authorization: Bearer \${{ secrets.WARDEN_TOKEN }}" \\
+            -H "X-Commit: \${{ github.sha }}" \\
+            --data-binary @sbom.json`
+  : `# .gitlab-ci.yml (job adicionado ao pipeline existente)
+warden:
+  stage: test
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - trivy fs --format cyclonedx --output sbom.json .
+    - curl -fsS -X POST https://warden.exemplo.dev/api/v1/ingest
+        -H "Authorization: Bearer $WARDEN_TOKEN"
+        -H "X-Commit: $CI_COMMIT_SHA"
+        --data-binary @sbom.json`;
+}
+
+function pageProjeto() {
+  const p = byId(projects, state.id), g = byId(groups, p.group);
+  const maint = can(p, 'maintainer');
+  const tabs = [['vulns', 'Vulnerabilidades'], ['deps', 'Dependências']];
+  if (maint) tabs.push(['config', 'Configuração'], ['acesso', 'Acesso']);
+  if (!tabs.some(t => t[0] === state.tab)) state.tab = 'vulns';
+  const pf = findings.filter(f => f.project === p.id).sort(priority);
+  let body = '';
+  if (state.tab === 'vulns') {
+    const open = pf.filter(f => f.status === 'open'), rest = pf.filter(f => f.status !== 'open');
+    body = `<div class="card">${open.length ? open.map(f => findingRow(f, false, false)).join('') : '<div class="empty">Nenhuma vulnerabilidade aberta.</div>'}</div>
+      ${rest.length ? `<h2>Encerradas ou triadas</h2><div class="card">${rest.map(f => findingRow(f, false, true)).join('')}</div>` : ''}`;
+  } else if (state.tab === 'deps') {
+    const vulnerable = [...new Map(pf.filter(f => f.status !== 'resolved').map(f => [f.pkg, f])).values()];
+    const rows = vulnerable.map(f => [f.pkg, f.ver, f.direct, f.dev, true]).concat(cleanDeps[p.eco].map(d => [...d, false]));
+    body = `<p class="sub">Inventário do commit <span class="mono">${p.commit}</span>. Mostrando ${rows.length} de 214 componentes normalizados por <span class="mono">purl</span>.</p>
+      <div class="card">${rows.map(([n, v, d, dev, bad]) => `<div class="row">
+        <div class="grow"><span class="mono t">${esc(n)}</span> <span class="mono s">${v}</span></div>
+        <div class="chips">
+          ${dev ? '<span class="badge tag-dev">dev</span>' : ''}
+          <span class="badge">${d ? 'Direta' : 'Transitiva'}</span>
+          ${bad ? '<span class="badge sev high" style="min-width:auto">Afetada</span>' : ''}
+        </div>
+      </div>`).join('')}</div>`;
+  } else if (state.tab === 'config') {
+    const seg = (opts, cur) => `<div class="seg">${opts.map(([v, l]) => `<button class="${v === cur ? 'on' : ''}" data-act="mock">${l}</button>`).join('')}</div>`;
+    body = `<div class="card pad">
+      <div class="field"><label>O que analisar</label>
+        <label class="check"><input type="checkbox" checked data-act="mock"> Vulnerabilidades em dependências</label>
+        <label class="check"><input type="checkbox" disabled> Segredos vazados <span class="soon">futuro</span></label></div>
+      <div class="field"><label>Como coletar</label>${seg([['push', 'Via CI — sem acesso ao código'], ['pull', 'Acesso direto ao repositório']], p.mode)}</div>
+      ${p.mode === 'pull' ? `<div class="field"><label>Escopo de leitura</label>${seg([['deps', 'Só arquivos de dependências'], ['full', 'Repositório completo']], 'deps')}</div>` : ''}
+      <div class="field"><label>Frequência da reavaliação</label>${seg([[6, '6 horas'], [12, '12 horas'], [24, '24 horas']], p.interval)}</div>
+      <div class="field"><label>Prefixos de pacotes privados ignorados na API do OSV</label><input type="text" value="${esc(p.privatePatterns)}" style="width:100%" data-act="mock"></div>
+      <div class="field-row">
+        <div class="field"><label>Responsável</label><select style="width:100%">${users.map(u => `<option ${u.id === p.owner ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select></div>
+        <div class="field"><label>Alertar inventário obsoleto após (dias)</label><input type="text" value="${p.staleDays}" style="width:100%"></div>
+      </div>
+      <div class="field" style="margin-bottom:0"><label>Cliente (grupo)</label><select>${groups.map(x => `<option ${x.id === p.group ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
+    </div>
+    ${p.mode === 'push' ? `<h2>Envio pelo CI (${p.provider === 'GitHub' ? 'GitHub Actions' : 'GitLab CI'})</h2>
+      <div class="card pad">
+        <div class="note">Neste modo não temos acesso ao repositório. O CI gera a lista de componentes e envia só ela.</div>
+        <dl><dt>Token do projeto</dt><dd><span class="mono">wdn_••••••••••••k3Qd</span> · último uso ${ago(p.inventory)} · <a data-act="mock">Rotacionar</a> · <a data-act="mock">Revogar</a></dd></dl>
+        <pre>${esc(ciSnippet(p))}</pre>
+      </div>`
+    : `<h2>Conexão com ${p.provider}</h2>
+      <div class="card pad">
+        <div class="note warn">A credencial permite ler o repositório inteiro, qualquer que seja o escopo escolhido acima. O escopo é uma regra do Warden, não uma restrição do ${p.provider}.</div>
+        <dl>
+          <dt>Repositório</dt><dd class="mono">${p.provider === 'GitHub' ? 'seguradora-vertice' : 'banco-aurora'}/${esc(p.name)}</dd>
+          <dt>Credencial</dt><dd>${p.provider === 'GitHub' ? 'GitHub App instalada neste repositório' : 'Project access token (read_repository), expira em 14/03/2027'}</dd>
+          <dt>Arquivos lidos</dt><dd class="mono">${p.eco === 'Maven' ? 'pom.xml' : 'package.json, package-lock.json'}</dd>
+        </dl>
+      </div>`}`;
+  } else {
+    const access = users.map(u => ({ u, r: roleIn(u, p) })).filter(x => x.r);
+    body = `<div class="card">${access.map(({ u, r }) => `<div class="row">
+      <div class="grow"><div class="t">${esc(u.name)}</div><div class="s">${u.email}</div></div>
+      <div class="right"><span class="badge">${ROLE[r.role]}</span><div>${r.origin}</div></div></div>`).join('')}</div>
+      <div class="btns" style="margin-top:12px"><button class="btn" data-act="mock">Adicionar pessoa a este projeto</button></div>`;
+  }
+  return `<div class="crumb"><a data-go="projetos">Projetos</a> / ${esc(g.name)}</div>
+  <h1>${esc(p.name)}</h1>
+  <p class="sub">${p.eco} · ${p.provider} · Último inventário: ${fmt(p.inventory)} (${invDate(p)}) · Última consulta às fontes: hoje, 06:00</p>
+  ${daysAgo(p.inventory) > p.staleDays ? `<div class="note warn">O inventário tem ${daysAgo(p.inventory)} dias (acima do limite de ${p.staleDays} dias). As fontes foram consultadas hoje, mas contra um build antigo: dependências adicionadas depois não estão sendo avaliadas.</div>` : ''}
+  <div class="tabs">${tabs.map(([k, l]) => `<button class="${k === state.tab ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>
+  ${body}`;
+}
+
+function pageAlertas() {
+  const admin = isAdmin();
+  return `<h1>Alertas</h1>
+  <p class="sub">Canais cadastrados na organização. Regras têm padrão herdado e podem ser sobrescritas por cliente ou projeto.</p>
+  <div class="note">Na primeira ingestão de um projeto, o Warden envia apenas um resumo de baseline (sem disparar alertas individuais pelo passivo histórico).</div>
+  <div class="head"><h2 class="grow" style="margin-top:0">Canais</h2>${admin ? '<div class="btns"><button class="btn" data-act="mock">Adicionar canal</button></div>' : ''}</div>
+  <div class="card">${channels.map(c => `<div class="row">
+    <div class="grow"><div class="t">${c.name}</div><div class="s">${c.type} · webhook criptografado (AWS KMS)</div></div>
+    ${admin ? '<button class="btn" data-act="test">Enviar teste</button>' : ''}</div>`).join('')}</div>
+  <div class="head" style="margin-top:20px"><h2 class="grow" style="margin-top:0">Regras</h2><div class="btns"><button class="btn" data-act="mock">Nova regra</button></div></div>
+  <div class="card">${rules.map(r => `<div class="row">
+    <div class="grow"><div class="t">${r.when} → ${byId(channels, r.channel).name}</div><div class="s">${r.scope}: ${esc(r.target)}</div></div>
+    <span class="badge">${r.mode}</span></div>`).join('')}</div>
+  <h2>Exemplo de mensagem</h2>
+  <div class="card pad">
+    <div class="chips" style="margin-bottom:6px"><span class="badge sev critical">Crítica</span><span class="badge kev">KEV</span><span class="badge tag-sla-soon">SLA: 7d</span></div>
+    <div class="t">aurora-conciliacao — CVE-2021-44228 (Log4Shell)</div>
+    <div class="s" style="margin-top:4px"><span class="mono">log4j-core 2.14.1</span> (transitiva via <span class="mono">spring-boot-starter-log4j2</span>) · produção.</div>
+    <div style="margin-top:4px">Atualize para <span class="mono"><b>2.17.1</b></span>. <a data-go="vuln" data-id="f1">Abrir no painel</a></div>
+  </div>`;
+}
+
+function pageMembros() {
+  const label = r => r.scope === 'org' ? 'Organização' : r.scope === 'group' ? 'Grupo ' + byId(groups, r.id).name : 'Projeto ' + byId(projects, r.id).name;
+  return `<div class="head"><div class="grow"><h1>Membros</h1><p class="sub">Acesso interno nesta etapa. O papel vale para o nível atribuído e para tudo abaixo dele.</p></div>
+    <div class="btns"><button class="btn primary" data-act="mock">Convidar</button></div></div>
+  <div class="card">${users.map(u => {
+    const m = userPrimaryScope(u);
+    return `<div class="row">
+      <span class="avatar role-${m.role}">${u.initials}</span>
+      <div class="grow"><div class="t">${esc(u.name)}</div><div class="s">${u.email}</div></div>
+      <div class="chips" style="justify-content:flex-end">${u.roles.map(r => `<span class="badge">${ROLE[r.role]} · ${esc(label(r))}</span>`).join('')}</div>
+    </div>`;
+  }).join('')}</div>
+  <h2>Papéis</h2>
+  <div class="card">
+    <div class="row"><div class="grow"><div class="t">Admin</div><div class="s">Só na organização. Membros, canais de alerta, políticas padrão de SLA e integrações.</div></div></div>
+    <div class="row"><div class="grow"><div class="t">Mantenedor</div><div class="s">Cria e configura projetos, define regras de alerta, aceita risco com expiração e gera relatórios.</div></div></div>
+    <div class="row"><div class="grow"><div class="t">Leitor</div><div class="s">Vê a fila, projetos e relatórios a que tem acesso, comenta.</div></div></div>
+  </div>`;
+}
+
+function pageFontes() {
+  return `<h1>Fontes</h1>
+  <p class="sub">As fontes são fixas e mantidas pela plataforma. Esta página mostra apenas o estado da sincronização.</p>
+  <div class="card">${sources.map(s => `<div class="row">
+    <div class="grow"><div class="t">${s.name}</div><div class="s">${s.role}</div></div>
+    <div class="right"><span class="badge st-resolved">Sincronizada</span><div>${s.sync}</div><div>${s.info}</div></div>
+  </div>`).join('')}</div>`;
+}
+
+function pageSegredos() {
+  const mine = myProjects().map(p => p.id);
+  const list = secrets.filter(s => mine.includes(s.project));
+  return `<h1>Segredos vazados</h1>
+  <p class="sub">Chaves de API, senhas e credenciais commitadas nos repositórios.</p>
+  <div class="note">Funcionalidade futura (Fase 6). O scanner roda em PRs e todos os branches no CI do cliente (nível 2) e envia só o achado + HMAC-SHA256 com chave da organização. O segredo nunca sai do repositório.</div>
+  <div class="card">${list.length ? list.map(s => `<div class="row">
+    <span class="badge sev ${s.active === 'Ativa' ? 'critical' : 'medium'}" style="min-width:100px">${s.active}</span>
+    <div class="grow"><div class="t">${s.rule}</div><div class="s mono">${esc(s.file)}</div><div class="s mono">${esc(s.masked)}</div></div>
+    <div class="right"><div>${esc(byId(projects, s.project).name)}</div><div>commit <span class="mono">${s.commit}</span> · ${ago(s.seen)}</div></div>
+  </div>`).join('') : '<div class="empty">Nenhum segredo detectado nos seus projetos.</div>'}</div>
+  <p class="s" style="margin-top:10px">A correção é rotacionar a credencial. Apagar o commit não basta: o valor continua no histórico.</p>`;
+}
+
+const pages = {
+  fila: pageFila,
+  vuln: pageVuln,
+  projetos: pageProjetos,
+  projeto: pageProjeto,
+  relatorios: pageRelatorios,
+  alertas: pageAlertas,
+  membros: pageMembros,
+  fontes: pageFontes,
+  segredos: pageSegredos,
+};
+
+function render() {
+  if (state.page === 'vuln' && !myFindings().some(f => f.id === state.id)) state.page = 'fila';
+  if (state.page === 'projeto' && !myProjects().some(p => p.id === state.id)) state.page = 'projetos';
+  applyTheme();
+  renderNav();
+  renderUserSwitcher();
+  $('#view').innerHTML = pages[state.page]();
+}
+
+$('#theme-toggle').addEventListener('click', () => {
+  state.theme = state.theme === 'dark' ? 'light' : 'dark';
+  render();
+});
+
+$('#user-btn').addEventListener('click', e => {
+  e.stopPropagation();
+  state.popOpen = !state.popOpen;
+  renderUserSwitcher();
+});
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && state.popOpen) { state.popOpen = false; renderUserSwitcher(); }
+});
+
+document.addEventListener('click', e => {
+  const userItem = e.target.closest('[data-user]');
+  if (userItem) {
+    state.user = userItem.dataset.user;
+    state.filters.group = '';
+    state.reportGroup = '';
+    state.popOpen = false;
+    go(state.page === 'vuln' ? 'fila' : state.page === 'projeto' ? 'projetos' : state.page);
+    toast(`Perfil alterado para ${me().name}`);
+    return;
+  }
+
+  if (state.popOpen && !e.target.closest('.user-wrap')) {
+    state.popOpen = false;
+    renderUserSwitcher();
+  }
+
+  const el = e.target.closest('[data-go],[data-tab],[data-act]');
+  if (!el) return;
+  if (el.dataset.act) {
+    e.stopPropagation();
+    const act = el.dataset.act, f = byId(findings, state.id);
+    if (act === 'mock') return mock();
+    if (act === 'toggle-theme') { state.theme = state.theme === 'dark' ? 'light' : 'dark'; return render(); }
+    if (act === 'export-pdf') return toast('Relatório PDF gerado (simulado)');
+    if (act === 'export-csv') return toast('Relatório CSV exportado (simulado)');
+    if (act === 'test') return toast('Mensagem de teste enviada ao canal (simulado)');
+    if (act === 'accepted' || act === 'na') { state.decide = act; render(); $('#why').focus(); return; }
+    if (act === 'cancel') { state.decide = null; return render(); }
+    if (act === 'confirm') {
+      const why = $('#why').value.trim();
+      if (!why) return toast('A justificativa é obrigatória');
+      const exp = $('#exp') ? $('#exp').value : null;
+      f.status = state.decide; f.why = why; f.by = state.user;
+      if (exp) f.expires = exp;
+      f.events.push({ date: '2026-11-23', text: `${STATUS[state.decide]} por ${me().name}${exp ? ` (expira em ${fmt(exp)})` : ''}` });
+      state.decide = null;
+      render(); return toast('Decisão registrada na trilha de auditoria');
+    }
+    if (act === 'reopen') {
+      f.status = 'open'; delete f.why; delete f.by; delete f.expires;
+      f.events.push({ date: '2026-11-23', text: `Reaberta por ${me().name}` });
+      return render();
+    }
+    return;
+  }
+  if (el.dataset.tab) { state.tab = el.dataset.tab; return render(); }
+  go(el.dataset.go, el.dataset.id);
+});
+
+document.addEventListener('change', e => {
+  if (e.target.id === 'report-group') {
+    state.reportGroup = e.target.value;
+    return render();
+  }
+  const k = e.target.dataset.filter;
+  if (k) { state.filters[k] = e.target.value; $('#fila-list').innerHTML = filaList(); }
+});
+
+document.addEventListener('input', e => {
+  if (e.target.id === 'q') { state.filters.q = e.target.value; $('#fila-list').innerHTML = filaList(); }
+});
+
+render();
+</script>
+</body>
+</html>

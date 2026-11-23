@@ -1,0 +1,14 @@
+# SO e editores
+.DS_Store
+.idea
+.vscode/*
+!.vscode/extensions.json
+
+# Dependências e builds (cada pacote também tem o próprio .gitignore)
+node_modules
+dist
+
+# Variáveis de ambiente
+.env
+.env.*
+!.env.example
