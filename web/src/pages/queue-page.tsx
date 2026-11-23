@@ -1,4 +1,4 @@
-import { useSearchParams } from 'react-router'
+import { useLocation, useSearchParams } from 'react-router'
 import { SearchIcon } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { ALL, FilterSelect } from '@/components/filter-select'
@@ -35,8 +35,10 @@ function matches(x: Finding, f: Filters, q: string): boolean {
 
 export function QueuePage() {
   const { groups, myFindings, myProjects, loading, apiError } = useSession()
+  const { pathname, search } = useLocation()
   const [params, setParams] = useSearchParams()
   const filters = readFilters(params)
+  const from = [{ label: 'Fila de correção', to: pathname + search }]
 
   const setFilter = (key: keyof Filters, value: string) =>
     setParams(
@@ -134,7 +136,7 @@ export function QueuePage() {
         {loading ? (
           <Empty>Carregando vulnerabilidades...</Empty>
         ) : list.length ? (
-          list.map((f) => <FindingRow key={f.id} finding={f} showProject showOpenStatus={filters.status !== 'open'} />)
+          list.map((f) => <FindingRow key={f.id} finding={f} showProject showOpenStatus={filters.status !== 'open'} from={from} />)
         ) : (
           <Empty>Nenhuma vulnerabilidade encontrada com esses filtros.</Empty>
         )}

@@ -1,5 +1,6 @@
-import type { ComponentProps, ReactNode } from 'react'
+import { Fragment, type ComponentProps, type ReactNode } from 'react'
 import { Link } from 'react-router'
+import { ArrowLeftIcon, ChevronRightIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Card } from '@/components/ui/card'
 
@@ -16,14 +17,40 @@ export function PageHeader({ title, sub, actions, children }: { title: ReactNode
   )
 }
 
-export function Breadcrumb({ to, label, current }: { to: string; label: string; current: ReactNode }) {
+export interface BreadcrumbItem {
+  label: ReactNode
+  to?: string
+}
+
+export function Breadcrumb({ items }: { items: BreadcrumbItem[] }) {
+  const parent = [...items].reverse().find((item) => item.to)
   return (
-    <div className="mb-1.5 text-[12.5px] text-muted-foreground">
-      <Link to={to} className="text-primary hover:underline">
-        {label}
-      </Link>{' '}
-      / {current}
-    </div>
+    <nav aria-label="Breadcrumb" className="mb-2.5 flex flex-wrap items-center gap-1.5 text-[12.5px] text-muted-foreground">
+      {parent?.to && (
+        <Link
+          to={parent.to}
+          aria-label="Voltar"
+          className="-ml-1 inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-hover hover:text-foreground"
+        >
+          <ArrowLeftIcon className="size-3.5" />
+        </Link>
+      )}
+      {items.map((item, idx) => {
+        const isLast = idx === items.length - 1
+        return (
+          <Fragment key={idx}>
+            {idx > 0 && <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground/60" />}
+            {item.to && !isLast ? (
+              <Link to={item.to} className="text-primary hover:underline">
+                {item.label}
+              </Link>
+            ) : (
+              <span className={isLast ? 'font-medium text-foreground' : undefined}>{item.label}</span>
+            )}
+          </Fragment>
+        )
+      })}
+    </nav>
   )
 }
 
@@ -71,14 +98,14 @@ export function PaddedCard({ className, ...props }: ComponentProps<typeof Card>)
 }
 
 /** Linha de lista. Com `to`, a linha inteira vira um link. */
-export function Row({ to, className, children }: { to?: string; className?: string; children: ReactNode }) {
+export function Row({ to, state, className, children }: { to?: string; state?: unknown; className?: string; children: ReactNode }) {
   const classes = cn(
     'flex items-center gap-3.5 px-4 py-3 text-foreground transition-colors max-md:flex-wrap',
     to && 'hover:bg-hover focus-visible:bg-hover focus-visible:outline-none',
     className,
   )
   return to ? (
-    <Link to={to} className={classes}>
+    <Link to={to} state={state} className={classes}>
       {children}
     </Link>
   ) : (

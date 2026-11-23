@@ -7,7 +7,7 @@ import { ConfigTab } from '@/pages/project/config-tab'
 import { DependenciesTab } from '@/pages/project/dependencies-tab'
 import { VulnerabilitiesTab } from '@/pages/project/vulnerabilities-tab'
 import { daysAgo, formatDate, formatDateTime } from '@/lib/dates'
-import { getGroup, hasRole, isStale } from '@/lib/domain'
+import { hasRole, isStale } from '@/lib/domain'
 import { useSession } from '@/providers/session'
 
 const TABS = [
@@ -39,7 +39,7 @@ export function ProjectPage() {
 
   return (
     <>
-      <Breadcrumb to="/projetos" label="Projetos" current={getGroup(p.group).name} />
+      <Breadcrumb items={[{ label: 'Projetos', to: '/projetos' }, { label: p.name }]} />
       <PageHeader
         title={p.name}
         sub={

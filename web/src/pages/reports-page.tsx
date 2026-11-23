@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { useSearchParams } from 'react-router'
+import { useLocation, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -16,7 +16,9 @@ const COUNTED_SEVERITIES: Severity[] = ['critical', 'high', 'medium']
 
 export function ReportsPage() {
   const { groups, myProjects, findings } = useSession()
+  const { pathname, search } = useLocation()
   const [params, setParams] = useSearchParams()
+  const from = [{ label: 'Relatórios', to: pathname + search }]
   const groupFilter = params.get('cliente') ?? ALL
 
   const myGroups = groups.filter(g => myProjects.some(p => p.group === g.id))
@@ -110,7 +112,7 @@ export function ReportsPage() {
             const p = getProject(f.project)
             const left = f.expires ? daysUntil(f.expires) : null
             return (
-              <Row key={f.id} to={`/vulnerabilidades/${f.id}`}>
+              <Row key={f.id} to={`/vulnerabilidades/${f.id}`} state={{ from }}>
                 <div className="min-w-0 flex-1">
                   <RowTitle>
                     <Mono>{f.pkg}</Mono> · {f.adv}{' '}

@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { Link, Navigate, useParams } from 'react-router'
+import { Link, Navigate, useLocation, useParams } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { FindingRow } from '@/components/finding-row'
-import { Breadcrumb, Chips, DetailItem, DetailList, LinkButton, ListCard, Mono, Note, PaddedCard, PageHeader, SectionTitle } from '@/components/page'
+import { Breadcrumb, Chips, DetailItem, DetailList, LinkButton, ListCard, Mono, Note, PaddedCard, PageHeader, SectionTitle, type BreadcrumbItem } from '@/components/page'
 import { KevTag, SeverityTag, SlaTag, StatusTag, Tag } from '@/components/tags'
 import { DecisionForm } from '@/pages/finding/decision-form'
 import { daysUntil, formatDate } from '@/lib/dates'
@@ -14,6 +14,7 @@ import type { Finding, Project } from '@/types/domain'
 
 export function FindingPage() {
   const { id } = useParams()
+  const location = useLocation()
   const { me, myFindings, loading, reopen } = useSession()
   const [deciding, setDeciding] = useState<'accepted' | 'na' | null>(null)
 
@@ -27,10 +28,12 @@ export function FindingPage() {
   const isMaintainer = hasRole(me, p, 'maintainer')
   const editable = isMaintainer && f.status === 'open'
   const others = myFindings.filter(x => x.adv === f.adv && x.id !== f.id)
+  const stateFrom = (location.state as { from?: BreadcrumbItem[] } | null)?.from
+  const fromItems: BreadcrumbItem[] = stateFrom?.length ? stateFrom : [{ label: 'Fila de correção', to: '/fila' }]
 
   return (
     <>
-      <Breadcrumb to="/fila" label="Fila de correção" current={f.adv} />
+      <Breadcrumb items={[...fromItems, { label: f.adv }]} />
       <PageHeader
         title={a.title}
         actions={

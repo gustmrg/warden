@@ -1,4 +1,4 @@
-import { Chips, Mono, Muted, Row, RowSide, RowTitle } from '@/components/page'
+import { Chips, Mono, Muted, Row, RowSide, RowTitle, type BreadcrumbItem } from '@/components/page'
 import { KevTag, SeverityTag, SlaTag, StatusTag, Tag } from '@/components/tags'
 import { daysUntil } from '@/lib/dates'
 import { getAdvisory, getProject } from '@/lib/domain'
@@ -9,15 +9,17 @@ interface FindingRowProps {
   showProject?: boolean
   /** Exibe o status mesmo quando a vulnerabilidade está aberta. */
   showOpenStatus?: boolean
+  /** Origem para compor o breadcrumb na tela de detalhe. */
+  from?: BreadcrumbItem[]
 }
 
-export function FindingRow({ finding: f, showProject, showOpenStatus }: FindingRowProps) {
+export function FindingRow({ finding: f, showProject, showOpenStatus, from }: FindingRowProps) {
   const a = getAdvisory(f.adv)
   const showStatus = f.status !== 'open' || showOpenStatus
   const expiresIn = f.status === 'accepted' && f.expires ? daysUntil(f.expires) : null
 
   return (
-    <Row to={`/vulnerabilidades/${f.id}`} className="items-start">
+    <Row to={`/vulnerabilidades/${f.id}`} state={from ? { from } : undefined} className="items-start">
       <div className="w-17 shrink-0 pt-px">
         <SeverityTag sev={a.sev} />
       </div>
