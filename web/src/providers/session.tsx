@@ -67,7 +67,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setSources(data.sources)
       setApiError(null)
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Erro ao carregar dados da API'
+      const msg = err instanceof Error ? err.message : 'Failed to load data from the API'
       setApiError(msg)
     } finally {
       setLoading(false)
@@ -107,7 +107,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       }
       await refresh()
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Erro ao salvar decisão')
+      toast.error(err instanceof Error ? err.message : 'Failed to save decision')
       throw err
     }
   }
@@ -115,11 +115,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const reopen = async (id: string) => {
     if (!user) return
     try {
-      await triageFindingApi(id, { status: 'open', note: `Reaberta por ${user.name}` })
+      await triageFindingApi(id, { status: 'open', note: `Reopened by ${user.name}` })
       await refresh()
-      toast.success('Vulnerabilidade reaberta')
+      toast.success('Vulnerability reopened')
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Erro ao reabrir vulnerabilidade')
+      toast.error(err instanceof Error ? err.message : 'Failed to reopen vulnerability')
     }
   }
 

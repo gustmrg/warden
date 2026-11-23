@@ -110,11 +110,11 @@ export interface Channel {
 }
 
 export interface AlertRule {
-  scope: 'Organização' | 'Grupo' | 'Projeto'
+  scope: 'Organization' | 'Group' | 'Project'
   target: string
   channel: string
   when: string
-  mode: 'Imediato' | 'Resumo diário'
+  mode: 'Immediate' | 'Daily digest'
 }
 
 export interface Source {
@@ -131,6 +131,6 @@ export interface LeakedSecret {
   file: string
   masked: string
   commit: string
-  active: 'Ativa' | 'Não verificada'
+  active: 'Active' | 'Unverified'
   seen: string
 }

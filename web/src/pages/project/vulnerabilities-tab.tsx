@@ -6,24 +6,24 @@ import type { Project } from '@/types/domain'
 
 export function VulnerabilitiesTab({ project }: { project: Project }) {
   const { findings } = useSession()
-  const list = findings.filter(f => f.project === project.id).sort(byPriority)
-  const open = list.filter(f => f.status === 'open')
-  const closed = list.filter(f => f.status !== 'open')
+  const list = findings.filter((f) => f.project === project.id).sort(byPriority)
+  const open = list.filter((f) => f.status === 'open')
+  const closed = list.filter((f) => f.status !== 'open')
   const from = [
-    { label: 'Projetos', to: '/projetos' },
-    { label: project.name, to: `/projetos/${project.id}/vulnerabilidades` },
+    { label: 'Projects', to: '/projects' },
+    { label: project.name, to: `/projects/${project.id}/vulnerabilities` },
   ]
 
   return (
     <>
       <ListCard>
-        {open.length ? open.map(f => <FindingRow key={f.id} finding={f} from={from} />) : <Empty>Nenhuma vulnerabilidade aberta.</Empty>}
+        {open.length ? open.map((f) => <FindingRow key={f.id} finding={f} from={from} />) : <Empty>No open vulnerabilities.</Empty>}
       </ListCard>
       {closed.length > 0 && (
         <>
-          <SectionTitle>Encerradas ou triadas</SectionTitle>
+          <SectionTitle>Closed or triaged</SectionTitle>
           <ListCard>
-            {closed.map(f => (
+            {closed.map((f) => (
               <FindingRow key={f.id} finding={f} showOpenStatus from={from} />
             ))}
           </ListCard>

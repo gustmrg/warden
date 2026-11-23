@@ -15,9 +15,9 @@ export function SourcesPage() {
     try {
       const res = await triggerSyncApi()
       await refresh()
-      toast.success(`Fontes sincronizadas (${res.syncedProjects} projeto(s) reavaliados)`)
+      toast.success(`Sources synced (${res.syncedProjects} project(s) re-evaluated)`)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Erro ao sincronizar fontes')
+      toast.error(err instanceof Error ? err.message : 'Failed to sync sources')
     } finally {
       setSyncing(false)
     }
@@ -26,11 +26,11 @@ export function SourcesPage() {
   return (
     <>
       <PageHeader
-        title="Fontes"
-        sub="As fontes são fixas e mantidas pela plataforma. Esta página mostra o estado real da sincronização."
+        title="Sources"
+        sub="Vulnerability sources are platform-managed. This page shows live sync status."
         actions={
           <Button size="lg" onClick={handleSync} disabled={syncing}>
-            {syncing ? 'Sincronizando...' : 'Reavaliar agora'}
+            {syncing ? 'Syncing...' : 'Re-evaluate now'}
           </Button>
         }
       />
@@ -42,7 +42,7 @@ export function SourcesPage() {
               <Muted>{s.role}</Muted>
             </div>
             <RowSide>
-              <Tag tone={s.synced ? 'ok' : 'muted'}>{s.synced ? 'Sincronizada' : 'Pendente'}</Tag>
+              <Tag tone={s.synced ? 'ok' : 'muted'}>{s.synced ? 'Synced' : 'Pending'}</Tag>
               <div>{s.sync}</div>
               <div>{s.info}</div>
             </RowSide>

@@ -1,6 +1,6 @@
 import { toast } from 'sonner'
 
-/** Ações ainda sem backend. Remover conforme a API for implementada. */
+/** Placeholder for actions not yet backed by the API. */
 export const simulateAction = () => {
-  toast('Ação simulada — este é um protótipo')
+  toast('Simulated action — backend not implemented yet')
 }

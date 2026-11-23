@@ -10,16 +10,16 @@ import { STATUS_LABEL, maxAcceptDays } from '@/lib/domain'
 import { useSession } from '@/providers/session'
 import type { Finding } from '@/types/domain'
 
-const why = z.string().trim().min(5, 'A justificativa deve ter ao menos 5 caracteres.')
+const why = z.string().trim().min(5, 'Justification must be at least 5 characters.')
 
 function acceptedSchema(maxDate: string) {
   return z.object({
     status: z.literal('accepted'),
     why,
     expires: z.iso
-      .date('Informe uma data válida.')
-      .refine((d) => d > TODAY_ISO, 'A data precisa ser futura.')
-      .refine((d) => d <= maxDate, `A política permite no máximo até ${formatDate(maxDate)}.`),
+      .date('Enter a valid date.')
+      .refine((d) => d > TODAY_ISO, 'Expiration date must be in the future.')
+      .refine((d) => d <= maxDate, `Policy allows at most up to ${formatDate(maxDate)}.`),
   })
 }
 
@@ -54,7 +54,7 @@ export function DecisionForm({ finding, status, onDone }: DecisionFormProps) {
     setSubmitting(true)
     try {
       await decide(finding.id, result.data)
-      toast.success('Decisão registrada na trilha de auditoria')
+      toast.success('Decision recorded in the audit trail')
       onDone()
     } finally {
       setSubmitting(false)
@@ -65,11 +65,11 @@ export function DecisionForm({ finding, status, onDone }: DecisionFormProps) {
     <PaddedCard className="mt-3.5">
       <form onSubmit={submit} noValidate>
         <div className={status === 'accepted' ? 'grid grid-cols-[1fr_220px] gap-3 max-md:grid-cols-1' : undefined}>
-          <Field label={`Justificativa para marcar como "${STATUS_LABEL[status]}" (obrigatória)`} htmlFor="why">
+          <Field label={`Justification to mark as "${STATUS_LABEL[status]}" (required)`} htmlFor="why">
             <Textarea
               id="why"
               autoFocus
-              placeholder="Explique o contexto técnico ou medida mitigadora..."
+              placeholder="Explain technical context or mitigating controls..."
               value={form.why}
               onChange={(e) => setForm((f) => ({ ...f, why: e.target.value }))}
               aria-invalid={!!errors.why}
@@ -78,7 +78,7 @@ export function DecisionForm({ finding, status, onDone }: DecisionFormProps) {
             {errors.why && <p className="mt-1.25 text-[11.5px] text-danger-text">{errors.why}</p>}
           </Field>
           {status === 'accepted' && (
-            <Field label={`Expira em (máx. ${maxDays}d pela política)`} htmlFor="expires">
+            <Field label={`Expires on (max ${maxDays}d per policy)`} htmlFor="expires">
               <Input
                 id="expires"
                 type="date"
@@ -89,17 +89,17 @@ export function DecisionForm({ finding, status, onDone }: DecisionFormProps) {
                 aria-invalid={!!errors.expires}
               />
               <p className={`mt-1.25 text-[11.5px] ${errors.expires ? 'text-danger-text' : 'text-muted-foreground'}`}>
-                {errors.expires ?? 'Aviso prévio 7 dias antes do vencimento.'}
+                {errors.expires ?? 'Advance warning sent 7 days before expiration.'}
               </p>
             </Field>
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button type="submit" size="lg" disabled={submitting}>
-            {submitting ? 'Salvando...' : 'Confirmar'}
+            {submitting ? 'Saving...' : 'Confirm'}
           </Button>
           <Button type="button" variant="outline" size="lg" onClick={onDone}>
-            Cancelar
+            Cancel
           </Button>
         </div>
       </form>

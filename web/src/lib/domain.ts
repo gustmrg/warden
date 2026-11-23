@@ -3,31 +3,30 @@ import { addDays, daysAgo, daysUntil } from '@/lib/dates'
 import type { Advisory, Finding, FindingStatus, Group, Project, Role, RoleAssignment, Severity, User } from '@/types/domain'
 
 export const SEVERITY_LABEL: Record<Severity, string> = {
-  critical: 'Crítica',
-  high: 'Alta',
-  medium: 'Média',
-  low: 'Baixa',
-  unknown: 'Desconhecida',
+  critical: 'Critical',
+  high: 'High',
+  medium: 'Medium',
+  low: 'Low',
+  unknown: 'Unknown',
 }
 
 export const STATUS_LABEL: Record<FindingStatus, string> = {
-  open: 'Aberta',
-  resolved: 'Resolvida',
-  accepted: 'Risco aceito',
-  na: 'Não se aplica',
-  withdrawn: 'Retirada',
+  open: 'Open',
+  resolved: 'Resolved',
+  accepted: 'Risk accepted',
+  na: 'Not applicable',
+  withdrawn: 'Withdrawn',
 }
 
-export const ROLE_LABEL: Record<Role, string> = { admin: 'Admin', maintainer: 'Mantenedor', reader: 'Leitor' }
+export const ROLE_LABEL: Record<Role, string> = { admin: 'Admin', maintainer: 'Maintainer', reader: 'Reader' }
 
 const SEVERITY_RANK: Record<Severity, number> = { critical: 4, high: 3, medium: 2, low: 1, unknown: 0 }
 const ROLE_RANK: Record<Role, number> = { reader: 1, maintainer: 2, admin: 3 }
 
-// Política padrão de SLA e expiração de risco aceito (docs/projeto.md §3)
+// Default SLA and risk-acceptance expiration policy
 const SLA_DAYS: Record<Severity | 'kev', number | null> = { kev: 7, critical: 15, high: 30, medium: 90, low: null, unknown: null }
 const ACCEPTED_MAX_DAYS: Record<Severity | 'kev', number> = { kev: 30, critical: 30, high: 90, medium: 180, low: 180, unknown: 180 }
 
-// Catálogo em memória sincronizado com os dados reais da API pelo SessionProvider
 let liveProjects: Project[] = []
 let liveGroups: Group[] = []
 let liveAdvisories: Record<string, Advisory> = {}
@@ -38,9 +37,9 @@ export function setRuntimeCatalog(data: { projects: Project[]; groups: Group[]; 
   liveAdvisories = data.advisories
 }
 
-const FALLBACK_GROUP: Group = { id: 'default', name: 'Pessoal', compliance: 'Piloto local' }
+const FALLBACK_GROUP: Group = { id: 'default', name: 'Personal', compliance: 'Local pilot' }
 const FALLBACK_ADVISORY: Advisory = {
-  title: 'Aviso indisponível',
+  title: 'Advisory unavailable',
   sev: 'unknown',
   cvss: null,
   epss: 0,
@@ -104,7 +103,7 @@ export function maxAcceptDays(f: Finding): number {
   return a.kev ? ACCEPTED_MAX_DAYS.kev : ACCEPTED_MAX_DAYS[a.sev]
 }
 
-/** Priorização determinística (docs/projeto.md §6): KEV → EPSS ≥ 10% + Crítica/Alta em produção → produção antes de dev → severidade → EPSS */
+/** Deterministic priority: KEV -> EPSS >= 10% + Critical/High in prod -> prod before dev -> severity -> EPSS */
 export function byPriority(a: Finding, b: Finding): number {
   const x = getAdvisory(a.adv)
   const y = getAdvisory(b.adv)
@@ -123,7 +122,6 @@ export interface ProjectRole {
   origin: string
 }
 
-/** Papel efetivo do usuário no projeto: o maior entre organização, grupo e projeto. */
 export function roleIn(user: User, project: Project): ProjectRole | null {
   let best: ProjectRole | null = null
   for (const r of user.roles) {
@@ -132,12 +130,11 @@ export function roleIn(user: User, project: Project): ProjectRole | null {
       (r.scope === 'group' && r.id === project.group) ||
       (r.scope === 'project' && r.id === project.id)
     if (hit && (!best || ROLE_RANK[r.role] > ROLE_RANK[best.role])) {
-      const origin = r.scope === 'org' ? 'herdado da organização' : r.scope === 'group' ? 'herdado do grupo' : 'direto no projeto'
+      const origin = r.scope === 'org' ? 'inherited from organization' : r.scope === 'group' ? 'inherited from group' : 'direct on project'
       best = { role: r.role, origin }
     }
   }
-  // No piloto (sem auth/permissões reais no back-end), garante acesso de mantenedor aos projetos reais da API
-  return best ?? { role: 'maintainer', origin: 'piloto local' }
+  return best ?? { role: 'maintainer', origin: 'local pilot' }
 }
 
 export const hasRole = (user: User, project: Project, min: Role) => {
@@ -149,18 +146,17 @@ export const isAdmin = (user: User) => user.roles.some((r) => r.role === 'admin'
 export const isMaintainerSomewhere = (user: User) => user.roles.some((r) => ROLE_RANK[r.role] >= ROLE_RANK.maintainer)
 export const visibleProjects = (user: User, list: Project[] = liveProjects) => list.filter((p) => roleIn(user, p))
 
-/** Papel principal do usuário e um rótulo curto com o escopo ("Mantenedor · Banco Aurora"). */
 export function userScopeSummary(u: User): { role: Role; short: string } {
   const r = u.roles[0]
-  if (!r || r.scope === 'org') return { role: r?.role ?? 'admin', short: `${ROLE_LABEL[r?.role ?? 'admin']} · Organização` }
+  if (!r || r.scope === 'org') return { role: r?.role ?? 'admin', short: `${ROLE_LABEL[r?.role ?? 'admin']} · Organization` }
   if (r.scope === 'group') return { role: r.role, short: `${ROLE_LABEL[r.role]} · ${getGroup(r.id).name}` }
   const count = visibleProjects(u).length
-  return { role: r.role, short: `${ROLE_LABEL[r.role]} · ${count} ${count === 1 ? 'projeto' : 'projetos'}` }
+  return { role: r.role, short: `${ROLE_LABEL[r.role]} · ${count} ${count === 1 ? 'project' : 'projects'}` }
 }
 
 export function roleScopeLabel(r: RoleAssignment): string {
-  if (r.scope === 'org') return 'Organização'
-  return r.scope === 'group' ? `Grupo ${getGroup(r.id).name}` : `Projeto ${getProject(r.id).name}`
+  if (r.scope === 'org') return 'Organization'
+  return r.scope === 'group' ? `Group ${getGroup(r.id).name}` : `Project ${getProject(r.id).name}`
 }
 
 export const isStale = (p: Project) => (p.inventory ? daysAgo(p.inventory) > p.staleDays : false)

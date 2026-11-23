@@ -1,12 +1,12 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Warden — Monitor de Vulnerabilidades</title>
+    <title>Warden — Dependency Vulnerability Monitor</title>
     <script>
-      // Aplica o tema antes do primeiro paint para evitar flash
+      // Apply theme before first paint to avoid flash
       try {
         const saved = localStorage.getItem('warden-theme')
         const dark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches

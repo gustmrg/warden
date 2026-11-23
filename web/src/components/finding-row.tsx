@@ -7,9 +7,7 @@ import type { Finding } from '@/types/domain'
 interface FindingRowProps {
   finding: Finding
   showProject?: boolean
-  /** Exibe o status mesmo quando a vulnerabilidade está aberta. */
   showOpenStatus?: boolean
-  /** Origem para compor o breadcrumb na tela de detalhe. */
   from?: BreadcrumbItem[]
 }
 
@@ -19,7 +17,7 @@ export function FindingRow({ finding: f, showProject, showOpenStatus, from }: Fi
   const expiresIn = f.status === 'accepted' && f.expires ? daysUntil(f.expires) : null
 
   return (
-    <Row to={`/vulnerabilidades/${f.id}`} state={from ? { from } : undefined} className="items-start">
+    <Row to={`/vulnerabilities/${f.id}`} state={from ? { from } : undefined} className="items-start">
       <div className="w-17 shrink-0 pt-px">
         <SeverityTag sev={a.sev} />
       </div>
@@ -41,12 +39,12 @@ export function FindingRow({ finding: f, showProject, showOpenStatus, from }: Fi
         <Muted className="mt-0.5 text-[11.5px]">
           {!f.direct && f.via ? (
             <>
-              Transitiva via <Mono className="text-[11.5px]">{f.via}</Mono>
+              Transitive via <Mono className="text-[11.5px]">{f.via}</Mono>
             </>
           ) : f.direct ? (
-            'Direta'
+            'Direct'
           ) : (
-            'Transitiva'
+            'Transitive'
           )}{' '}
           · <Mono className="text-[11.5px]">{f.manifest}</Mono>
         </Muted>
@@ -55,7 +53,7 @@ export function FindingRow({ finding: f, showProject, showOpenStatus, from }: Fi
         <Chips className="justify-end">
           <KevTag advisory={a} />
           <SlaTag finding={f} />
-          {expiresIn !== null && expiresIn <= 7 && <Tag tone="warn">Expira em {expiresIn}d</Tag>}
+          {expiresIn !== null && expiresIn <= 7 && <Tag tone="warn">Expires in {expiresIn}d</Tag>}
           {showStatus && <StatusTag status={f.status} />}
         </Chips>
         <div>

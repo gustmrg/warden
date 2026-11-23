@@ -11,10 +11,10 @@ import { hasRole, isStale } from '@/lib/domain'
 import { useSession } from '@/providers/session'
 
 const TABS = [
-  { slug: 'vulnerabilidades', label: 'Vulnerabilidades', maintainerOnly: false },
-  { slug: 'dependencias', label: 'Dependências', maintainerOnly: false },
-  { slug: 'configuracao', label: 'Configuração', maintainerOnly: true },
-  { slug: 'acesso', label: 'Acesso', maintainerOnly: true },
+  { slug: 'vulnerabilities', label: 'Vulnerabilities', maintainerOnly: false },
+  { slug: 'dependencies', label: 'Dependencies', maintainerOnly: false },
+  { slug: 'settings', label: 'Settings', maintainerOnly: true },
+  { slug: 'access', label: 'Access', maintainerOnly: true },
 ] as const
 
 export function ProjectPage() {
@@ -25,38 +25,38 @@ export function ProjectPage() {
   if (loading) {
     return (
       <ListCard>
-        <Empty>Carregando projeto...</Empty>
+        <Empty>Loading project...</Empty>
       </ListCard>
     )
   }
 
   const p = myProjects.find((x) => x.id === id)
-  if (!p) return <Navigate to="/projetos" replace />
+  if (!p) return <Navigate to="/projects" replace />
 
   const tabs = TABS.filter((t) => !t.maintainerOnly || hasRole(me, p, 'maintainer'))
-  const active = tabs.find((t) => t.slug === tab)?.slug ?? 'vulnerabilidades'
+  const active = tabs.find((t) => t.slug === tab)?.slug ?? 'vulnerabilities'
   const age = daysAgo(p.inventory)
 
   return (
     <>
-      <Breadcrumb items={[{ label: 'Projetos', to: '/projetos' }, { label: p.name }]} />
+      <Breadcrumb items={[{ label: 'Projects', to: '/projects' }, { label: p.name }]} />
       <PageHeader
         title={p.name}
         sub={
           <>
-            {p.eco} · {p.provider} · Último inventário: {p.inventory ? formatDate(p.inventory) : 'nenhum'} (
-            <InventoryAge project={p} />) · Última consulta às fontes: {formatDateTime(p.lastEvaluatedAt)}
+            {p.eco} · {p.provider} · Last inventory: {p.inventory ? formatDate(p.inventory) : 'none'} (
+            <InventoryAge project={p} />) · Last source check: {formatDateTime(p.lastEvaluatedAt)}
           </>
         }
       />
       {isStale(p) && (
         <Note tone="warn">
-          O inventário tem {age} dias (acima do limite de {p.staleDays} dias). As fontes foram consultadas, mas contra um build antigo:
-          dependências adicionadas depois não estão sendo avaliadas.
+          Inventory is {age} days old (above the {p.staleDays}-day threshold). Sources were checked, but against an outdated build:
+          dependencies added since then are not being evaluated.
         </Note>
       )}
 
-      <Tabs value={active} onValueChange={(slug) => navigate(`/projetos/${p.id}/${slug}`, { replace: true })} className="gap-3.5">
+      <Tabs value={active} onValueChange={(slug) => navigate(`/projects/${p.id}/${slug}`, { replace: true })} className="gap-3.5">
         <TabsList variant="line" className="h-auto! w-full flex-wrap justify-start rounded-none border-b p-0">
           {tabs.map((t) => (
             <TabsTrigger
@@ -68,16 +68,16 @@ export function ProjectPage() {
             </TabsTrigger>
           ))}
         </TabsList>
-        <TabsContent value="vulnerabilidades">
+        <TabsContent value="vulnerabilities">
           <VulnerabilitiesTab project={p} />
         </TabsContent>
-        <TabsContent value="dependencias">
+        <TabsContent value="dependencies">
           <DependenciesTab project={p} />
         </TabsContent>
-        <TabsContent value="configuracao">
+        <TabsContent value="settings">
           <ConfigTab key={p.id} project={p} />
         </TabsContent>
-        <TabsContent value="acesso">
+        <TabsContent value="access">
           <AccessTab project={p} />
         </TabsContent>
       </Tabs>

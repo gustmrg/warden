@@ -13,11 +13,10 @@ export interface LoginRedirectState {
   from?: string
 }
 
-/** Login simulado: escolha de um usuário fictício até o OIDC (Google, Microsoft, GitHub) existir. */
 export function LoginPage() {
   const { user, login } = useAuth()
   const navigate = useNavigate()
-  const from = (useLocation().state as LoginRedirectState | null)?.from ?? '/fila'
+  const from = (useLocation().state as LoginRedirectState | null)?.from ?? '/vulnerabilities'
   const [selected, setSelected] = useState('')
 
   if (user) return <Navigate to={from} replace />
@@ -34,15 +33,15 @@ export function LoginPage() {
       <Card className="w-full max-w-sm gap-5 px-6 py-6">
         <div className="flex flex-col items-center gap-2 text-center">
           <WardenLogo className="size-10" />
-          <h1 className="text-xl font-bold tracking-tight">Entrar no Warden</h1>
+          <h1 className="text-xl font-bold tracking-tight">Sign in to Warden</h1>
           <p className="text-[13px] text-muted-foreground">
-            Ambiente de demonstração: escolha um usuário fictício. O login com Google, Microsoft ou GitHub vem depois.
+            Demo environment: pick a sample user. OIDC login with Google, Microsoft, or GitHub comes in a later phase.
           </p>
         </div>
 
         <form onSubmit={submit} className="flex flex-col gap-4">
-          <RadioGroup value={selected} onValueChange={setSelected} aria-label="Usuário" className="gap-1.5">
-            {users.map(u => {
+          <RadioGroup value={selected} onValueChange={setSelected} aria-label="User" className="gap-1.5">
+            {users.map((u) => {
               const meta = userScopeSummary(u)
               return (
                 <label
@@ -62,7 +61,7 @@ export function LoginPage() {
           </RadioGroup>
 
           <Button type="submit" size="lg" disabled={!selected}>
-            Entrar
+            Sign in
           </Button>
         </form>
       </Card>

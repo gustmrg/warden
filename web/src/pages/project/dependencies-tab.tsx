@@ -48,10 +48,10 @@ export function DependenciesTab({ project }: { project: Project }) {
         <p className="text-[13.5px] text-muted-foreground">
           {commitSha ? (
             <>
-              Inventário do commit <Mono>{commitSha.slice(0, 7)}</Mono>. {deps.length} componentes normalizados por <Mono>purl</Mono>.
+              Inventory from commit <Mono>{commitSha.slice(0, 7)}</Mono>. {deps.length} components normalized by <Mono>purl</Mono>.
             </>
           ) : (
-            'Nenhum inventário recebido ainda para este projeto.'
+            'No inventory received for this project yet.'
           )}
         </p>
         {deps.length > 0 && (
@@ -59,7 +59,7 @@ export function DependenciesTab({ project }: { project: Project }) {
             <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               type="search"
-              placeholder="Filtrar pacote..."
+              placeholder="Filter package..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="pl-8"
@@ -70,9 +70,9 @@ export function DependenciesTab({ project }: { project: Project }) {
 
       <ListCard>
         {loading ? (
-          <Empty>Carregando dependências...</Empty>
+          <Empty>Loading dependencies...</Empty>
         ) : filtered.length === 0 ? (
-          <Empty>Nenhuma dependência encontrada.</Empty>
+          <Empty>No dependencies found.</Empty>
         ) : (
           filtered.map((d) => (
             <Row key={`${d.purl}::${d.manifestPath}`}>
@@ -88,8 +88,8 @@ export function DependenciesTab({ project }: { project: Project }) {
               <Chips>
                 <Tag tone="muted">{d.ecosystem}</Tag>
                 {d.isDev && <Tag tone="muted">dev</Tag>}
-                <Tag>{d.isDirect ? 'Direta' : 'Transitiva'}</Tag>
-                {d.affected && <Tag tone="high">Afetada</Tag>}
+                <Tag>{d.isDirect ? 'Direct' : 'Transitive'}</Tag>
+                {d.affected && <Tag tone="high">Affected</Tag>}
               </Chips>
             </Row>
           ))

@@ -2,7 +2,20 @@ import { useState } from 'react'
 import { Link, Navigate, useLocation, useParams } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { FindingRow } from '@/components/finding-row'
-import { Breadcrumb, Chips, DetailItem, DetailList, LinkButton, ListCard, Mono, Note, PaddedCard, PageHeader, SectionTitle, type BreadcrumbItem } from '@/components/page'
+import {
+  Breadcrumb,
+  Chips,
+  DetailItem,
+  DetailList,
+  LinkButton,
+  ListCard,
+  Mono,
+  Note,
+  PaddedCard,
+  PageHeader,
+  SectionTitle,
+  type BreadcrumbItem,
+} from '@/components/page'
 import { Markdown } from '@/components/markdown'
 import { KevTag, SeverityTag, SlaTag, StatusTag, Tag } from '@/components/tags'
 import { DecisionForm } from '@/pages/finding/decision-form'
@@ -21,16 +34,16 @@ export function FindingPage() {
 
   if (loading) return null
 
-  const f = myFindings.find(x => x.id === id)
-  if (!f) return <Navigate to="/fila" replace />
+  const f = myFindings.find((x) => x.id === id)
+  if (!f) return <Navigate to="/vulnerabilities" replace />
 
   const a = getAdvisory(f.adv)
   const p = getProject(f.project)
   const isMaintainer = hasRole(me, p, 'maintainer')
   const editable = isMaintainer && f.status === 'open'
-  const others = myFindings.filter(x => x.adv === f.adv && x.id !== f.id)
+  const others = myFindings.filter((x) => x.adv === f.adv && x.id !== f.id)
   const stateFrom = (location.state as { from?: BreadcrumbItem[] } | null)?.from
-  const fromItems: BreadcrumbItem[] = stateFrom?.length ? stateFrom : [{ label: 'Fila de correção', to: '/fila' }]
+  const fromItems: BreadcrumbItem[] = stateFrom?.length ? stateFrom : [{ label: 'Vulnerabilities', to: '/vulnerabilities' }]
 
   return (
     <>
@@ -42,10 +55,10 @@ export function FindingPage() {
           !deciding && (
             <>
               <Button variant="outline" size="lg" onClick={() => setDeciding('accepted')}>
-                Aceitar risco
+                Accept risk
               </Button>
               <Button variant="outline" size="lg" onClick={() => setDeciding('na')}>
-                Não se aplica
+                Not applicable
               </Button>
             </>
           )
@@ -55,7 +68,7 @@ export function FindingPage() {
           <SeverityTag sev={a.sev} />
           <KevTag advisory={a} />
           <SlaTag finding={f} />
-          {f.dev ? <Tag tone="muted">devDependency</Tag> : <Tag>Produção</Tag>}
+          {f.dev ? <Tag tone="muted">devDependency</Tag> : <Tag>Production</Tag>}
           <StatusTag status={f.status} />
         </Chips>
       </PageHeader>
@@ -70,7 +83,7 @@ export function FindingPage() {
         <DecisionSummary finding={f} project={p} canReopen={isMaintainer} onReopen={() => reopen(f.id)} />
       )}
 
-      <SectionTitle>Histórico de auditoria</SectionTitle>
+      <SectionTitle>Audit trail</SectionTitle>
       <PaddedCard>
         <div className="flex flex-col gap-2.5">
           {f.events.map((ev, i) => (
@@ -86,10 +99,10 @@ export function FindingPage() {
 
       {others.length > 0 && (
         <>
-          <SectionTitle>Outros projetos com o mesmo aviso</SectionTitle>
+          <SectionTitle>Other projects affected by this advisory</SectionTitle>
           <ListCard>
-            {others.map(x => (
-              <FindingRow key={x.id} finding={x} showProject showOpenStatus />
+            {others.map((x) => (
+              <FindingRow key={x.id} finding={x} showProject showOpenStatus from={fromItems} />
             ))}
           </ListCard>
         </>
@@ -103,64 +116,64 @@ function FindingDetails({ finding: f, project: p }: { finding: Finding; project:
   const sla = slaInfo(f)
   return (
     <DetailList>
-      <DetailItem label="Pacote">
+      <DetailItem label="Package">
         <Mono>{f.pkg}</Mono>
       </DetailItem>
-      <DetailItem label="Versão encontrada">
+      <DetailItem label="Installed version">
         <Mono>{f.ver}</Mono>
       </DetailItem>
-      <DetailItem label="Versão corrigida">
+      <DetailItem label="Fixed version">
         <Mono className="font-bold">{f.fix}</Mono>
       </DetailItem>
-      <DetailItem label="Dependência">
+      <DetailItem label="Dependency">
         {f.direct ? (
-          'Direta'
+          'Direct'
         ) : (
           <>
-            Transitiva — introduzida por <Mono>{f.via}</Mono>
+            Transitive — introduced by <Mono>{f.via}</Mono>
           </>
         )}
       </DetailItem>
       <DetailItem label="Manifest">
         <Mono>{f.manifest}</Mono>
       </DetailItem>
-      <DetailItem label="Projeto">
-        <Link to={`/projetos/${p.id}`} className="text-primary hover:underline">
+      <DetailItem label="Project">
+        <Link to={`/projects/${p.id}`} className="text-primary hover:underline">
           {p.name}
         </Link>{' '}
         · {getGroup(p.group).name}
       </DetailItem>
-      <DetailItem label="Prazo de SLA">
+      <DetailItem label="SLA due date">
         {sla ? (
           <>
-            {formatDate(sla.due)} ({sla.days} dias a partir da detecção
+            {formatDate(sla.due)} ({sla.days} days from detection
             {sla.overdue ? (
               <>
                 {' — '}
-                <span className="font-semibold text-danger-text">vencido há {Math.abs(sla.left)} dias</span>
+                <span className="font-semibold text-danger-text">overdue by {Math.abs(sla.left)} days</span>
               </>
             ) : (
-              ` — restam ${sla.left} dias`
+              ` — ${sla.left} days remaining`
             )}
             )
           </>
         ) : (
-          'Sem SLA obrigatório (baixa / dev)'
+          'No mandatory SLA (low / dev)'
         )}
       </DetailItem>
-      <DetailItem label="Ticket externo">
+      <DetailItem label="External ticket">
         {f.ticket ? (
           <>
-            <Mono>{f.ticket}</Mono> · <LinkButton onClick={simulateAction}>Abrir no issue tracker</LinkButton>
+            <Mono>{f.ticket}</Mono> · <LinkButton onClick={simulateAction}>Open in issue tracker</LinkButton>
           </>
         ) : (
-          <LinkButton onClick={simulateAction}>Vincular ticket (Jira / GitHub / GitLab)</LinkButton>
+          <LinkButton onClick={simulateAction}>Link ticket (Jira / GitHub / GitLab)</LinkButton>
         )}
       </DetailItem>
-      <DetailItem label="Evidência">
-        Presente no inventário do commit <Mono>{p.commit}</Mono>, recebido em {formatDate(p.inventory)}
+      <DetailItem label="Evidence">
+        Present in inventory for commit <Mono>{p.commit}</Mono>, received on {formatDate(p.inventory)}
       </DetailItem>
-      <DetailItem label="Aviso canônico">
+      <DetailItem label="Canonical advisory">
         {a.sourceUrl ? (
           <a href={a.sourceUrl} target="_blank" rel="noreferrer" className="text-primary hover:underline">
             {f.adv}
@@ -168,13 +181,13 @@ function FindingDetails({ finding: f, project: p }: { finding: Finding; project:
         ) : (
           f.adv
         )}
-        {a.aliases.length > 0 && <span className="text-[12.5px] text-muted-foreground"> (aliases: {a.aliases.join(', ')})</span>} · publicado em{' '}
-        {formatDate(a.published)} · fonte OSV.dev
+        {a.aliases.length > 0 && <span className="text-[12.5px] text-muted-foreground"> (aliases: {a.aliases.join(', ')})</span>} · published on{' '}
+        {formatDate(a.published)} · source OSV.dev
       </DetailItem>
       <DetailItem label="CVSS / EPSS / KEV">
-        CVSS {a.cvss ? a.cvss.toFixed(1) : 'N/I'} · EPSS {(a.epss * 100).toFixed(1)}% (30d) · {a.kev ? <b>No CISA KEV</b> : 'Fora do KEV'}
+        CVSS {a.cvss ? a.cvss.toFixed(1) : 'N/A'} · EPSS {(a.epss * 100).toFixed(1)}% (30d) · {a.kev ? <b>In CISA KEV</b> : 'Not in KEV'}
       </DetailItem>
-      <DetailItem label="Descrição">
+      <DetailItem label="Description">
         <Markdown content={a.text} />
       </DetailItem>
     </DetailList>
@@ -193,11 +206,11 @@ function DecisionSummary({ finding: f, project: p, canReopen, onReopen }: Decisi
     const left = f.expires ? daysUntil(f.expires) : null
     return (
       <Note tone={left !== null && left <= 7 ? 'warn' : 'info'} className="mt-3.5">
-        <b>{STATUS_LABEL[f.status]}</b> por {getUser(f.by).name}
+        <b>{STATUS_LABEL[f.status]}</b> by {getUser(f.by).name}
         {f.expires && left !== null && (
           <>
-            {' · expira em '}
-            <b>{formatDate(f.expires)}</b> ({left >= 0 ? `em ${left} dias` : 'expirado'})
+            {' · expires on '}
+            <b>{formatDate(f.expires)}</b> ({left >= 0 ? `in ${left} days` : 'expired'})
           </>
         )}
         <br />
@@ -205,7 +218,7 @@ function DecisionSummary({ finding: f, project: p, canReopen, onReopen }: Decisi
         {canReopen && (
           <div className="mt-2.5">
             <Button variant="outline" size="lg" onClick={onReopen}>
-              Reabrir
+              Reopen
             </Button>
           </div>
         )}
@@ -215,10 +228,9 @@ function DecisionSummary({ finding: f, project: p, canReopen, onReopen }: Decisi
   if (f.status === 'resolved' && f.resolved) {
     return (
       <Note tone="ok" className="mt-3.5">
-        Resolvida em {formatDate(f.resolved)}: o inventário do commit <Mono>{p.commit}</Mono> não contém mais a versão afetada.
+        Resolved on {formatDate(f.resolved)}: the inventory for commit <Mono>{p.commit}</Mono> no longer contains the affected version.
       </Note>
     )
   }
   return null
 }
-

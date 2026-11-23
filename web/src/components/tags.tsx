@@ -43,7 +43,7 @@ export function SeverityTag({ sev, compact, children }: { sev: Severity; compact
 export function KevTag({ advisory, children }: { advisory?: Advisory; children?: ReactNode }) {
   if (advisory && !advisory.kev) return null
   return (
-    <Tag tone="kev" title="Exploração ativa confirmada (CISA KEV)">
+    <Tag tone="kev" title="Confirmed active exploitation (CISA KEV)">
       {children ?? 'KEV'}
     </Tag>
   )
@@ -67,13 +67,13 @@ export function SlaTag({ finding }: { finding: Finding }) {
   if (!sla) return null
   if (sla.overdue) {
     return (
-      <Tag tone="danger" title={`Prazo venceu em ${formatDate(sla.due)}`}>
-        SLA vencido · {Math.abs(sla.left)}d
+      <Tag tone="danger" title={`Due on ${formatDate(sla.due)}`}>
+        SLA overdue · {Math.abs(sla.left)}d
       </Tag>
     )
   }
   return (
-    <Tag tone={sla.soon ? 'warn' : 'muted'} title={`Prazo em ${formatDate(sla.due)}`}>
+    <Tag tone={sla.soon ? 'warn' : 'muted'} title={`Due on ${formatDate(sla.due)}`}>
       SLA: {sla.left}d
     </Tag>
   )
@@ -82,7 +82,7 @@ export function SlaTag({ finding }: { finding: Finding }) {
 export function SoonTag({ className }: { className?: string }) {
   return (
     <span className={cn('rounded-full border bg-subtle px-1.5 py-px text-[10px] font-medium text-muted-foreground', className)}>
-      futuro
+      soon
     </span>
   )
 }

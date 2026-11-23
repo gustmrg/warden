@@ -29,7 +29,7 @@ export function Breadcrumb({ items }: { items: BreadcrumbItem[] }) {
       {parent?.to && (
         <Link
           to={parent.to}
-          aria-label="Voltar"
+          aria-label="Back"
           className="-ml-1 inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-hover hover:text-foreground"
         >
           <ArrowLeftIcon className="size-3.5" />

@@ -18,73 +18,73 @@ export function ReportsPage() {
   const { groups, myProjects, findings } = useSession()
   const { pathname, search } = useLocation()
   const [params, setParams] = useSearchParams()
-  const from = [{ label: 'Relatórios', to: pathname + search }]
-  const groupFilter = params.get('cliente') ?? ALL
+  const from = [{ label: 'Reports', to: pathname + search }]
+  const groupFilter = params.get('client') ?? ALL
 
-  const myGroups = groups.filter(g => myProjects.some(p => p.group === g.id))
-  const selectedGroups = groupFilter === ALL ? myGroups : myGroups.filter(g => g.id === groupFilter)
-  const scopedProjects = myProjects.filter(p => selectedGroups.some(g => g.id === p.group))
-  const scopedIds = new Set(scopedProjects.map(p => p.id))
-  const scoped = findings.filter(f => scopedIds.has(f.project))
+  const myGroups = groups.filter((g) => myProjects.some((p) => p.group === g.id))
+  const selectedGroups = groupFilter === ALL ? myGroups : myGroups.filter((g) => g.id === groupFilter)
+  const scopedProjects = myProjects.filter((p) => selectedGroups.some((g) => g.id === p.group))
+  const scopedIds = new Set(scopedProjects.map((p) => p.id))
+  const scoped = findings.filter((f) => scopedIds.has(f.project))
 
-  const openProd = scoped.filter(f => f.status === 'open' && !f.dev)
-  const withSla = openProd.filter(f => slaInfo(f))
-  const slaPct = withSla.length ? Math.round((withSla.filter(f => !isOverdue(f)).length / withSla.length) * 100) : 100
-  const accepted = scoped.filter(f => f.status === 'accepted')
-  const expiringSoon = accepted.filter(f => f.expires && daysUntil(f.expires) <= 7).length
+  const openProd = scoped.filter((f) => f.status === 'open' && !f.dev)
+  const withSla = openProd.filter((f) => slaInfo(f))
+  const slaPct = withSla.length ? Math.round((withSla.filter((f) => !isOverdue(f)).length / withSla.length) * 100) : 100
+  const accepted = scoped.filter((f) => f.status === 'accepted')
+  const expiringSoon = accepted.filter((f) => f.expires && daysUntil(f.expires) <= 7).length
 
-  const onGroupChange = (v: string) => setParams(v === ALL ? {} : { cliente: v }, { replace: true })
+  const onGroupChange = (v: string) => setParams(v === ALL ? {} : { client: v }, { replace: true })
 
   return (
     <>
       <PageHeader
-        title="Relatórios"
-        sub="Visão executiva por cliente, aderência a SLA e conformidade (PCI DSS / BACEN)."
+        title="Reports"
+        sub="Executive overview by client, SLA compliance, and audit readiness (PCI DSS / BACEN)."
         actions={
           <>
             <FilterSelect
-              label="Cliente"
+              label="Client"
               value={groupFilter}
               onChange={onGroupChange}
-              options={[[ALL, 'Todos os clientes'], ...myGroups.map(g => [g.id, g.name] as [string, string])]}
+              options={[[ALL, 'All clients'], ...myGroups.map((g) => [g.id, g.name] as [string, string])]}
             />
-            <Button variant="outline" size="lg" onClick={() => toast('Relatório CSV exportado (simulado)')}>
-              Exportar CSV
+            <Button variant="outline" size="lg" onClick={() => toast('CSV report exported (simulated)')}>
+              Export CSV
             </Button>
-            <Button size="lg" onClick={() => toast('Relatório PDF gerado (simulado)')}>
-              Exportar PDF
+            <Button size="lg" onClick={() => toast('PDF report generated (simulated)')}>
+              Export PDF
             </Button>
           </>
         }
       />
 
       <Stats>
-        <Stat value={openProd.length} label="Abertas em produção" />
-        <Stat value={`${slaPct}%`} label="Dentro do SLA" tone={slaPct < 80 ? 'danger' : 'ok'} />
-        <Stat value="11 dias" label="Tempo médio de correção" />
-        <Stat value={accepted.length} label={`Riscos aceitos (${expiringSoon} vencendo)`} tone={expiringSoon ? 'warn' : 'default'} />
+        <Stat value={openProd.length} label="Open in production" />
+        <Stat value={`${slaPct}%`} label="Within SLA" tone={slaPct < 80 ? 'danger' : 'ok'} />
+        <Stat value="11 days" label="Mean time to remediate" />
+        <Stat value={accepted.length} label={`Accepted risks (${expiringSoon} expiring)`} tone={expiringSoon ? 'warn' : 'default'} />
       </Stats>
 
-      <SectionTitle>Resumo por cliente</SectionTitle>
+      <SectionTitle>Summary by client</SectionTitle>
       <Card className="gap-0 py-0">
         <Table className="text-[13px]">
           <TableHeader className="bg-subtle">
             <TableRow className="hover:bg-transparent">
-              <Th>Cliente</Th>
-              <Th>Conformidade</Th>
-              <Th numeric>Projetos</Th>
+              <Th>Client</Th>
+              <Th>Compliance</Th>
+              <Th numeric>Projects</Th>
               <Th numeric>KEV</Th>
-              <Th numeric>Crítica</Th>
-              <Th numeric>Alta</Th>
-              <Th numeric>Média</Th>
-              <Th numeric>SLA vencido</Th>
+              <Th numeric>Critical</Th>
+              <Th numeric>High</Th>
+              <Th numeric>Medium</Th>
+              <Th numeric>SLA overdue</Th>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {selectedGroups.map(g => {
-              const projectIds = new Set(scopedProjects.filter(p => p.group === g.id).map(p => p.id))
-              const open = scoped.filter(f => projectIds.has(f.project) && f.status === 'open')
-              const kev = open.filter(f => getAdvisory(f.adv).kev).length
+            {selectedGroups.map((g) => {
+              const projectIds = new Set(scopedProjects.filter((p) => p.group === g.id).map((p) => p.id))
+              const open = scoped.filter((f) => projectIds.has(f.project) && f.status === 'open')
+              const kev = open.filter((f) => getAdvisory(f.adv).kev).length
               const overdue = open.filter(isOverdue).length
               return (
                 <TableRow key={g.id} className="hover:bg-transparent">
@@ -92,12 +92,12 @@ export function ReportsPage() {
                   <TableCell className="px-3.5 py-2.75 text-[12.5px] text-muted-foreground">{g.compliance}</TableCell>
                   <Num>{projectIds.size}</Num>
                   <Num>{kev ? <KevTag>{kev}</KevTag> : 0}</Num>
-                  {COUNTED_SEVERITIES.map(sev => (
+                  {COUNTED_SEVERITIES.map((sev) => (
                     <Num key={sev}>
                       <SeverityCount findings={open} sev={sev} />
                     </Num>
                   ))}
-                  <Num>{overdue ? <Tag tone="danger">{overdue}</Tag> : <Tag tone="ok">Em dia</Tag>}</Num>
+                  <Num>{overdue ? <Tag tone="danger">{overdue}</Tag> : <Tag tone="ok">On track</Tag>}</Num>
                 </TableRow>
               )
             })}
@@ -105,14 +105,14 @@ export function ReportsPage() {
         </Table>
       </Card>
 
-      <SectionTitle>Riscos aceitos ativos</SectionTitle>
+      <SectionTitle>Active accepted risks</SectionTitle>
       <ListCard>
         {accepted.length ? (
-          accepted.map(f => {
+          accepted.map((f) => {
             const p = getProject(f.project)
             const left = f.expires ? daysUntil(f.expires) : null
             return (
-              <Row key={f.id} to={`/vulnerabilidades/${f.id}`} state={{ from }}>
+              <Row key={f.id} to={`/vulnerabilities/${f.id}`} state={{ from }}>
                 <div className="min-w-0 flex-1">
                   <RowTitle>
                     <Mono>{f.pkg}</Mono> · {f.adv}{' '}
@@ -125,16 +125,16 @@ export function ReportsPage() {
                 <RowSide>
                   {f.expires && left !== null && (
                     <Tag tone={left <= 7 ? 'warn' : 'info'}>
-                      Expira em {formatDate(f.expires)} ({left}d)
+                      Expires on {formatDate(f.expires)} ({left}d)
                     </Tag>
                   )}
-                  {f.by && <div>Decidido por {getUser(f.by).name}</div>}
+                  {f.by && <div>Decided by {getUser(f.by).name}</div>}
                 </RowSide>
               </Row>
             )
           })
         ) : (
-          <Empty>Nenhum risco aceito ativo no escopo selecionado.</Empty>
+          <Empty>No active accepted risks in the selected scope.</Empty>
         )}
       </ListCard>
     </>
@@ -156,7 +156,7 @@ function Num({ children }: { children: ReactNode }) {
 }
 
 function SeverityCount({ findings, sev }: { findings: Finding[]; sev: Severity }) {
-  const n = findings.filter(f => getAdvisory(f.adv).sev === sev).length
+  const n = findings.filter((f) => getAdvisory(f.adv).sev === sev).length
   return n ? (
     <SeverityTag sev={sev} compact>
       {n}

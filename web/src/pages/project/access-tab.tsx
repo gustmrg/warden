@@ -7,7 +7,7 @@ import { simulateAction } from '@/lib/simulate'
 import type { Project } from '@/types/domain'
 
 export function AccessTab({ project }: { project: Project }) {
-  const access = users.flatMap(u => {
+  const access = users.flatMap((u) => {
     const r = roleIn(u, project)
     return r ? [{ user: u, ...r }] : []
   })
@@ -29,7 +29,7 @@ export function AccessTab({ project }: { project: Project }) {
         ))}
       </ListCard>
       <Button variant="outline" size="lg" className="mt-3" onClick={simulateAction}>
-        Adicionar pessoa a este projeto
+        Add member to this project
       </Button>
     </>
   )

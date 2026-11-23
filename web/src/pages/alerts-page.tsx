@@ -11,38 +11,40 @@ import { useSession } from '@/providers/session'
 
 export function AlertsPage() {
   const { me } = useSession()
-  if (!isMaintainerSomewhere(me)) return <Navigate to="/fila" replace />
+  if (!isMaintainerSomewhere(me)) return <Navigate to="/vulnerabilities" replace />
   const admin = isAdmin(me)
-  const channelName = (id: string) => channels.find(c => c.id === id)?.name ?? id
+  const channelName = (id: string) => channels.find((c) => c.id === id)?.name ?? id
 
   return (
     <>
-      <PageHeader title="Alertas" sub="Canais cadastrados na organização. Regras têm padrão herdado e podem ser sobrescritas por cliente ou projeto." />
+      <PageHeader
+        title="Alerts"
+        sub="Channels are configured at the organization level. Rules inherit defaults and can be overridden per client or project."
+      />
       <Note>
-        Na primeira ingestão de um projeto, o Warden envia apenas um resumo de baseline (sem disparar alertas individuais pelo passivo
-        histórico).
+        On a project's first ingestion, Warden sends a single baseline summary instead of flooding channels with historical findings.
       </Note>
 
       <SectionHeader
-        title="Canais"
+        title="Channels"
         action={
           admin && (
             <Button variant="outline" size="lg" onClick={simulateAction}>
-              Adicionar canal
+              Add channel
             </Button>
           )
         }
       />
       <ListCard>
-        {channels.map(c => (
+        {channels.map((c) => (
           <Row key={c.id}>
             <div className="min-w-0 flex-1">
               <RowTitle>{c.name}</RowTitle>
-              <Muted>{c.type} · webhook criptografado (AWS KMS)</Muted>
+              <Muted>{c.type} · encrypted webhook (AWS KMS)</Muted>
             </div>
             {admin && (
-              <Button variant="outline" size="lg" onClick={() => toast('Mensagem de teste enviada ao canal (simulado)')}>
-                Enviar teste
+              <Button variant="outline" size="lg" onClick={() => toast('Test message sent to channel (simulated)')}>
+                Send test
               </Button>
             )}
           </Row>
@@ -50,11 +52,11 @@ export function AlertsPage() {
       </ListCard>
 
       <SectionHeader
-        title="Regras"
+        title="Rules"
         className="mt-5"
         action={
           <Button variant="outline" size="lg" onClick={simulateAction}>
-            Nova regra
+            New rule
           </Button>
         }
       />
@@ -74,7 +76,7 @@ export function AlertsPage() {
         ))}
       </ListCard>
 
-      <SectionTitle>Exemplo de mensagem</SectionTitle>
+      <SectionTitle>Sample notification</SectionTitle>
       <PaddedCard>
         <Chips className="mb-1.5">
           <SeverityTag sev="critical" />
@@ -83,12 +85,12 @@ export function AlertsPage() {
         </Chips>
         <RowTitle>aurora-conciliacao — CVE-2021-44228 (Log4Shell)</RowTitle>
         <Muted className="mt-1">
-          <Mono>log4j-core 2.14.1</Mono> (transitiva via <Mono>spring-boot-starter-log4j2</Mono>) · produção.
+          <Mono>log4j-core 2.14.1</Mono> (transitive via <Mono>spring-boot-starter-log4j2</Mono>) · production.
         </Muted>
         <div className="mt-1">
-          Atualize para <Mono className="font-bold">2.17.1</Mono>.{' '}
-          <Link to="/vulnerabilidades/f1" className="text-primary hover:underline">
-            Abrir no painel
+          Upgrade to <Mono className="font-bold">2.17.1</Mono>.{' '}
+          <Link to="/vulnerabilities" className="text-primary hover:underline">
+            Open in dashboard
           </Link>
         </div>
       </PaddedCard>

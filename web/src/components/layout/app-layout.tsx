@@ -39,15 +39,15 @@ export function AppLayout() {
   const openCount = myFindings.filter(f => f.status === 'open').length
 
   const monitoring: NavItem[] = [
-    { to: '/fila', label: 'Fila de correção', icon: ListOrderedIcon, badge: openCount ? <NavCount value={openCount} /> : null, alsoActiveOn: '/vulnerabilidades' },
-    { to: '/projetos', label: 'Projetos', icon: FolderIcon },
-    { to: '/relatorios', label: 'Relatórios', icon: ChartColumnIcon },
-    { to: '/segredos', label: 'Segredos', icon: LockIcon, badge: <SoonTag className="ml-auto" /> },
+    { to: '/vulnerabilities', label: 'Vulnerabilities', icon: ListOrderedIcon, badge: openCount ? <NavCount value={openCount} /> : null, alsoActiveOn: '/vulnerabilities' },
+    { to: '/projects', label: 'Projects', icon: FolderIcon },
+    { to: '/reports', label: 'Reports', icon: ChartColumnIcon },
+    { to: '/secrets', label: 'Secrets', icon: LockIcon, badge: <SoonTag className="ml-auto" /> },
   ]
   const config: NavItem[] = [
-    ...(isMaintainerSomewhere(me) ? [{ to: '/alertas', label: 'Alertas', icon: BellIcon }] : []),
-    ...(isAdmin(me) ? [{ to: '/membros', label: 'Membros', icon: UsersIcon }] : []),
-    { to: '/fontes', label: 'Fontes', icon: DatabaseIcon },
+    ...(isMaintainerSomewhere(me) ? [{ to: '/alerts', label: 'Alerts', icon: BellIcon }] : []),
+    ...(isAdmin(me) ? [{ to: '/members', label: 'Members', icon: UsersIcon }] : []),
+    { to: '/sources', label: 'Sources', icon: DatabaseIcon },
   ]
 
   return (
@@ -55,15 +55,15 @@ export function AppLayout() {
       <aside className="relative z-20 h-full w-62 shrink-0 border-r bg-surface max-md:h-auto max-md:w-full max-md:border-r-0 max-md:border-b">
         <div className="flex h-full flex-col gap-2.5 px-3 pt-4 pb-3.5 max-md:h-auto max-md:p-3">
           <div className="px-1.5 pt-0.5 pb-1.5">
-            <Link to="/fila" className="inline-flex items-center gap-2.5 text-base font-bold tracking-tight text-foreground">
+            <Link to="/vulnerabilities" className="inline-flex items-center gap-2.5 text-base font-bold tracking-tight text-foreground">
               <WardenLogo className="size-7 shrink-0" />
               <span>Warden</span>
             </Link>
           </div>
 
           <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto max-md:flex-none max-md:flex-row max-md:overflow-x-auto">
-            <NavSection title="Monitoramento" items={monitoring} first />
-            <NavSection title="Configuração" items={config} />
+            <NavSection title="Monitoring" items={monitoring} first />
+            <NavSection title="Configuration" items={config} />
           </nav>
 
           <div className="mt-auto border-t pt-2.5">

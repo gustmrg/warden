@@ -7,16 +7,18 @@ const toDate = (iso: string) => new Date(`${toDateOnly(iso)}T09:00:00`)
 
 export function formatDate(iso: string | null | undefined): string {
   if (!iso) return '—'
-  return toDateOnly(iso).split('-').reverse().join('/')
+  const d = toDate(iso)
+  if (Number.isNaN(d.getTime())) return toDateOnly(iso)
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
 export function formatDateTime(iso: string | null | undefined): string {
-  if (!iso) return 'Nunca'
+  if (!iso) return 'Never'
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return formatDate(iso)
-  return d.toLocaleString('pt-BR', {
-    day: '2-digit',
-    month: '2-digit',
+  return d.toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
@@ -42,9 +44,9 @@ export function daysUntil(iso: string | null | undefined): number {
 }
 
 export function relativeDay(iso: string | null | undefined): string {
-  if (!iso) return 'sem inventário'
+  if (!iso) return 'no inventory'
   const n = daysAgo(iso)
-  if (n <= 0) return 'hoje'
-  if (n === 1) return 'ontem'
-  return `há ${n} dias`
+  if (n <= 0) return 'today'
+  if (n === 1) return 'yesterday'
+  return `${n} days ago`
 }

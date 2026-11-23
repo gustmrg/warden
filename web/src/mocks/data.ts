@@ -72,26 +72,26 @@ export const cleanDeps: Record<Ecosystem, CleanDependency[]> = {
 }
 
 export const channels: Channel[] = [
-  { id: 'c1', type: 'Slack', name: '#seguranca' },
-  { id: 'c2', type: 'Discord', name: '#aurora-alertas' },
+  { id: 'c1', type: 'Slack', name: '#security' },
+  { id: 'c2', type: 'Discord', name: '#aurora-alerts' },
   { id: 'c3', type: 'Slack', name: '#vertice-dev' },
 ]
 
 export const rules: AlertRule[] = [
-  { scope: 'Organização', target: 'Padrão para todos os projetos', channel: 'c1', when: 'No KEV, crítica em produção ou risco aceito expirado', mode: 'Imediato' },
-  { scope: 'Organização', target: 'Padrão para todos os projetos', channel: 'c1', when: 'Alta ou superior · aviso 7d antes de expiração', mode: 'Resumo diário' },
-  { scope: 'Grupo', target: 'Banco Aurora', channel: 'c2', when: 'Alta ou superior em produção', mode: 'Imediato' },
-  { scope: 'Projeto', target: 'vertice-portal', channel: 'c3', when: 'Inventário obsoleto (> 30 dias)', mode: 'Resumo diário' },
+  { scope: 'Organization', target: 'Default for all projects', channel: 'c1', when: 'In KEV, critical in production, or expired accepted risk', mode: 'Immediate' },
+  { scope: 'Organization', target: 'Default for all projects', channel: 'c1', when: 'High or above · 7d expiration warning', mode: 'Daily digest' },
+  { scope: 'Group', target: 'Banco Aurora', channel: 'c2', when: 'High or above in production', mode: 'Immediate' },
+  { scope: 'Project', target: 'vertice-portal', channel: 'c3', when: 'Stale inventory (> 30 days)', mode: 'Daily digest' },
 ]
 
 export const sources: Source[] = [
-  { name: 'OSV.dev', role: 'Base principal de avisos por purl / pacote e versão (com filtro de prefixos privados)', sync: '23/11/2026 06:00', info: '312 avisos novos ou alterados nas últimas 24h · aliases canonizados' },
-  { name: 'CISA KEV', role: 'Priorização: exploração ativa confirmada (cruzada via CVE)', sync: '23/11/2026 06:00', info: '2 entradas novas nas últimas 24h' },
-  { name: 'EPSS (FIRST.org)', role: 'Priorização: probabilidade de exploração em 30 dias (cruzada via CVE)', sync: '23/11/2026 04:30', info: 'Pontuações atualizadas diariamente' },
+  { name: 'OSV.dev', role: 'Primary advisory database by purl / package and version (with private prefix filter)', sync: 'Nov 23, 2026, 06:00 AM', info: '312 new or updated advisories in the last 24h · canonical aliases' },
+  { name: 'CISA KEV', role: 'Prioritization: confirmed active exploitation (matched via CVE)', sync: 'Nov 23, 2026, 06:00 AM', info: '2 new entries in the last 24h' },
+  { name: 'EPSS (FIRST.org)', role: 'Prioritization: 30-day exploitation probability (matched via CVE)', sync: 'Nov 23, 2026, 04:30 AM', info: 'Scores updated daily' },
 ]
 
 export const secrets: LeakedSecret[] = [
-  { project: 'aurora-pag', rule: 'String de conexão de banco', file: 'src/Api/appsettings.Production.json:12', masked: 'Server=db-prod;Password=••••••••', commit: 'a41f9c2', active: 'Ativa', seen: '2026-11-22' },
-  { project: 'vertice-portal', rule: 'Chave de acesso AWS', file: 'scripts/deploy.sh:8', masked: 'AKIA••••••••••••3F2Q', commit: '0c3e9d4', active: 'Ativa', seen: '2026-11-18' },
-  { project: 'aurora-web', rule: 'Token de API genérico', file: 'src/mocks/handlers.ts:41', masked: 'sk_test_••••••••', commit: '7be03d1', active: 'Não verificada', seen: '2026-11-23' },
+  { project: 'aurora-pag', rule: 'Database connection string', file: 'src/Api/appsettings.Production.json:12', masked: 'Server=db-prod;Password=••••••••', commit: 'a41f9c2', active: 'Active', seen: '2026-11-22' },
+  { project: 'vertice-portal', rule: 'AWS access key', file: 'scripts/deploy.sh:8', masked: 'AKIA••••••••••••3F2Q', commit: '0c3e9d4', active: 'Active', seen: '2026-11-18' },
+  { project: 'aurora-web', rule: 'Generic API token', file: 'src/mocks/handlers.ts:41', masked: 'sk_test_••••••••', commit: '7be03d1', active: 'Unverified', seen: '2026-11-23' },
 ]

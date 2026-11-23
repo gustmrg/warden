@@ -7,22 +7,22 @@ import { useSession } from '@/providers/session'
 
 export function SecretsPage() {
   const { myProjects } = useSession()
-  const visible = new Set(myProjects.map(p => p.id))
-  const list = secrets.filter(s => visible.has(s.project))
+  const visible = new Set(myProjects.map((p) => p.id))
+  const list = secrets.filter((s) => visible.has(s.project))
 
   return (
     <>
-      <PageHeader title="Segredos vazados" sub="Chaves de API, senhas e credenciais commitadas nos repositórios." />
+      <PageHeader title="Leaked secrets" sub="API keys, passwords, and credentials committed to repositories." />
       <Note>
-        Funcionalidade futura (Fase 6). O scanner roda em PRs e todos os branches no CI do cliente (nível 2) e envia só o achado + HMAC-SHA256
-        com chave da organização. O segredo nunca sai do repositório.
+        Upcoming feature (Phase 6). The scanner runs on PRs and all branches in client CI (level 2) and sends only the finding +
+        organization-keyed HMAC-SHA256. The secret never leaves the repository.
       </Note>
       <ListCard>
         {list.length ? (
-          list.map(s => (
+          list.map((s) => (
             <Row key={`${s.project}-${s.file}`}>
               <div className="w-25 shrink-0">
-                <SeverityTag sev={s.active === 'Ativa' ? 'critical' : 'medium'}>{s.active}</SeverityTag>
+                <SeverityTag sev={s.active === 'Active' ? 'critical' : 'medium'}>{s.active}</SeverityTag>
               </div>
               <div className="min-w-0 flex-1">
                 <RowTitle>{s.rule}</RowTitle>
@@ -42,11 +42,11 @@ export function SecretsPage() {
             </Row>
           ))
         ) : (
-          <Empty>Nenhum segredo detectado nos seus projetos.</Empty>
+          <Empty>No leaked secrets detected in your projects.</Empty>
         )}
       </ListCard>
       <p className="mt-2.5 text-[12.5px] text-muted-foreground">
-        A correção é rotacionar a credencial. Apagar o commit não basta: o valor continua no histórico.
+        Remediation requires rotating the credential. Deleting the commit is not enough — the value remains in Git history.
       </p>
     </>
   )

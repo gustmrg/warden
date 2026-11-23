@@ -5,21 +5,20 @@ import { ROLE_LABEL, roleScopeLabel } from '@/lib/domain'
 import { useSession } from '@/providers/session'
 import { useTheme, type Theme } from '@/providers/theme'
 
-/** Preferências do próprio usuário (não confundir com a configuração da organização). */
 export function SettingsPage() {
   const { me, myProjects } = useSession()
   const { theme, setTheme } = useTheme()
 
   return (
     <>
-      <PageHeader title="Configurações" sub="Sua conta e preferências pessoais." />
+      <PageHeader title="Settings" sub="Your account and personal preferences." />
 
-      <SectionTitle className="mt-0">Conta</SectionTitle>
+      <SectionTitle className="mt-0">Account</SectionTitle>
       <PaddedCard>
         <DetailList>
-          <DetailItem label="Nome">{me.name}</DetailItem>
-          <DetailItem label="E-mail">{me.email}</DetailItem>
-          <DetailItem label="Acessos">
+          <DetailItem label="Name">{me.name}</DetailItem>
+          <DetailItem label="Email">{me.email}</DetailItem>
+          <DetailItem label="Access">
             <div className="flex flex-wrap gap-1.25">
               {me.roles.map((r, i) => (
                 <Tag key={i}>
@@ -28,20 +27,20 @@ export function SettingsPage() {
               ))}
             </div>
           </DetailItem>
-          <DetailItem label="Projetos visíveis">{myProjects.length}</DetailItem>
-          <DetailItem label="Login">Simulado (o login via OIDC ainda não foi implementado)</DetailItem>
+          <DetailItem label="Visible projects">{myProjects.length}</DetailItem>
+          <DetailItem label="Authentication">Simulated (OIDC login not yet implemented)</DetailItem>
         </DetailList>
       </PaddedCard>
 
-      <SectionTitle>Aparência</SectionTitle>
+      <SectionTitle>Appearance</SectionTitle>
       <PaddedCard>
-        <Field label="Tema" className="mb-0">
+        <Field label="Theme" className="mb-0">
           <Segmented
             value={theme}
-            onChange={v => setTheme(v as Theme)}
+            onChange={(v) => setTheme(v as Theme)}
             options={[
-              ['light', 'Claro'],
-              ['dark', 'Escuro'],
+              ['light', 'Light'],
+              ['dark', 'Dark'],
             ]}
           />
         </Field>

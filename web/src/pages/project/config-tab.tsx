@@ -28,10 +28,10 @@ interface ConfigForm {
 const configSchema = z.object({
   privatePatterns: z.string().trim(),
   staleDays: z.coerce
-    .number('Informe um número de dias.')
-    .int('Informe um número inteiro de dias.')
-    .min(1, 'O mínimo é 1 dia.')
-    .max(365, 'O máximo é 365 dias.'),
+    .number('Enter a number of days.')
+    .int('Enter a whole number of days.')
+    .min(1, 'Minimum is 1 day.')
+    .max(365, 'Maximum is 365 days.'),
 })
 
 const fromProject = (p: Project): ConfigForm => ({
@@ -56,7 +56,7 @@ export function ConfigTab({ project: p }: { project: Project }) {
       const detail = await fetchProjectDetailApi(p.id)
       setTokens(detail.tokens)
     } catch {
-      // ignora silenciosamente se offline
+      // ignore if offline
     }
   }
 
@@ -94,9 +94,9 @@ export function ConfigTab({ project: p }: { project: Project }) {
       setForm(next)
       setStaleDaysError(undefined)
       await refresh()
-      toast.success('Configurações salvas no banco')
+      toast.success('Settings saved')
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Erro ao salvar configurações')
+      toast.error(err instanceof Error ? err.message : 'Failed to save settings')
     } finally {
       setSaving(false)
     }
@@ -112,9 +112,9 @@ export function ConfigTab({ project: p }: { project: Project }) {
       const res = await createProjectTokenApi(p.id, 'ci')
       setNewRawToken(res.token)
       await loadTokens()
-      toast.success('Novo token gerado')
+      toast.success('New token generated')
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Erro ao gerar token')
+      toast.error(err instanceof Error ? err.message : 'Failed to generate token')
     }
   }
 
@@ -122,9 +122,9 @@ export function ConfigTab({ project: p }: { project: Project }) {
     try {
       await revokeProjectTokenApi(p.id, tokenId)
       await loadTokens()
-      toast.success('Token revogado')
+      toast.success('Token revoked')
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Erro ao revogar token')
+      toast.error(err instanceof Error ? err.message : 'Failed to revoke token')
     }
   }
 
@@ -134,51 +134,51 @@ export function ConfigTab({ project: p }: { project: Project }) {
     <>
       <PaddedCard>
         <form onSubmit={save} noValidate>
-          <Field label="O que analisar">
+          <Field label="What to scan">
             <div className="flex flex-wrap gap-4">
               <label className="inline-flex cursor-pointer items-center gap-1.5 text-[13.5px]">
                 <Checkbox checked={form.analyzeDependencies} onCheckedChange={(v) => set('analyzeDependencies', v === true)} />{' '}
-                Vulnerabilidades em dependências
+                Dependency vulnerabilities
               </label>
               <label className="inline-flex items-center gap-1.5 text-[13.5px] text-muted-foreground">
-                <Checkbox disabled /> Segredos vazados <SoonTag />
+                <Checkbox disabled /> Leaked secrets <SoonTag />
               </label>
             </div>
           </Field>
-          <Field label="Como coletar" htmlFor="collect-mode">
+          <Field label="Collection mode" htmlFor="collect-mode">
             <FilterSelect
               id="collect-mode"
-              label="Como coletar"
+              label="Collection mode"
               value={form.mode}
               onChange={(v) => set('mode', v as CollectMode)}
               options={[
-                ['push', 'Via CI — sem acesso ao código'],
-                ['pull', 'Acesso direto ao repositório (Fase 4)'],
+                ['push', 'Push via CI — no code access'],
+                ['pull', 'Direct repository access (Phase 4)'],
               ]}
             />
           </Field>
-          <Field label="Frequência da reavaliação" htmlFor="frequency">
+          <Field label="Re-evaluation frequency" htmlFor="frequency">
             <FilterSelect
               id="frequency"
-              label="Frequência da reavaliação"
+              label="Re-evaluation frequency"
               value={form.frequency}
               onChange={(v) => set('frequency', v)}
               options={[
-                ['6', '6 horas'],
-                ['12', '12 horas'],
-                ['24', '24 horas'],
+                ['6', 'Every 6 hours'],
+                ['12', 'Every 12 hours'],
+                ['24', 'Every 24 hours'],
               ]}
             />
           </Field>
-          <Field label="Prefixos de pacotes privados ignorados na API do OSV (separados por vírgula)" htmlFor="private-patterns">
+          <Field label="Private package patterns ignored when querying OSV (comma-separated)" htmlFor="private-patterns">
             <Input
               id="private-patterns"
-              placeholder="ex.: @minha-empresa/*, Empresa.*"
+              placeholder="e.g. @my-org/*, Company.*"
               value={form.privatePatterns}
               onChange={(e) => set('privatePatterns', e.target.value)}
             />
           </Field>
-          <Field label="Alertar inventário obsoleto após (dias)" htmlFor="stale-days">
+          <Field label="Alert stale inventory after (days)" htmlFor="stale-days">
             <Input
               id="stale-days"
               type="number"
@@ -194,46 +194,46 @@ export function ConfigTab({ project: p }: { project: Project }) {
 
           <div className="flex flex-wrap items-center gap-2 border-t pt-4">
             <Button type="submit" size="lg" disabled={!dirty || saving}>
-              {saving ? 'Salvando...' : 'Salvar alterações'}
+              {saving ? 'Saving...' : 'Save changes'}
             </Button>
             <Button type="button" variant="outline" size="lg" disabled={!dirty || saving} onClick={discard}>
-              Descartar
+              Discard
             </Button>
-            {dirty && <span className="text-xs text-muted-foreground">Há alterações não salvas.</span>}
+            {dirty && <span className="text-xs text-muted-foreground">You have unsaved changes.</span>}
           </div>
         </form>
       </PaddedCard>
 
       {mode === 'push' && (
         <>
-          <SectionTitle>Envio de SBOM (Push)</SectionTitle>
+          <SectionTitle>SBOM Push Setup</SectionTitle>
           <PaddedCard>
-            <Note>Neste modo o Warden não acessa seu repositório. O CI (ou um comando local) gera o SBOM CycloneDX e envia só ele.</Note>
+            <Note>In push mode, Warden never accesses your repository. Your CI (or a local command) generates a CycloneDX SBOM and posts it here.</Note>
             {newRawToken && (
               <Note tone="ok" className="mt-2.5">
-                <b>Novo token (salve agora, exibido uma única vez):</b>{' '}
+                <b>New token (copy now, shown once):</b>{' '}
                 <Mono className="select-all font-bold">{newRawToken}</Mono>
               </Note>
             )}
             <div className="mt-3">
               <DetailList>
-                <DetailItem label="Tokens ativos">
+                <DetailItem label="Active tokens">
                   {activeTokens.length === 0 ? (
-                    <span className="text-muted-foreground">Nenhum token ativo.</span>
+                    <span className="text-muted-foreground">No active tokens.</span>
                   ) : (
                     <div className="space-y-1">
                       {activeTokens.map((t) => (
                         <div key={t.id}>
-                          <Mono>{t.tokenPrefix}••••••••</Mono> ({t.name}) · último uso:{' '}
-                          {t.lastUsedAt ? formatDateTime(t.lastUsedAt) : 'nunca'} ·{' '}
-                          <LinkButton onClick={() => handleRevokeToken(t.id)}>Revogar</LinkButton>
+                          <Mono>{t.tokenPrefix}••••••••</Mono> ({t.name}) · last used:{' '}
+                          {t.lastUsedAt ? formatDateTime(t.lastUsedAt) : 'never'} ·{' '}
+                          <LinkButton onClick={() => handleRevokeToken(t.id)}>Revoke</LinkButton>
                         </div>
                       ))}
                     </div>
                   )}
                   <div className="mt-2">
                     <Button type="button" variant="outline" size="sm" onClick={handleGenerateToken}>
-                      Gerar novo token
+                      Generate new token
                     </Button>
                   </div>
                 </DetailItem>
@@ -251,7 +251,7 @@ export function ConfigTab({ project: p }: { project: Project }) {
 
 function ciSnippet(p: Project): string {
   const dotnetStep =
-    p.eco === 'NuGet' ? '\n      # Em .NET sem packages.lock.json, rode dotnet restore antes do Trivy\n      - run: dotnet restore\n' : ''
+    p.eco === 'NuGet' ? '\n      # For .NET without packages.lock.json, run dotnet restore before Trivy\n      - run: dotnet restore\n' : ''
   return `# .github/workflows/warden.yml
 name: Warden
 on:
@@ -259,18 +259,18 @@ on:
     branches: [main]
 
 jobs:
-  inventario:
+  inventory:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4${dotnetStep}
-      - name: Gerar SBOM
+      - name: Generate SBOM
         uses: aquasecurity/trivy-action@master
         with:
           scan-type: fs
           format: cyclonedx
           output: sbom.json
 
-      - name: Enviar inventário
+      - name: Send inventory
         run: |
           curl -fsS -X POST http://localhost:3001/api/v1/ingest \\
             -H "Content-Type: application/json" \\

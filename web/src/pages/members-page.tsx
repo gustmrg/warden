@@ -9,28 +9,28 @@ import { simulateAction } from '@/lib/simulate'
 import { useSession } from '@/providers/session'
 
 const ROLES_HELP: [string, string][] = [
-  ['Admin', 'Só na organização. Membros, canais de alerta, políticas padrão de SLA e integrações.'],
-  ['Mantenedor', 'Cria e configura projetos, define regras de alerta, aceita risco com expiração e gera relatórios.'],
-  ['Leitor', 'Vê a fila, projetos e relatórios a que tem acesso, comenta.'],
+  ['Admin', 'Organization-wide only. Manages members, alert channels, default SLA policies, and integrations.'],
+  ['Maintainer', 'Creates and configures projects, sets alert rules, accepts risk with expiration, and generates reports.'],
+  ['Reader', 'Views the queue, projects, and reports they have access to, and adds comments.'],
 ]
 
 export function MembersPage() {
   const { me } = useSession()
-  if (!isAdmin(me)) return <Navigate to="/fila" replace />
+  if (!isAdmin(me)) return <Navigate to="/vulnerabilities" replace />
 
   return (
     <>
       <PageHeader
-        title="Membros"
-        sub="Acesso interno nesta etapa. O papel vale para o nível atribuído e para tudo abaixo dele."
+        title="Members"
+        sub="Internal access at this stage. Each role applies to its assigned scope and everything beneath it."
         actions={
           <Button size="lg" onClick={simulateAction}>
-            Convidar
+            Invite
           </Button>
         }
       />
       <ListCard>
-        {users.map(u => (
+        {users.map((u) => (
           <Row key={u.id}>
             <UserAvatar initials={u.initials} role={userScopeSummary(u).role} />
             <div className="min-w-0 flex-1">
@@ -48,7 +48,7 @@ export function MembersPage() {
         ))}
       </ListCard>
 
-      <SectionTitle>Papéis</SectionTitle>
+      <SectionTitle>Roles</SectionTitle>
       <ListCard>
         {ROLES_HELP.map(([title, text]) => (
           <Row key={title}>

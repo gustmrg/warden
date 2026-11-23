@@ -42,7 +42,7 @@ export function ProjectsPage() {
     e.preventDefault()
     const trimmed = name.trim()
     if (!trimmed) {
-      toast.error('Informe o nome do projeto.')
+      toast.error('Please enter a project name.')
       return
     }
     setSubmitting(true)
@@ -56,9 +56,9 @@ export function ProjectsPage() {
       setRepoRef('')
       setCreating(false)
       await refresh()
-      toast.success(`Projeto "${res.project.name}" criado`)
+      toast.success(`Project "${res.project.name}" created`)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Erro ao criar projeto')
+      toast.error(err instanceof Error ? err.message : 'Failed to create project')
     } finally {
       setSubmitting(false)
     }
@@ -67,12 +67,12 @@ export function ProjectsPage() {
   return (
     <>
       <PageHeader
-        title="Projetos"
-        sub={`1 repositório = 1 projeto. Você enxerga ${myProjects.length} de ${projects.length} projetos da organização.`}
+        title="Projects"
+        sub={`1 repository = 1 project. Showing ${myProjects.length} of ${projects.length} projects in the organization.`}
         actions={
           isMaintainerSomewhere(me) && (
             <Button size="lg" onClick={() => setCreating((v) => !v)}>
-              {creating ? 'Fechar' : 'Novo projeto'}
+              {creating ? 'Close' : 'New project'}
             </Button>
           )
         }
@@ -80,7 +80,7 @@ export function ProjectsPage() {
 
       {apiError && (
         <Note tone="warn" className="mb-4">
-          Não foi possível conectar à API ({apiError}).
+          Unable to connect to the API ({apiError}).
         </Note>
       )}
 
@@ -88,19 +88,19 @@ export function ProjectsPage() {
         <PaddedCard className="mb-4">
           <form onSubmit={handleCreate} className="space-y-3">
             <div className="grid grid-cols-2 gap-3 max-md:grid-cols-1">
-              <Field label="Nome do projeto" htmlFor="new-project-name">
+              <Field label="Project name" htmlFor="new-project-name">
                 <Input
                   id="new-project-name"
                   autoFocus
-                  placeholder="ex.: minha-api"
+                  placeholder="e.g. my-api"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                 />
               </Field>
-              <Field label="Repositório (opcional)" htmlFor="new-project-repo">
+              <Field label="Repository (optional)" htmlFor="new-project-repo">
                 <Input
                   id="new-project-repo"
-                  placeholder="ex.: usuario/minha-api"
+                  placeholder="e.g. username/my-api"
                   value={repoRef}
                   onChange={(e) => setRepoRef(e.target.value)}
                 />
@@ -108,10 +108,10 @@ export function ProjectsPage() {
             </div>
             <div className="flex gap-2">
               <Button type="submit" size="lg" disabled={submitting}>
-                {submitting ? 'Criando...' : 'Criar e gerar token'}
+                {submitting ? 'Creating...' : 'Create & generate token'}
               </Button>
               <Button type="button" variant="outline" size="lg" onClick={() => setCreating(false)}>
-                Cancelar
+                Cancel
               </Button>
             </div>
           </form>
@@ -121,11 +121,11 @@ export function ProjectsPage() {
       {createdToken && (
         <PaddedCard className="mb-4">
           <Note tone="ok">
-            <b>Token gerado para {createdToken.projectName}</b> (exibido apenas uma vez):{' '}
+            <b>Token generated for {createdToken.projectName}</b> (shown once):{' '}
             <Mono className="select-all font-bold">{createdToken.token}</Mono>
           </Note>
           <p className="mt-2 text-xs text-muted-foreground">
-            Para enviar o primeiro inventário a partir do seu repositório local:
+            Run this inside your local repository to send the first SBOM:
           </p>
           <pre className="mt-1.5 overflow-x-auto rounded-md border bg-code px-3.5 py-3 font-mono text-xs leading-normal">
 {`docker run --rm -v "$PWD":/src aquasec/trivy fs --format cyclonedx --output /src/sbom.json /src
@@ -136,7 +136,7 @@ curl -fsS -X POST http://localhost:3001/api/v1/ingest \\
   --data-binary @sbom.json`}
           </pre>
           <Button variant="outline" size="sm" className="mt-2.5" onClick={() => setCreatedToken(null)}>
-            Entendi, fechar
+            Got it, close
           </Button>
         </PaddedCard>
       )}
@@ -147,8 +147,8 @@ curl -fsS -X POST http://localhost:3001/api/v1/ingest \\
             <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               type="search"
-              aria-label="Buscar projeto"
-              placeholder="Buscar por nome, repositório ou ecossistema"
+              aria-label="Search project"
+              placeholder="Search by name, repository, or ecosystem"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="pl-8"
@@ -156,10 +156,10 @@ curl -fsS -X POST http://localhost:3001/api/v1/ingest \\
           </div>
           {visibleGroups.length > 1 && (
             <FilterSelect
-              label="Cliente"
+              label="Client"
               value={groupFilter}
               onChange={setGroupFilter}
-              options={[[ALL, 'Todos os clientes'], ...visibleGroups.map((g) => [g.id, g.name] as [string, string])]}
+              options={[[ALL, 'All clients'], ...visibleGroups.map((g) => [g.id, g.name] as [string, string])]}
             />
           )}
         </div>
@@ -167,22 +167,22 @@ curl -fsS -X POST http://localhost:3001/api/v1/ingest \\
 
       <Card className="gap-0 overflow-hidden py-0">
         {loading ? (
-          <Empty>Carregando projetos...</Empty>
+          <Empty>Loading projects...</Empty>
         ) : myProjects.length === 0 ? (
-          <Empty>Nenhum projeto cadastrado ainda. Clique em "Novo projeto" para começar.</Empty>
+          <Empty>No projects registered yet. Click "New project" to get started.</Empty>
         ) : filteredProjects.length === 0 ? (
-          <Empty>Nenhum projeto encontrado com esses filtros.</Empty>
+          <Empty>No projects match these filters.</Empty>
         ) : (
           <Table className="text-[13px]">
             <TableHeader className="bg-subtle">
               <TableRow className="hover:bg-transparent">
-                <Th>Projeto</Th>
-                <Th>Cliente</Th>
-                <Th>Ecossistema</Th>
-                <Th>Coleta</Th>
-                <Th numeric>Componentes</Th>
-                <Th>Vulnerabilidades</Th>
-                <Th>Inventário</Th>
+                <Th>Project</Th>
+                <Th>Client</Th>
+                <Th>Ecosystem</Th>
+                <Th>Collection</Th>
+                <Th numeric>Components</Th>
+                <Th>Vulnerabilities</Th>
+                <Th>Inventory</Th>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -218,12 +218,12 @@ function ProjectTableRow({ project: p }: { project: Project }) {
 
   return (
     <TableRow
-      onClick={() => navigate(`/projetos/${p.id}`)}
+      onClick={() => navigate(`/projects/${p.id}`)}
       className="cursor-pointer transition-colors hover:bg-hover"
     >
       <TableCell className="px-3.5 py-3">
         <Link
-          to={`/projetos/${p.id}`}
+          to={`/projects/${p.id}`}
           onClick={(e) => e.stopPropagation()}
           className="font-semibold text-foreground hover:text-primary hover:underline"
         >
@@ -237,7 +237,7 @@ function ProjectTableRow({ project: p }: { project: Project }) {
       </TableCell>
       <TableCell className="px-3.5 py-3">
         <div className="font-medium">{p.mode === 'push' ? 'Push (CI)' : 'Pull'}</div>
-        <div className="text-[11.5px] text-muted-foreground">a cada {p.interval}h</div>
+        <div className="text-[11.5px] text-muted-foreground">every {p.interval}h</div>
       </TableCell>
       <TableCell className="px-3.5 py-3 text-right font-mono tabular-nums text-muted-foreground">
         {p.componentsCount ? p.componentsCount : '—'}
@@ -245,7 +245,7 @@ function ProjectTableRow({ project: p }: { project: Project }) {
       <TableCell className="px-3.5 py-3">
         <Chips>
           {!p.inventory ? (
-            <Tag tone="muted">Aguardando SBOM</Tag>
+            <Tag tone="muted">Awaiting SBOM</Tag>
           ) : counts.length ? (
             counts.map(([sev, n]) => (
               <SeverityTag key={sev} sev={sev} compact>
@@ -253,17 +253,17 @@ function ProjectTableRow({ project: p }: { project: Project }) {
               </SeverityTag>
             ))
           ) : (
-            <Tag tone="ok">Limpo</Tag>
+            <Tag tone="ok">Clean</Tag>
           )}
-          {overdue > 0 && <Tag tone="danger">{overdue} SLA vencido</Tag>}
+          {overdue > 0 && <Tag tone="danger">{overdue} SLA overdue</Tag>}
         </Chips>
       </TableCell>
       <TableCell className="px-3.5 py-3">
         <div>
           <InventoryAge project={p} />
         </div>
-        <div className="text-[11.5px] text-muted-foreground" title="Última consulta às fontes (OSV/KEV/EPSS)">
-          Fontes: {formatDateTime(p.lastEvaluatedAt)}
+        <div className="text-[11.5px] text-muted-foreground" title="Last source evaluation (OSV/KEV/EPSS)">
+          Sources: {formatDateTime(p.lastEvaluatedAt)}
         </div>
       </TableCell>
     </TableRow>

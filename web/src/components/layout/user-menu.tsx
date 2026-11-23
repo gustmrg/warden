@@ -37,11 +37,11 @@ export function UserMenu() {
           <div className="truncate text-xs text-muted-foreground">{me.email}</div>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => navigate('/configuracoes')}>
+        <DropdownMenuItem onSelect={() => navigate('/settings')}>
           <SettingsIcon />
-          Configurações
+          Settings
         </DropdownMenuItem>
-        {/* preventDefault mantém o menu aberto para ver o tema mudar */}
+        {/* preventDefault keeps menu open to preview theme toggle */}
         <DropdownMenuItem
           onSelect={e => {
             e.preventDefault()
@@ -49,7 +49,7 @@ export function UserMenu() {
           }}
         >
           {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
-          {theme === 'dark' ? 'Tema claro' : 'Tema escuro'}
+          {theme === 'dark' ? 'Light theme' : 'Dark theme'}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem
@@ -59,7 +59,7 @@ export function UserMenu() {
           }}
         >
           <LogOutIcon />
-          Sair
+          Sign out
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

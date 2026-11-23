@@ -23,7 +23,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   })
   if (!res.ok) {
     const text = await res.text().catch(() => '')
-    throw new Error(`Erro na API (${res.status}): ${text || res.statusText}`)
+    throw new Error(`API error (${res.status}): ${text || res.statusText}`)
   }
   return (await res.json()) as T
 }
@@ -125,8 +125,8 @@ export async function fetchDashboardData(): Promise<{
     if (!groupMap.has(p.groupId)) {
       groupMap.set(p.groupId, {
         id: p.groupId,
-        name: p.groupName ?? 'Pessoal',
-        compliance: 'Piloto local',
+        name: p.groupName === 'Pessoal' ? 'Personal' : (p.groupName ?? 'Personal'),
+        compliance: 'Local pilot',
       })
     }
     return {
@@ -158,7 +158,7 @@ export async function fetchDashboardData(): Promise<{
       kev: f.advisory.inKev,
       published: f.advisory.publishedAt ?? f.firstSeenAt,
       aliases: f.advisory.aliases.filter((a) => a !== f.advisory.canonicalId),
-      text: f.advisory.summary || f.advisory.title || 'Sem descrição detalhada na fonte.',
+      text: f.advisory.summary || f.advisory.title || 'No detailed description provided by the source.',
       sourceUrl: f.advisory.sourceUrl,
     }
 
@@ -168,11 +168,11 @@ export async function fetchDashboardData(): Promise<{
       adv: f.advisory.canonicalId,
       pkg: f.package.name,
       ver: f.package.version,
-      fix: f.package.fixedVersion ?? 'sem correção',
+      fix: f.package.fixedVersion ?? 'no fix',
       direct: f.component.isDirect,
       dev: f.component.isDev,
       via: f.component.introducedBy,
-      manifest: f.component.manifestPath || 'SBOM CycloneDX',
+      manifest: f.component.manifestPath || 'CycloneDX SBOM',
       ticket: f.externalIssueUrl,
       status: mapStatus(f.status),
       seen: f.firstSeenAt,
@@ -188,22 +188,22 @@ export async function fetchDashboardData(): Promise<{
   const sources: Source[] = [
     {
       name: 'OSV.dev',
-      role: 'Base principal de vulnerabilidades por ecossistema (npm, NuGet, PyPI, Go, Maven, Cargo etc.)',
-      sync: syncByKey.has('osv') ? formatDateTime(syncByKey.get('osv')!.lastSyncedAt) : 'Ainda não sincronizada',
-      info: 'API REST (/v1/querybatch e /v1/vulns) · licença CC-BY-4.0',
+      role: 'Primary vulnerability database across ecosystems (npm, NuGet, PyPI, Go, Maven, Cargo, etc.)',
+      sync: syncByKey.has('osv') ? formatDateTime(syncByKey.get('osv')!.lastSyncedAt) : 'Not synced yet',
+      info: 'REST API (/v1/querybatch and /v1/vulns) · CC-BY-4.0 license',
       synced: syncByKey.has('osv'),
     },
     {
       name: 'CISA KEV',
-      role: 'Catálogo de vulnerabilidades com exploração ativa confirmada',
-      sync: syncByKey.has('cisa_kev') ? formatDateTime(syncByKey.get('cisa_kev')!.lastSyncedAt) : 'Ainda não sincronizada',
-      info: syncByKey.get('cisa_kev')?.cursor ? `Catálogo ${syncByKey.get('cisa_kev')!.cursor}` : 'Feed JSON público',
+      role: 'Known Exploited Vulnerabilities catalog (active exploitation signal)',
+      sync: syncByKey.has('cisa_kev') ? formatDateTime(syncByKey.get('cisa_kev')!.lastSyncedAt) : 'Not synced yet',
+      info: syncByKey.get('cisa_kev')?.cursor ? `Catalog ${syncByKey.get('cisa_kev')!.cursor}` : 'Public JSON feed',
       synced: syncByKey.has('cisa_kev'),
     },
     {
       name: 'EPSS (FIRST.org)',
-      role: 'Probabilidade de exploração nos próximos 30 dias (indexado por CVE)',
-      sync: syncByKey.has('epss') ? formatDateTime(syncByKey.get('epss')!.lastSyncedAt) : 'Ainda não sincronizada',
+      role: '30-day exploitation probability score (indexed by CVE)',
+      sync: syncByKey.has('epss') ? formatDateTime(syncByKey.get('epss')!.lastSyncedAt) : 'Not synced yet',
       info: 'api.first.org/data/v1/epss',
       synced: syncByKey.has('epss'),
     },

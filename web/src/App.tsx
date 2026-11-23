@@ -6,7 +6,7 @@ import { LoginPage, type LoginRedirectState } from '@/pages/login-page'
 import { MembersPage } from '@/pages/members-page'
 import { ProjectPage } from '@/pages/project/project-page'
 import { ProjectsPage } from '@/pages/projects-page'
-import { QueuePage } from '@/pages/queue-page'
+import { VulnerabilitiesPage } from '@/pages/vulnerabilities-page'
 import { ReportsPage } from '@/pages/reports-page'
 import { SecretsPage } from '@/pages/secrets-page'
 import { SettingsPage } from '@/pages/settings-page'
@@ -29,18 +29,18 @@ export default function App() {
       <Route path="login" element={<LoginPage />} />
       <Route element={<RequireAuth />}>
         <Route element={<AppLayout />}>
-          <Route index element={<Navigate to="/fila" replace />} />
-          <Route path="fila" element={<QueuePage />} />
-          <Route path="vulnerabilidades/:id" element={<FindingPage />} />
-          <Route path="projetos" element={<ProjectsPage />} />
-          <Route path="projetos/:id/:tab?" element={<ProjectPage />} />
-          <Route path="relatorios" element={<ReportsPage />} />
-          <Route path="segredos" element={<SecretsPage />} />
-          <Route path="alertas" element={<AlertsPage />} />
-          <Route path="membros" element={<MembersPage />} />
-          <Route path="fontes" element={<SourcesPage />} />
-          <Route path="configuracoes" element={<SettingsPage />} />
-          <Route path="*" element={<Navigate to="/fila" replace />} />
+          <Route index element={<Navigate to="/vulnerabilities" replace />} />
+          <Route path="vulnerabilities" element={<VulnerabilitiesPage />} />
+          <Route path="vulnerabilities/:id" element={<FindingPage />} />
+          <Route path="projects" element={<ProjectsPage />} />
+          <Route path="projects/:id/:tab?" element={<ProjectPage />} />
+          <Route path="reports" element={<ReportsPage />} />
+          <Route path="secrets" element={<SecretsPage />} />
+          <Route path="alerts" element={<AlertsPage />} />
+          <Route path="members" element={<MembersPage />} />
+          <Route path="sources" element={<SourcesPage />} />
+          <Route path="settings" element={<SettingsPage />} />
+          <Route path="*" element={<Navigate to="/vulnerabilities" replace />} />
         </Route>
       </Route>
     </Routes>
