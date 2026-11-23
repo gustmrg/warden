@@ -285,11 +285,11 @@ CI do cliente ──SBOM──▶ API ──▶ Postgres ◀── Worker ◀─
 | Migrações | drizzle-kit |
 | Fila | pg-boss (sobre Postgres) |
 | Scanner | `osv-scanner` chamado como subprocesso (para cruzamento offline) |
-| Repositório | Monorepo (pnpm workspaces): `api`, `web`, `shared` |
+| Repositório | Pastas independentes no mesmo repositório: `api` e `web` (sem monorepo/workspaces) |
 
 **Motivos da escolha**
 
-- Uma linguagem só ponta a ponta, com tipos e esquemas Zod compartilhados entre API e painel.
+- Uma linguagem só ponta a ponta, facilitando a manutenção entre API e painel sem a complexidade de workspaces.
 - Maior velocidade para entregar CRUD, autenticação, relatórios e telas com o time atual, e contratação mais fácil.
 - Evita reescrever comparadores de versão por ecossistema em JS/TS: o cruzamento inicial usa a API do OSV, e quando o modo offline entrar, o worker invoca o binário oficial do `osv-scanner` (`--sbom --offline`) como subprocesso.
 - Cuidados conhecidos: incluir o binário do `osv-scanner` na imagem do contêiner (quando offline entrar), tratar códigos de saída/erros do subprocesso e monitorar a própria árvore de dependências npm usando o próprio Warden.
