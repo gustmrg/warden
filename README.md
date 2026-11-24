@@ -1,29 +1,94 @@
-# Warden
+<div align="center">
+  <img src="web/public/favicon.svg" alt="Warden" width="64" height="64" />
+  <h1>Warden</h1>
+  <p><strong>Dependency vulnerability monitor with risk-based prioritization.</strong></p>
+  <p>
+    Maintains a live dependency inventory across your projects, cross-references it against
+    <strong>OSV.dev</strong>, <strong>CISA KEV</strong>, <strong>EPSS</strong>, and <strong>NVD</strong>,
+    and surfaces what to fix first.
+  </p>
+  <p>
+    <a href="#quick-start">Quick Start</a> ·
+    <a href="#sending-your-first-sbom">Sending an SBOM</a> ·
+    <a href="#architecture">Architecture</a> ·
+    <a href="#api-reference">API Reference</a> ·
+    <a href="#roadmap">Roadmap</a>
+  </p>
+</div>
 
-Monitor de vulnerabilidades em dependências: mantém o inventário de dependências dos projetos, cruza com OSV, CISA KEV e EPSS e prioriza o que corrigir primeiro.
+---
 
-## Estrutura
+## Overview
 
+Warden answers a simple operational question: **which of our projects run a vulnerable dependency version, which one deserves attention first, and what upgrade fixes it?**
+
+Instead of flooding teams with unranked alerts, Warden separates inventory collection from vulnerability evaluation and prioritizes findings by real-world exploitation risk.
+
+### What's Implemented (Local Pilot)
+
+- **Push-based SBOM ingestion**: accepts **CycloneDX JSON** and **Trivy JSON** (`trivy fs --format json --list-all-pkgs`, which preserves `devDependencies`, direct vs. transitive chains, and manifest paths) with normalized content-hash deduplication.
+- **Multi-source enrichment**: queries **OSV.dev** in batches, resolves aliases (`GHSA`/`PYSEC`/etc.) to canonical IDs (`CVE-*`), enriches with **CISA KEV** (active exploitation) and **EPSS** (30-day exploitation probability), calculates CVSS scores, and falls back to **NVD API 2.0** when severity is missing.
+- **Deterministic priority queue**: ranks open findings by:
+  1. Active exploitation (`in_kev = true`)
+  2. Production Critical/High with `EPSS >= 10%`
+  3. Production dependencies before `devDependencies`
+  4. Severity descending
+  5. EPSS descending
+- **Triage & audit trail**: mark findings as **Risk Accepted** (with mandatory justification and expiration date) or **Not Applicable**, reopen anytime, and inspect every status transition in the audit log.
+- **Private package protection**: configure per-project prefix patterns (e.g., `@company/*`) so internal package names are never sent to external vulnerability APIs.
+- **Scheduled re-evaluation & webhooks**: periodic background re-evaluation of saved inventories and optional **Slack** or **Discord** incoming webhook notifications (onboarding summary + new findings).
+
+---
+
+## Architecture
+
+```text
+Client CI ──SBOM──▶ API (Fastify) ──▶ PostgreSQL ◀── Scheduler ◀── OSV / KEV / EPSS / NVD
+                         ▲                                │
+                 Web Dashboard (SPA)                      └──▶ Slack / Discord
 ```
-docker-compose.yml  PostgreSQL local para desenvolvimento
-docs/
-  projeto.md        documento de concepção (produto, arquitetura, banco, fases)
-  prototipo.html    protótipo navegável em HTML puro
-api/                back-end (Fastify + TypeScript + Zod + Drizzle ORM), independente
-web/                painel (React + Vite + TypeScript, shadcn/ui), independente
+
+| Layer | Technology |
+| --- | --- |
+| **API** | Node.js, Fastify 5, TypeScript, Zod, Drizzle ORM |
+| **Database** | PostgreSQL 17 (via Docker Compose locally) |
+| **Web Dashboard** | React 19, Vite, TypeScript, Tailwind CSS v4, shadcn/ui (Radix) |
+| **Vulnerability Sources** | OSV.dev, CISA KEV, FIRST.org EPSS, NVD API 2.0 (optional) |
+
+---
+
+## Repository Structure
+
+`api/` and `web/` live in separate directories inside the same repository, each with its own `package.json` and lockfile (no monorepo workspaces):
+
+```text
+.
+├── docker-compose.yml   # Local PostgreSQL 17 instance
+├── api/                 # Back-end REST API, SBOM parsers, evaluator & scheduler
+├── web/                 # Front-end SPA dashboard (see web/README.md)
+└── docs/
+    ├── projeto.md       # Product & architecture design document (pt-BR)
+    └── prototipo.html   # Interactive HTML prototype
 ```
 
-Os projetos `api/` e `web/` ficam em pastas separadas no mesmo repositório, cada um com seu próprio `package.json` (sem monorepo/workspaces).
+---
 
-## Subindo o ambiente local
+## Quick Start
 
-### 1. Banco de dados (Postgres)
+### Prerequisites
+
+- **Node.js** (LTS / v22+)
+- **pnpm**
+- **Docker** and **Docker Compose**
+- *(Optional)* **[Trivy](https://trivy.dev/)** to generate SBOMs locally
+
+### 1. Start PostgreSQL
 
 ```bash
 docker compose up -d
 ```
 
-### 2. API
+### 2. Start the API
 
 ```bash
 cd api
@@ -33,7 +98,9 @@ pnpm db:push
 pnpm dev
 ```
 
-### 3. Painel
+The API runs at `http://localhost:3001` (health check at `GET /health`).
+
+### 3. Start the Web Dashboard
 
 ```bash
 cd web
@@ -41,4 +108,146 @@ pnpm install
 pnpm dev
 ```
 
-Detalhes do painel em [web/README.md](web/README.md).
+The dashboard runs at `http://localhost:5173` and proxies `/api` requests to `http://localhost:3001` (override with `VITE_API_URL`). See [web/README.md](web/README.md) for frontend details.
+
+### Environment Variables (`api/.env`)
+
+| Variable | Required | Default | Description |
+| --- | --- | --- | --- |
+| `DATABASE_URL` | Yes | `postgresql://warden:warden@localhost:5432/warden` | PostgreSQL connection string |
+| `PORT` | No | `3001` | HTTP server port |
+| `HOST` | No | `0.0.0.0` | HTTP server bind address |
+| `SCAN_INTERVAL_HOURS` | No | `12` | Scheduled re-evaluation interval in hours (`0` disables it) |
+| `ALERT_WEBHOOK_URL` | No | — | Slack or Discord incoming webhook URL |
+| `ALERT_WEBHOOK_TYPE` | No | `discord` | Webhook format: `discord` or `slack` |
+| `NVD_API_KEY` | No | — | Optional NVD API 2.0 key for higher rate limits (50 req/30s vs. 5 req/30s) when enriching missing CVSS scores |
+
+---
+
+## Sending Your First SBOM
+
+### 1. Create a project and copy its ingest token
+
+Create a project in the web dashboard (**Projects → New project**) or via the API:
+
+```bash
+curl -fsS -X POST http://localhost:3001/api/v1/projects \
+  -H "Content-Type: application/json" \
+  -d '{"name": "my-service", "repoRef": "org/my-service"}'
+```
+
+Save the `ingestToken.token` value from the response (it is only displayed once).
+
+### 2. Generate and upload an inventory
+
+Using **Trivy JSON** (recommended — preserves `devDependencies`):
+
+```bash
+trivy fs --format json --list-all-pkgs -o sbom.json .
+
+curl -fsS -X POST http://localhost:3001/api/v1/ingest \
+  -H "Authorization: Bearer <WARDEN_TOKEN>" \
+  -H "Content-Type: application/json" \
+  -H "X-Commit: $(git rev-parse HEAD)" \
+  --data-binary @sbom.json
+```
+
+**CycloneDX JSON** (`trivy fs --format cyclonedx -o sbom.json .`) is also supported on the same endpoint.
+
+<details>
+<summary>GitHub Actions workflow example (<code>.github/workflows/warden.yml</code>)</summary>
+
+```yaml
+name: Warden
+on:
+  push:
+    branches: [main]
+
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate dependency inventory
+        uses: aquasecurity/trivy-action@master # pin to a commit SHA in production
+        with:
+          scan-type: fs
+          format: json
+          list-all-pkgs: true
+          output: sbom.json
+
+      - name: Upload inventory to Warden
+        run: |
+          curl -fsS -X POST https://warden.example.dev/api/v1/ingest \
+            -H "Authorization: Bearer ${{ secrets.WARDEN_TOKEN }}" \
+            -H "Content-Type: application/json" \
+            -H "X-Commit: ${{ github.sha }}" \
+            --data-binary @sbom.json
+```
+
+</details>
+
+---
+
+## API Reference
+
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| `GET` | `/health` | Health check and database connectivity status |
+| `GET` | `/api/v1/projects` | List projects with latest snapshot summary |
+| `POST` | `/api/v1/projects` | Create a project and generate its initial ingest token |
+| `GET` | `/api/v1/projects/:id` | Get project details, latest snapshot, and tokens |
+| `PATCH` | `/api/v1/projects/:id` | Update project settings (scan interval, stale threshold, private prefixes) |
+| `GET` | `/api/v1/projects/:id/dependencies` | List dependencies from the project's active snapshot |
+| `POST` | `/api/v1/projects/:id/tokens` | Create a new ingest token for a project |
+| `DELETE` | `/api/v1/projects/:id/tokens/:tokenId` | Revoke an ingest token |
+| `POST` | `/api/v1/ingest` | Upload a CycloneDX or Trivy JSON inventory (Bearer token auth) |
+| `GET` | `/api/v1/findings` | List prioritized findings (filter by `projectId`, `status`, `severity`, `isDev`, `inKev`, `search`) |
+| `GET` | `/api/v1/findings/:id` | Get finding details and audit trail |
+| `PATCH` | `/api/v1/findings/:id` | Triage a finding (`accepted`, `not_applicable`, or reopen to `open`) |
+| `GET` | `/api/v1/sources` | View last sync timestamp for each vulnerability source |
+| `POST` | `/api/v1/sync` | Trigger an immediate re-evaluation across all projects |
+
+---
+
+## Useful Scripts
+
+### API (`cd api`)
+
+| Command | Description |
+| --- | --- |
+| `pnpm dev` | Start API in watch mode (`tsx watch`) |
+| `pnpm test` | Run unit tests (`tsx --test`) |
+| `pnpm typecheck` | Run TypeScript type checking |
+| `pnpm build` / `pnpm start` | Compile and run production build |
+| `pnpm db:push` | Push Drizzle schema directly to Postgres |
+| `pnpm db:generate` / `pnpm db:migrate` | Generate and apply SQL migrations |
+| `pnpm db:studio` | Open Drizzle Studio database browser |
+
+### Web (`cd web`)
+
+| Command | Description |
+| --- | --- |
+| `pnpm dev` | Start Vite dev server (`http://localhost:5173`) |
+| `pnpm build` | Type check and build production bundle |
+| `pnpm lint` | Run `oxlint` |
+| `pnpm preview` | Preview the production build locally |
+
+---
+
+## Roadmap
+
+- [x] **Local pilot**: Push SBOM ingestion (CycloneDX & Trivy JSON), OSV + KEV + EPSS + NVD enrichment, alias deduplication, prioritized queue, triage with audit trail, private package filtering, and Slack/Discord webhooks
+- [ ] **Team release**: OIDC authentication, hierarchical RBAC (Organization / Client Group / Project), dedicated `pg-boss` worker, alert rules & daily digests, stale inventory alerts, and client compliance reports (PDF/CSV)
+- [ ] **Pull mode & offline scanning**: GitHub App / GitLab repository access for lockfile collection and `osv-scanner --offline` support
+- [ ] **Multi-tenant production**: Row-Level Security (RLS), issue tracker integrations (Jira, Linear, GitHub/GitLab Issues), and CI OIDC authentication
+- [ ] **Secret scanning**: Leaked credential ingestion from CI scanners (Gitleaks / TruffleHog)
+
+---
+
+## Further Reading
+
+- [web/README.md](web/README.md) — Frontend architecture and development notes
+- [docs/projeto.md](docs/projeto.md) — Full product, domain model, and architecture specification *(in Portuguese)*
+- [docs/prototipo.html](docs/prototipo.html) — Standalone interactive UI prototype

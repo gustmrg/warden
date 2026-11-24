@@ -1,34 +1,44 @@
 # @warden/web
 
-Painel do Warden: SPA em React + Vite + TypeScript ([docs/projeto.md](../docs/projeto.md) §8), com UI em shadcn/ui (Radix + Tailwind CSS v4).
+Warden web dashboard: a React + Vite + TypeScript SPA styled with Tailwind CSS v4 and shadcn/ui (Radix).
+
+## Development
 
 ```bash
 pnpm install
 pnpm dev      # http://localhost:5173
-pnpm build    # typecheck + build de produção
-pnpm lint
+pnpm build    # type check + production build
+pnpm lint     # oxlint
+pnpm preview  # preview production build
 ```
 
-## Estado atual
+During local development, Vite proxies `/api` requests to `http://localhost:3001` (see [vite.config.ts](vite.config.ts)). Set `VITE_API_URL` if your API runs on a different host or port.
 
-Implementa o protótipo ([`docs/prototipo.html`](../docs/prototipo.html)) com **dados mock** em `src/mocks/data.ts`:
+## Current State
 
-- A tela `/login` substitui o login OIDC: você escolhe um usuário fictício (admin, mantenedor ou leitor) e ele fica salvo no `localStorage`. Para trocar de usuário, use **Sair** no menu do usuário.
-- Decisões de triagem (risco aceito, não se aplica, reabrir) ficam só em memória (`src/providers/session.tsx`).
-- A data "de hoje" está fixa em `src/lib/dates.ts` para os cálculos de SLA baterem com os dados mock.
-- Ações sem backend chamam `simulateAction()` (`src/lib/simulate.ts`).
+The dashboard connects to the local Warden API ([src/lib/api.ts](src/lib/api.ts)) for core pilot workflows:
 
-## Estrutura
+- **Live API data**: projects, dependency inventories, ingest token management, prioritized vulnerability queue, finding triage (`accepted`, `not_applicable`, reopen) with audit history, and vulnerability source sync status.
+- **Simulated authentication**: the `/login` page temporarily replaces OIDC login with a local role switcher (admin, maintainer, reader) backed by `src/mocks/data.ts` and persisted in `localStorage`. Use **Sign out** in the user menu to switch roles.
+- **Placeholder actions**: views whose backend endpoints are not implemented yet (such as alert rules, member management, and reports export) trigger `simulateAction()` ([src/lib/simulate.ts](src/lib/simulate.ts)).
 
-```
+## Structure
+
+```text
 src/
-  components/ui/     componentes shadcn (código próprio, editável)
-  components/        componentes de domínio (tags, linha de vulnerabilidade, blocos de página, layout)
-  lib/domain.ts      regras: SLA, priorização da fila, papéis e permissões
-  mocks/             dados fictícios
-  pages/             uma pasta/arquivo por tela
-  providers/         tema e sessão simulada (login, logout, decisões de triagem)
-  types/domain.ts    tipos de domínio (candidatos a ir para `shared/` se o monorepo for adotado)
+├── components/
+│   ├── ui/          # Editable shadcn/ui primitives
+│   ├── layout/      # App shell, navigation, user menu, and Warden logo
+│   └── ...          # Domain components (tags, finding rows, filters, markdown)
+├── lib/
+│   ├── api.ts       # HTTP client and DTO mappers for the Warden API
+│   ├── domain.ts    # Client-side SLA helpers, queue sorting, and role checks
+│   ├── dates.ts     # Date formatting and relative time helpers
+│   └── simulate.ts  # Toast placeholder for unimplemented actions
+├── mocks/           # Local user profiles for the temporary login switcher
+├── pages/           # Route views (vulnerabilities, finding detail, projects, sources, etc.)
+├── providers/       # Theme and session/data providers
+└── types/domain.ts  # Shared domain TypeScript interfaces
 ```
 
-Os tokens visuais do protótipo estão em `src/index.css`; as variáveis do shadcn (`--primary`, `--background`...) apontam para eles.
+Visual design tokens live in [src/index.css](src/index.css), mapped directly to shadcn/ui CSS variables (`--primary`, `--background`, etc.).
