@@ -6,9 +6,12 @@ const envSchema = z.object({
   HOST: z.string().default('0.0.0.0'),
   DATABASE_URL: z.string().min(1).default('postgresql://warden:warden@localhost:5432/warden'),
   SCAN_INTERVAL_HOURS: z.coerce.number().min(0).default(12),
-  ALERT_WEBHOOK_URL: z.string().url().optional(),
-  ALERT_WEBHOOK_TYPE: z.enum(['slack', 'discord']).default('discord'),
   NVD_API_KEY: z.string().min(1).optional(),
+  ENCRYPTION_KEY: z
+    .string()
+    .refine((v) => Buffer.from(v, 'base64').length === 32, 'ENCRYPTION_KEY deve ter 32 bytes em base64')
+    .optional(),
+  PUBLIC_WEB_URL: z.string().url().optional(),
 })
 
 export const env = envSchema.parse(process.env)

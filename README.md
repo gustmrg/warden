@@ -36,7 +36,7 @@ Instead of flooding teams with unranked alerts, Warden separates inventory colle
   5. EPSS descending
 - **Triage & audit trail**: mark findings as **Risk Accepted** (with mandatory justification and expiration date) or **Not Applicable**, reopen anytime, and inspect every status transition in the audit log.
 - **Private package protection**: configure per-project prefix patterns (e.g., `@company/*`) so internal package names are never sent to external vulnerability APIs.
-- **Scheduled re-evaluation & webhooks**: periodic background re-evaluation of saved inventories and optional **Slack** or **Discord** incoming webhook notifications (onboarding summary + new findings).
+- **Scheduled re-evaluation & Discord alerts**: periodic background re-evaluation of saved inventories and **Discord** webhook alerts routed per channel and per project (organization default rules, overridden by project rules; onboarding summary + new findings filtered by severity, KEV and dev/prod). Webhook URLs are stored encrypted (AES-256-GCM).
 
 ---
 
@@ -45,7 +45,7 @@ Instead of flooding teams with unranked alerts, Warden separates inventory colle
 ```text
 Client CI ──SBOM──▶ API (Fastify) ──▶ PostgreSQL ◀── Scheduler ◀── OSV / KEV / EPSS / NVD
                          ▲                                │
-                 Web Dashboard (SPA)                      └──▶ Slack / Discord
+                 Web Dashboard (SPA)                      └──▶ Discord
 ```
 
 | Layer | Technology |
@@ -118,8 +118,8 @@ The dashboard runs at `http://localhost:5173` and proxies `/api` requests to `ht
 | `PORT` | No | `3001` | HTTP server port |
 | `HOST` | No | `0.0.0.0` | HTTP server bind address |
 | `SCAN_INTERVAL_HOURS` | No | `12` | Scheduled re-evaluation interval in hours (`0` disables it) |
-| `ALERT_WEBHOOK_URL` | No | — | Slack or Discord incoming webhook URL |
-| `ALERT_WEBHOOK_TYPE` | No | `discord` | Webhook format: `discord` or `slack` |
+| `ENCRYPTION_KEY` | For alerts | — | 32-byte base64 key used to encrypt alert channel webhooks (AES-256-GCM). Required to add channels |
+| `PUBLIC_WEB_URL` | No | — | Dashboard base URL, used for links in alert messages |
 | `NVD_API_KEY` | No | — | Optional NVD API 2.0 key for higher rate limits (50 req/30s vs. 5 req/30s) when enriching missing CVSS scores |
 
 ---
@@ -238,7 +238,7 @@ jobs:
 
 ## Roadmap
 
-- [x] **Local pilot**: Push SBOM ingestion (CycloneDX & Trivy JSON), OSV + KEV + EPSS + NVD enrichment, alias deduplication, prioritized queue, triage with audit trail, private package filtering, and Slack/Discord webhooks
+- [x] **Local pilot**: Push SBOM ingestion (CycloneDX & Trivy JSON), OSV + KEV + EPSS + NVD enrichment, alias deduplication, prioritized queue, triage with audit trail, private package filtering, and Discord alerts per channel and project
 - [ ] **Team release**: OIDC authentication, hierarchical RBAC (Organization / Client Group / Project), dedicated `pg-boss` worker, alert rules & daily digests, stale inventory alerts, and client compliance reports (PDF/CSV)
 - [ ] **Pull mode & offline scanning**: GitHub App / GitLab repository access for lockfile collection and `osv-scanner --offline` support
 - [ ] **Multi-tenant production**: Row-Level Security (RLS), issue tracker integrations (Jira, Linear, GitHub/GitLab Issues), and CI OIDC authentication

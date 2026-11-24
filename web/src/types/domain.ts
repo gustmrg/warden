@@ -103,18 +103,27 @@ export interface ProjectToken {
   createdAt: string
 }
 
-export interface Channel {
+export type ChannelType = 'discord'
+export type RuleSeverity = Exclude<Severity, 'unknown'>
+
+export interface AlertChannel {
   id: string
-  type: 'Slack' | 'Discord'
+  type: ChannelType
   name: string
+  targetHint: string
+  createdAt: string
 }
 
 export interface AlertRule {
-  scope: 'Organization' | 'Group' | 'Project'
-  target: string
-  channel: string
-  when: string
-  mode: 'Immediate' | 'Daily digest'
+  id: string
+  /** null = organization default; project rules override the defaults */
+  projectId: string | null
+  channelId: string
+  minSeverity: RuleSeverity
+  includeKev: boolean
+  includeDev: boolean
+  notifyOnboarding: boolean
+  createdAt: string
 }
 
 export interface Source {

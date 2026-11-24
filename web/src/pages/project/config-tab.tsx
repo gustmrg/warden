@@ -18,6 +18,7 @@ import {
 } from '@/lib/api'
 import { formatDateTime } from '@/lib/dates'
 import { useSession } from '@/providers/session'
+import { ProjectAlertsSection } from '@/pages/project/alerts-section'
 import type { CollectMode, Project, ProjectToken } from '@/types/domain'
 
 interface ConfigForm {
@@ -215,6 +216,8 @@ export function ConfigTab({ project: p }: { project: Project }) {
           </div>
         </form>
       </PaddedCard>
+
+      <ProjectAlertsSection project={p} />
 
       {mode === 'push' && (
         <>

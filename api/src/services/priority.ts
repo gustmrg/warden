@@ -1,7 +1,7 @@
 import { DEFAULT_SLA_POLICY, type SlaPolicy } from '../db/schema.js'
 import type { Severity } from './sources/cvss.js'
 
-const SEVERITY_RANK: Record<Severity, number> = {
+export const SEVERITY_RANK: Record<Severity, number> = {
   critical: 4,
   high: 3,
   medium: 2,

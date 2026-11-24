@@ -1,0 +1,261 @@
+import { useState, type FormEvent, type ReactNode } from 'react'
+import { toast } from 'sonner'
+import { Trash2Icon } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Spinner } from '@/components/ui/spinner'
+import { Chips, Field, Note, Row } from '@/components/page'
+import { ChannelIcon } from '@/components/channel-icon'
+import { FilterSelect } from '@/components/filter-select'
+import { Segmented } from '@/components/segmented'
+import { Tag } from '@/components/tags'
+import { createAlertRuleApi } from '@/lib/api'
+import { DEFAULT_RULE, SEVERITY_OPTIONS, describeRuleSentence, severityLabel, type RuleDraft } from '@/lib/alerts'
+import type { AlertChannel, AlertRule, Project, RuleSeverity } from '@/types/domain'
+
+const ORG_SCOPE = 'org'
+
+function RuleChips({ rule }: { rule: Omit<RuleDraft, 'channelId' | 'projectId'> }) {
+  return (
+    <Chips>
+      <Tag tone={rule.minSeverity}>{severityLabel(rule.minSeverity)}</Tag>
+      {rule.includeKev && rule.minSeverity !== 'low' && <Tag tone="kev">KEV always</Tag>}
+      <Tag>{rule.includeDev ? 'Prod + dev' : 'Production only'}</Tag>
+      {rule.notifyOnboarding && <Tag tone="muted">Onboarding summary</Tag>}
+    </Chips>
+  )
+}
+
+export function AlertRuleRow({
+  rule,
+  channel,
+  onDelete,
+  deleting,
+}: {
+  rule: AlertRule
+  channel: AlertChannel | undefined
+  onDelete?: () => void
+  deleting?: boolean
+}) {
+  return (
+    <Row className="py-2.5">
+      <div className="flex min-w-44 items-center gap-2">
+        {channel && <ChannelIcon type={channel.type} size="sm" />}
+        <span className="truncate text-[13.5px] font-semibold">{channel ? `#${channel.name}` : 'Unknown channel'}</span>
+      </div>
+      <div className="min-w-0 flex-1">
+        <RuleChips rule={rule} />
+      </div>
+      {onDelete && (
+        <Button variant="ghost" size="icon-sm" aria-label="Remove rule" onClick={onDelete} disabled={deleting}>
+          {deleting ? <Spinner /> : <Trash2Icon />}
+        </Button>
+      )}
+    </Row>
+  )
+}
+
+function OptionCheckbox({
+  checked,
+  onChange,
+  title,
+  description,
+}: {
+  checked: boolean
+  onChange: (v: boolean) => void
+  title: ReactNode
+  description: ReactNode
+}) {
+  return (
+    <label className="flex cursor-pointer items-start gap-2.5 rounded-md border px-3 py-2.5 transition-colors hover:bg-hover">
+      <Checkbox className="mt-0.5" checked={checked} onCheckedChange={(v) => onChange(v === true)} />
+      <span>
+        <span className="block text-[13.5px] font-medium">{title}</span>
+        <span className="block text-xs text-muted-foreground">{description}</span>
+      </span>
+    </label>
+  )
+}
+
+/**
+ * Campos de uma regra. Sem `channels`, o canal é fixo; sem `projects`, o escopo é fixo.
+ * `rules` (regras existentes) serve para avisar quando a regra vai sobrescrever os padrões da org.
+ */
+export function AlertRuleFields({
+  value,
+  onChange,
+  channels,
+  projects,
+  rules,
+}: {
+  value: RuleDraft
+  onChange: (next: RuleDraft) => void
+  channels?: AlertChannel[]
+  projects?: Project[]
+  rules: AlertRule[]
+}) {
+  const set = <K extends keyof RuleDraft>(key: K, v: RuleDraft[K]) => onChange({ ...value, [key]: v })
+  const orgRuleCount = rules.filter((r) => r.projectId === null).length
+  const replacesDefaults =
+    value.projectId !== null && orgRuleCount > 0 && !rules.some((r) => r.projectId === value.projectId)
+
+  return (
+    <div className="grid gap-3.5">
+      {(channels || projects) && (
+        <div className="grid gap-x-3.5 sm:grid-cols-2">
+          {channels && (
+            <Field label="Send to" htmlFor="rule-channel" className="mb-0">
+              <FilterSelect
+                id="rule-channel"
+                label="Channel"
+                value={value.channelId}
+                onChange={(v) => set('channelId', v)}
+                options={channels.map((c): [string, string] => [c.id, `#${c.name}`])}
+              />
+            </Field>
+          )}
+          {projects && (
+            <Field label="For" htmlFor="rule-scope" className="mb-0">
+              <FilterSelect
+                id="rule-scope"
+                label="Applies to"
+                value={value.projectId ?? ORG_SCOPE}
+                onChange={(v) => set('projectId', v === ORG_SCOPE ? null : v)}
+                options={[[ORG_SCOPE, 'All projects (default)'], ...projects.map((p): [string, string] => [p.id, p.name])]}
+              />
+            </Field>
+          )}
+        </div>
+      )}
+
+      <Field label="Minimum severity" className="mb-0">
+        <Segmented value={value.minSeverity} onChange={(v) => set('minSeverity', v as RuleSeverity)} options={SEVERITY_OPTIONS} />
+      </Field>
+
+      <div className="grid gap-2">
+        <OptionCheckbox
+          checked={value.includeKev}
+          onChange={(v) => set('includeKev', v)}
+          title="Always alert on CISA KEV"
+          description="Actively exploited vulnerabilities, regardless of severity."
+        />
+        <OptionCheckbox
+          checked={value.includeDev}
+          onChange={(v) => set('includeDev', v)}
+          title="Include devDependencies"
+          description="By default only production dependencies trigger alerts."
+        />
+        <OptionCheckbox
+          checked={value.notifyOnboarding}
+          onChange={(v) => set('notifyOnboarding', v)}
+          title="Onboarding summary"
+          description="One baseline message when a project sends its first inventory, instead of every historical finding."
+        />
+      </div>
+
+      <div className="rounded-md bg-subtle px-3 py-2.5 text-[12.5px] text-text-secondary">{describeRuleSentence(value)}</div>
+
+      {replacesDefaults && (
+        <Note tone="warn" className="mb-0">
+          This project currently follows {orgRuleCount} organization default {orgRuleCount === 1 ? 'rule' : 'rules'}. Once it
+          has its own rule, the defaults stop applying to it.
+        </Note>
+      )}
+    </div>
+  )
+}
+
+/** Dialog de criação de regra. `projectId` fixa o escopo (aba do projeto); senão o usuário escolhe. */
+export function AlertRuleDialog({
+  open,
+  onOpenChange,
+  channels,
+  rules,
+  projects,
+  projectId,
+  initialChannelId,
+  onCreated,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  channels: AlertChannel[]
+  rules: AlertRule[]
+  projects?: Project[]
+  projectId?: string
+  initialChannelId?: string
+  onCreated: (rule: AlertRule) => void
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
+        {/* Remonta ao abrir para começar sempre com os valores padrão */}
+        {open && (
+          <RuleDialogBody
+            channels={channels}
+            rules={rules}
+            projects={projectId ? undefined : projects}
+            projectId={projectId}
+            initialChannelId={initialChannelId}
+            onCreated={onCreated}
+            onCancel={() => onOpenChange(false)}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function RuleDialogBody({
+  channels,
+  rules,
+  projects,
+  projectId,
+  initialChannelId,
+  onCreated,
+  onCancel,
+}: {
+  channels: AlertChannel[]
+  rules: AlertRule[]
+  projects?: Project[]
+  projectId?: string
+  initialChannelId?: string
+  onCreated: (rule: AlertRule) => void
+  onCancel: () => void
+}) {
+  const [draft, setDraft] = useState<RuleDraft>({ ...DEFAULT_RULE, channelId: initialChannelId ?? channels[0]?.id ?? '', projectId: projectId ?? null })
+  const [saving, setSaving] = useState(false)
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    setSaving(true)
+    try {
+      const { rule } = await createAlertRuleApi(draft)
+      toast.success('Alert rule created')
+      onCreated(rule)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to create rule')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <form onSubmit={submit} noValidate className="grid gap-4">
+      <DialogHeader>
+        <DialogTitle>New alert rule</DialogTitle>
+        <DialogDescription>Choose which new vulnerabilities are sent to a channel.</DialogDescription>
+      </DialogHeader>
+      <AlertRuleFields value={draft} onChange={setDraft} channels={channels} projects={projects} rules={rules} />
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onCancel} disabled={saving}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={saving || !draft.channelId}>
+          {saving && <Spinner data-icon="inline-start" />}
+          Create rule
+        </Button>
+      </DialogFooter>
+    </form>
+  )
+}

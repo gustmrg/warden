@@ -264,6 +264,52 @@ export const findingEvent = pgTable(
   (t) => [index('finding_event_finding_idx').on(t.findingId, t.createdAt)],
 )
 
+// --- Alertas ---
+
+export const channelTypeEnum = pgEnum('channel_type', ['discord'])
+export type ChannelType = (typeof channelTypeEnum.enumValues)[number]
+
+export const notificationChannel = pgTable(
+  'notification_channel',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    type: channelTypeEnum('type').notNull(),
+    name: text('name').notNull(),
+    webhookUrlEncrypted: text('webhook_url_encrypted').notNull(),
+    // Parte não secreta do destino, exibida no painel sem precisar descriptografar
+    targetHint: text('target_hint').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('notification_channel_org_idx').on(t.organizationId)],
+)
+
+export const alertRule = pgTable(
+  'alert_rule',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    // null = padrão da organização; regras do projeto sobrescrevem as da organização
+    projectId: uuid('project_id').references(() => project.id, { onDelete: 'cascade' }),
+    channelId: uuid('channel_id')
+      .notNull()
+      .references(() => notificationChannel.id, { onDelete: 'restrict' }),
+    minSeverity: severityEnum('min_severity').notNull().default('critical'),
+    includeKev: boolean('include_kev').notNull().default(true),
+    includeDev: boolean('include_dev').notNull().default(false),
+    notifyOnboarding: boolean('notify_onboarding').notNull().default(true),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('alert_rule_org_idx').on(t.organizationId),
+    index('alert_rule_project_idx').on(t.projectId),
+  ],
+)
+
 export const sourceSync = pgTable('source_sync', {
   source: text('source').primaryKey(),
   lastSyncedAt: timestamp('last_synced_at', { withTimezone: true }).notNull(),

@@ -352,10 +352,11 @@ finding_event       (id, organization_id, finding_id, actor_user_id?,
                      event_type, from_status?, to_status?, note?, created_at)
 
 -- Alertas
-notification_channel(id, organization_id, type[slack|discord],
-                     name, webhook_url_encrypted)
-alert_rule          (id, organization_id, scope_type, scope_id, channel_id,
-                     min_severity, kev_only, mode[immediate|digest])
+notification_channel(id, organization_id, type[discord],
+                     name, webhook_url_encrypted, target_hint)
+alert_rule          (id, organization_id, project_id?, channel_id,
+                     min_severity, include_kev, include_dev,
+                     notify_onboarding)     -- project_id null = padrão da org
 notification_log    (id, finding_id, channel_id, event_type,
                      notified_state, sent_at)
 
@@ -373,6 +374,7 @@ source_sync         (source, last_synced_at, cursor)
 - `advisory.canonical_id` agrupa múltiplos avisos da mesma vulnerabilidade (ex.: `GHSA-*` e `PYSEC-*` sob o mesmo `CVE-*`) para evitar achados duplicados.
 - `finding` é único por `(project_id, package_key, canonical_advisory_id)` — onde `package_key` identifica `(ecosystem, name)` sem a versão. Assim, um update de patch que mantém a vulnerabilidade atualiza `package_version_id` sem perder decisões de `accepted` ou `not_applicable`.
 - `finding_event` registra toda transição de status (abertura, aceitação, expiração, resolução, reabertura por rollback) para trilha de auditoria e relatórios de compliance.
+- `alert_rule` usa FK em `project_id` (nula = padrão da organização) em vez de `scope_type`/`scope_id` polimórfico, para ter integridade referencial e cascata ao excluir o projeto. Regras do projeto **sobrescrevem** as da organização (se o projeto tiver alguma, as padrão são ignoradas). O escopo de grupo entra depois como uma coluna `group_id`. Excluir um canal em uso é bloqueado (`ON DELETE RESTRICT`), para que um projeto não volte silenciosamente aos padrões da organização.
 - `notification_log` guarda o `notified_state` (JSONB com severidade, `in_kev`, existência de correção) para garantir deduplicação real e controle de `digest`.
 
 ### Job agendado
