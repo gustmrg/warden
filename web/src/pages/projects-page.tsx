@@ -128,12 +128,12 @@ export function ProjectsPage() {
             Run this inside your local repository to send the first SBOM:
           </p>
           <pre className="mt-1.5 overflow-x-auto rounded-md border bg-code px-3.5 py-3 font-mono text-xs leading-normal">
-{`docker run --rm -v "$PWD":/src aquasec/trivy fs --format cyclonedx --output /src/sbom.json /src
+{`docker run --rm -v "$PWD":/src aquasec/trivy:0.58.1 fs --scanners "" --include-dev-deps --list-all-pkgs --format json /src > inventory.json
 curl -fsS -X POST http://localhost:3001/api/v1/ingest \\
   -H "Content-Type: application/json" \\
   -H "Authorization: Bearer ${createdToken.token}" \\
   -H "X-Commit: $(git rev-parse HEAD)" \\
-  --data-binary @sbom.json`}
+  --data-binary @inventory.json`}
           </pre>
           <Button variant="outline" size="sm" className="mt-2.5" onClick={() => setCreatedToken(null)}>
             Got it, close

@@ -208,7 +208,7 @@ export function ConfigTab({ project: p }: { project: Project }) {
         <>
           <SectionTitle>SBOM Push Setup</SectionTitle>
           <PaddedCard>
-            <Note>In push mode, Warden never accesses your repository. Your CI (or a local command) generates a CycloneDX SBOM and posts it here.</Note>
+            <Note>In push mode, Warden never accesses your repository. Your CI (or a local command) generates the dependency inventory with Trivy (JSON report, or a CycloneDX SBOM) and posts it here.</Note>
             {newRawToken && (
               <Note tone="ok" className="mt-2.5">
                 <b>New token (copy now, shown once):</b>{' '}
@@ -251,7 +251,9 @@ export function ConfigTab({ project: p }: { project: Project }) {
 
 function ciSnippet(p: Project): string {
   const dotnetStep =
-    p.eco === 'NuGet' ? '\n      # For .NET without packages.lock.json, run dotnet restore before Trivy\n      - run: dotnet restore\n' : ''
+    p.eco === 'NuGet'
+      ? '\n      # Trivy only reads packages.lock.json for .NET; generate it if the repo does not commit one\n      - run: dotnet restore --use-lock-file\n'
+      : ''
   return `# .github/workflows/warden.yml
 name: Warden
 on:
@@ -263,12 +265,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4${dotnetStep}
-      - name: Generate SBOM
-        uses: aquasecurity/trivy-action@master
-        with:
-          scan-type: fs
-          format: cyclonedx
-          output: sbom.json
+      - name: Generate inventory
+        run: |
+          docker run --rm -v "$PWD":/src aquasec/trivy:0.58.1 fs \\
+            --scanners "" --include-dev-deps --list-all-pkgs \\
+            --format json /src > inventory.json
 
       - name: Send inventory
         run: |
@@ -276,5 +277,5 @@ jobs:
             -H "Content-Type: application/json" \\
             -H "Authorization: Bearer \${{ secrets.WARDEN_TOKEN }}" \\
             -H "X-Commit: \${{ github.sha }}" \\
-            --data-binary @sbom.json`
+            --data-binary @inventory.json`
 }
