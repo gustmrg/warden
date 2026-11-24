@@ -14,6 +14,12 @@ import {
 } from '../db/schema.js'
 import { compareFindingPriority } from '../services/priority.js'
 
+const externalIssueUrlSchema = z
+  .string()
+  .trim()
+  .url('URL do ticket inválida')
+  .refine((u) => /^https?:\/\//i.test(u), 'URL do ticket deve começar com http:// ou https://')
+
 const triageSchema = z.discriminatedUnion('status', [
   z.object({
     status: z.literal('accepted'),
@@ -31,6 +37,13 @@ const triageSchema = z.discriminatedUnion('status', [
     note: z.string().optional(),
   }),
 ])
+
+const linkTicketSchema = z.object({
+  externalIssueUrl: externalIssueUrlSchema.nullable(),
+  decidedBy: z.string().min(1).optional(),
+})
+
+export const patchFindingSchema = z.union([triageSchema, linkTicketSchema])
 
 export async function findingRoutes(app: FastifyInstance) {
   app.get('/api/v1/findings', async (req) => {
@@ -239,7 +252,7 @@ export async function findingRoutes(app: FastifyInstance) {
 
   app.patch('/api/v1/findings/:id', async (req, reply) => {
     const { id } = req.params as { id: string }
-    const parsed = triageSchema.safeParse(req.body)
+    const parsed = patchFindingSchema.safeParse(req.body)
     if (!parsed.success) {
       return reply.status(400).send({ error: 'Payload inválido', details: parsed.error.flatten() })
     }
@@ -248,6 +261,29 @@ export async function findingRoutes(app: FastifyInstance) {
     if (!existing) return reply.status(404).send({ error: 'Achado não encontrado' })
 
     const data = parsed.data
+
+    if ('externalIssueUrl' in data) {
+      const [updated] = await db
+        .update(finding)
+        .set({ externalIssueUrl: data.externalIssueUrl })
+        .where(eq(finding.id, id))
+        .returning()
+
+      const actorSuffix = data.decidedBy ? ` (${data.decidedBy})` : ''
+      await db.insert(findingEvent).values({
+        organizationId: existing.organizationId,
+        findingId: existing.id,
+        eventType: data.externalIssueUrl ? 'ticket_linked' : 'ticket_unlinked',
+        fromStatus: existing.status,
+        toStatus: existing.status,
+        note: data.externalIssueUrl
+          ? `Ticket externo vinculado${actorSuffix}: ${data.externalIssueUrl}`
+          : `Ticket externo desvinculado${actorSuffix}.`,
+      })
+
+      return { finding: updated }
+    }
+
     const updatePatch =
       data.status === 'accepted'
         ? {

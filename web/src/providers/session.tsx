@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { users } from '@/mocks/data'
-import { fetchDashboardData, triageFindingApi } from '@/lib/api'
+import { fetchDashboardData, linkFindingTicketApi, triageFindingApi } from '@/lib/api'
 import { setRuntimeCatalog, visibleProjects } from '@/lib/domain'
 import type { Finding, Group, Project, Source, User } from '@/types/domain'
 
@@ -22,6 +22,7 @@ interface SessionContextValue {
   refresh: () => Promise<void>
   decide: (findingId: string, decision: Decision) => Promise<void>
   reopen: (findingId: string) => Promise<void>
+  linkTicket: (findingId: string, externalIssueUrl: string | null) => Promise<void>
 }
 
 const SessionContext = createContext<SessionContextValue | null>(null)
@@ -123,9 +124,21 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  const linkTicket = async (id: string, externalIssueUrl: string | null) => {
+    if (!user) return
+    try {
+      await linkFindingTicketApi(id, { externalIssueUrl, decidedBy: user.name })
+      await refresh()
+      toast.success(externalIssueUrl ? 'External ticket linked' : 'External ticket unlinked')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to update external ticket')
+      throw err
+    }
+  }
+
   return (
     <SessionContext.Provider
-      value={{ user, login, logout, groups, projects, findings, sources, loading, apiError, refresh, decide, reopen }}
+      value={{ user, login, logout, groups, projects, findings, sources, loading, apiError, refresh, decide, reopen, linkTicket }}
     >
       {children}
     </SessionContext.Provider>
@@ -150,7 +163,7 @@ export function useSession(): Omit<SessionContextValue, 'user' | 'login' | 'logo
   myProjects: Project[]
   myFindings: Finding[]
 } {
-  const { user, groups, projects, findings, sources, loading, apiError, refresh, decide, reopen } = useSessionContext()
+  const { user, groups, projects, findings, sources, loading, apiError, refresh, decide, reopen, linkTicket } = useSessionContext()
   const myProjects = useMemo(() => (user ? visibleProjects(user, projects) : []), [user, projects])
   const myFindings = useMemo(() => {
     const ids = new Set(myProjects.map((p) => p.id))
@@ -171,5 +184,6 @@ export function useSession(): Omit<SessionContextValue, 'user' | 'login' | 'logo
     myFindings,
     decide,
     reopen,
+    linkTicket,
   }
 }

@@ -167,6 +167,7 @@ export async function fetchDashboardData(): Promise<{
       project: f.projectId,
       adv: f.advisory.canonicalId,
       pkg: f.package.name,
+      eco: f.package.ecosystem,
       ver: f.package.version,
       fix: f.package.fixedVersion ?? 'no fix',
       direct: f.component.isDirect,
@@ -295,6 +296,16 @@ export async function triageFindingApi(
     | { status: 'accepted'; justification: string; acceptedExpiresAt: string; decidedBy: string }
     | { status: 'not_applicable'; justification: string; decidedBy: string }
     | { status: 'open'; note?: string },
+) {
+  return request<{ finding: unknown }>(`/api/v1/findings/${findingId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function linkFindingTicketApi(
+  findingId: string,
+  payload: { externalIssueUrl: string | null; decidedBy?: string },
 ) {
   return request<{ finding: unknown }>(`/api/v1/findings/${findingId}`, {
     method: 'PATCH',

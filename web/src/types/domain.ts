@@ -63,6 +63,7 @@ export interface Finding {
   project: string
   adv: string
   pkg: string
+  eco?: Ecosystem
   ver: string
   fix: string
   direct: boolean
