@@ -1,7 +1,9 @@
+import { Link2Icon } from 'lucide-react'
 import { Chips, Mono, Muted, Row, RowSide, RowTitle, type BreadcrumbItem } from '@/components/page'
 import { KevTag, SeverityTag, SlaTag, StatusTag, Tag } from '@/components/tags'
 import { daysUntil } from '@/lib/dates'
 import { getAdvisory, getProject } from '@/lib/domain'
+import { formatTicketLabel } from '@/lib/remediation'
 import type { Finding } from '@/types/domain'
 
 interface FindingRowProps {
@@ -53,6 +55,12 @@ export function FindingRow({ finding: f, showProject, showOpenStatus, from }: Fi
         <Chips className="justify-end">
           <KevTag advisory={a} />
           <SlaTag finding={f} />
+          {f.ticket && (
+            <Tag tone="info" className="inline-flex items-center gap-1 font-mono">
+              <Link2Icon className="size-2.5" />
+              {formatTicketLabel(f.ticket)}
+            </Tag>
+          )}
           {expiresIn !== null && expiresIn <= 7 && <Tag tone="warn">Expires in {expiresIn}d</Tag>}
           {showStatus && <StatusTag status={f.status} />}
         </Chips>

@@ -1,8 +1,26 @@
 import { Fragment, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
-import { ChevronDownIcon, ChevronRightIcon, SearchIcon } from 'lucide-react'
+import {
+  ChevronDownIcon,
+  ChevronRightIcon,
+  ExternalLinkIcon,
+  FileTextIcon,
+  Link2Icon,
+  MoreHorizontalIcon,
+  SearchIcon,
+  SparklesIcon,
+  TerminalIcon,
+} from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ALL, FilterSelect } from '@/components/filter-select'
@@ -11,8 +29,20 @@ import { Segmented } from '@/components/segmented'
 import { KevTag, SeverityTag, SlaTag, StatusTag, Tag } from '@/components/tags'
 import { daysUntil } from '@/lib/dates'
 import { SEVERITY_LABEL, STATUS_LABEL, byPriority, getAdvisory, getProject, isStale, slaInfo } from '@/lib/domain'
+import {
+  buildLinearNewIssueUrl,
+  buildPackageGroupIssueMarkdown,
+  buildPackageGroupIssueTitle,
+  buildPackageGroupPrompt,
+  buildRepoNewIssueUrl,
+  buildUpgradeCommand,
+  copyToClipboard,
+  formatTicketLabel,
+  groupFindingsByPackage,
+  type PackageGroup,
+} from '@/lib/remediation'
 import { useSession } from '@/providers/session'
-import type { Finding, Severity } from '@/types/domain'
+import type { Finding } from '@/types/domain'
 
 type ViewMode = 'flat' | 'grouped'
 
@@ -57,76 +87,6 @@ function matches(x: Finding, f: Filters, q: string): boolean {
   return true
 }
 
-const SEV_ORDER: Record<Severity, number> = { critical: 4, high: 3, medium: 2, low: 1, unknown: 0 }
-
-interface PackageGroup {
-  key: string
-  projectId: string
-  projectName: string
-  pkg: string
-  ver: string
-  recommendedFix: string
-  dev: boolean
-  direct: boolean
-  via: string | null
-  maxSev: Severity
-  hasKev: boolean
-  maxEpss: number
-  primaryFinding: Finding
-  findings: Finding[]
-}
-
-function groupByPackage(findings: Finding[]): PackageGroup[] {
-  const map = new Map<string, Finding[]>()
-  for (const f of findings) {
-    const key = `${f.project}::${f.pkg}::${f.ver}`
-    const arr = map.get(key) ?? []
-    arr.push(f)
-    map.set(key, arr)
-  }
-
-  const groups: PackageGroup[] = []
-  for (const [key, items] of map) {
-    items.sort(byPriority)
-    const primary = items[0]!
-    let maxSev: Severity = 'unknown'
-    let hasKev = false
-    let maxEpss = 0
-    const fixes: string[] = []
-
-    for (const item of items) {
-      const adv = getAdvisory(item.adv)
-      if (SEV_ORDER[adv.sev] > SEV_ORDER[maxSev]) maxSev = adv.sev
-      if (adv.kev) hasKev = true
-      if (adv.epss > maxEpss) maxEpss = adv.epss
-      if (item.fix && item.fix !== 'no fix') fixes.push(item.fix)
-    }
-
-    // Pick highest semver-like fix string so one upgrade resolves all CVEs in the group
-    fixes.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
-    const recommendedFix = fixes[fixes.length - 1] ?? 'no fix'
-
-    groups.push({
-      key,
-      projectId: primary.project,
-      projectName: getProject(primary.project).name,
-      pkg: primary.pkg,
-      ver: primary.ver,
-      recommendedFix,
-      dev: items.every((i) => i.dev),
-      direct: items.some((i) => i.direct),
-      via: primary.via,
-      maxSev,
-      hasKev,
-      maxEpss,
-      primaryFinding: primary,
-      findings: items,
-    })
-  }
-
-  return groups.sort((a, b) => byPriority(a.primaryFinding, b.primaryFinding))
-}
-
 export function VulnerabilitiesPage() {
   const { groups, myFindings, myProjects, loading, apiError } = useSession()
   const { pathname, search } = useLocation()
@@ -160,7 +120,7 @@ export function VulnerabilitiesPage() {
 
   const q = filters.q.trim().toLowerCase()
   const list = myFindings.filter((x) => matches(x, filters, q)).sort(byPriority)
-  const packageGroups = filters.view === 'grouped' ? groupByPackage(list) : []
+  const packageGroups = filters.view === 'grouped' ? groupFindingsByPackage(list) : []
 
   const pageSize = Math.max(10, Number.parseInt(filters.pageSize, 10) || 25)
   const totalItems = filters.view === 'grouped' ? packageGroups.length : list.length
@@ -307,6 +267,7 @@ export function VulnerabilitiesPage() {
                 <Th>Project</Th>
                 <Th>Risk</Th>
                 <Th>SLA</Th>
+                <Th className="text-right">Actions</Th>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -423,7 +384,22 @@ function FlatFindingRow({
         </div>
       </TableCell>
       <TableCell className="max-w-72 px-3 py-2.25 align-middle">
-        <div className="font-mono text-[12px] font-medium text-foreground">{f.adv}</div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="font-mono text-[12px] font-medium text-foreground">{f.adv}</span>
+          {f.ticket && (
+            <a
+              href={f.ticket}
+              target="_blank"
+              rel="noreferrer"
+              title={f.ticket}
+              onClick={(e) => e.stopPropagation()}
+              className="inline-flex items-center gap-0.5 rounded bg-subtle px-1.5 py-px font-mono text-[11px] text-primary hover:underline"
+            >
+              <Link2Icon className="size-2.5" />
+              {formatTicketLabel(f.ticket)}
+            </a>
+          )}
+        </div>
         <div className="truncate text-[12px] text-muted-foreground" title={a.title}>
           {a.title}
         </div>
@@ -464,6 +440,24 @@ function GroupedPackageRows({
   from: BreadcrumbItem[]
 }) {
   const navigate = useNavigate()
+  const project = getProject(g.projectId)
+  const upgradeCmd = buildUpgradeCommand({
+    eco: g.eco,
+    pkg: g.pkg,
+    fix: g.recommendedFix,
+    direct: g.direct,
+    dev: g.dev,
+    manifest: g.manifest,
+  })
+  const issueTitle = buildPackageGroupIssueTitle(g, project)
+  const issueMarkdown = buildPackageGroupIssueMarkdown(g, project)
+  const linearUrl = buildLinearNewIssueUrl(issueTitle, issueMarkdown)
+  const repoIssue = buildRepoNewIssueUrl(project.repoRef, issueTitle, issueMarkdown)
+
+  const handleCopyPrompt = async () => {
+    await copyToClipboard(buildPackageGroupPrompt(g, project))
+    toast.success(`Fix prompt copied for ${g.pkg} (${g.findings.length} ${g.findings.length === 1 ? 'CVE' : 'CVEs'})`)
+  }
 
   return (
     <Fragment>
@@ -506,6 +500,67 @@ function GroupedPackageRows({
         <TableCell className="px-3 py-2.5 align-middle whitespace-nowrap">
           <SlaTag finding={g.primaryFinding} />
         </TableCell>
+        <TableCell className="px-3 py-2.5 text-right align-middle whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+          <div className="inline-flex items-center gap-1">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void handleCopyPrompt()}
+              title={`Copy agent fix prompt for ${g.pkg}`}
+            >
+              <SparklesIcon data-icon="inline-start" />
+              Prompt
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon-sm" aria-label={`More actions for ${g.pkg}`}>
+                  <MoreHorizontalIcon className="size-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuItem onSelect={() => void handleCopyPrompt()}>
+                  <SparklesIcon />
+                  Copy agent fix prompt
+                </DropdownMenuItem>
+                {upgradeCmd && (
+                  <DropdownMenuItem
+                    onSelect={async () => {
+                      await copyToClipboard(upgradeCmd)
+                      toast.success('Upgrade command copied')
+                    }}
+                  >
+                    <TerminalIcon />
+                    Copy upgrade command
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem asChild>
+                  <a href={linearUrl} target="_blank" rel="noreferrer">
+                    <ExternalLinkIcon />
+                    Create issue in Linear
+                  </a>
+                </DropdownMenuItem>
+                {repoIssue && (
+                  <DropdownMenuItem asChild>
+                    <a href={repoIssue.url} target="_blank" rel="noreferrer">
+                      <ExternalLinkIcon />
+                      {repoIssue.label}
+                    </a>
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuItem
+                  onSelect={async () => {
+                    await copyToClipboard(`# ${issueTitle}\n\n${issueMarkdown}`)
+                    toast.success('Issue Markdown copied')
+                  }}
+                >
+                  <FileTextIcon />
+                  Copy issue Markdown
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </TableCell>
       </TableRow>
 
       {expanded &&
@@ -532,6 +587,19 @@ function GroupedPackageRows({
                     {f.adv}
                   </Link>
                   <span className="text-[12px] text-muted-foreground">→ {f.fix}</span>
+                  {f.ticket && (
+                    <a
+                      href={f.ticket}
+                      target="_blank"
+                      rel="noreferrer"
+                      title={f.ticket}
+                      onClick={(e) => e.stopPropagation()}
+                      className="inline-flex items-center gap-0.5 rounded bg-subtle px-1.5 py-px font-mono text-[11px] text-primary hover:underline"
+                    >
+                      <Link2Icon className="size-2.5" />
+                      {formatTicketLabel(f.ticket)}
+                    </a>
+                  )}
                 </div>
                 <div className="text-[12px] text-muted-foreground">{a.title}</div>
               </TableCell>
@@ -547,6 +615,7 @@ function GroupedPackageRows({
               <TableCell className="px-3 py-2 align-middle whitespace-nowrap">
                 <SlaTag finding={f} />
               </TableCell>
+              <TableCell className="px-3 py-2" />
             </TableRow>
           )
         })}
