@@ -217,11 +217,28 @@ export async function evaluateProject(
     groupedByCanonical.set(canonicalId, list)
   }
 
+  // Avisos do Go (GO-*) não trazem CVSS. Quando nenhum aviso do grupo tem severidade,
+  // busca os aliases GHSA/CVE no OSV só para extrair a severidade.
+  const severityAliasIds = new Set<string>()
+  for (const details of groupedByCanonical.values()) {
+    if (details.some((d) => extractSeverityAndCvss(d).severity !== 'unknown')) continue
+    const fetched = new Set(details.map((d) => d.id))
+    for (const alias of details.flatMap((d) => d.aliases ?? [])) {
+      if (!fetched.has(alias) && /^(GHSA|CVE)-/.test(alias)) severityAliasIds.add(alias)
+    }
+  }
+  const severityAliasDetails = new Map<string, OsvVulnDetail>()
+  await mapWithConcurrency([...severityAliasIds], CONCURRENCY, async (id) => {
+    const detail = await fetchOsvVuln(id).catch(() => null)
+    if (detail) severityAliasDetails.set(id, detail)
+  })
+
   for (const [canonicalId, details] of groupedByCanonical) {
     // Escolhe o aviso mais recente como base
-    const primary = [...details].sort(
+    const byRecency = [...details].sort(
       (a, b) => new Date(b.modified).getTime() - new Date(a.modified).getTime(),
-    )[0]!
+    )
+    const primary = byRecency[0]!
 
     const mergedAliases = Array.from(
       new Set(details.flatMap((d) => [d.id, ...(d.aliases ?? [])])),
@@ -238,7 +255,14 @@ export async function evaluateProject(
       }
     }
 
-    const { cvssVector, cvssScore, severity } = extractSeverityAndCvss(primary)
+    const severitySources = [
+      ...byRecency,
+      ...mergedAliases.flatMap((a) => severityAliasDetails.get(a) ?? []),
+    ]
+    const { cvssVector, cvssScore, severity } =
+      severitySources
+        .map(extractSeverityAndCvss)
+        .find((s) => s.severity !== 'unknown') ?? extractSeverityAndCvss(primary)
     const withdrawnAt = primary.withdrawn ? new Date(primary.withdrawn) : null
 
     const [saved] = await db

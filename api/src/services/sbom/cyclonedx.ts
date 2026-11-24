@@ -151,6 +151,18 @@ export function parseCycloneDx(bom: CycloneDxBom): ParsedComponent[] {
     childrenOf.set(dep.ref, dep.dependsOn ?? [])
   }
 
+  // O Trivy representa o módulo principal do Go (go.mod) como library sem versão pendurada no
+  // manifest; ele é a raiz real, senão todas as dependências viram transitivas dele.
+  const pendingRoots = [...rootRefs]
+  while (pendingRoots.length > 0) {
+    const root = pendingRoots.pop()!
+    for (const child of childrenOf.get(root) ?? []) {
+      if (rootRefs.has(child) || compByRef.get(child)?.version) continue
+      rootRefs.add(child)
+      pendingRoots.push(child)
+    }
+  }
+
   // Descobre dependências diretas (filhas imediatas das raízes) e quem introduziu cada transitiva
   const directRefs = new Set<string>()
   const introducedByRef = new Map<string, string>()
