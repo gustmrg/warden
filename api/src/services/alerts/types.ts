@@ -35,3 +35,9 @@ export interface AlertProvider {
   verifyTarget(targetUrl: string): Promise<void>
   send(targetUrl: string, message: AlertMessage): Promise<void>
 }
+
+export class AlertDeliveryError extends Error {
+  constructor(message: string, readonly retryable: boolean, readonly retryAfterSeconds = 0) {
+    super(message)
+  }
+}

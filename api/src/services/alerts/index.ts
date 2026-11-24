@@ -1,6 +1,6 @@
 import { and, eq, isNull, or } from 'drizzle-orm'
-import { db } from '../../db/index.js'
-import { alertRule, notificationChannel, type ChannelType } from '../../db/schema.js'
+import type { db } from '../../db/index.js'
+import { alertDelivery, alertRule, notificationChannel, type ChannelType } from '../../db/schema.js'
 import { env } from '../../env.js'
 import { decryptSecret } from '../encryption.js'
 import { SEVERITY_RANK } from '../priority.js'
@@ -25,8 +25,10 @@ export interface ProjectAlertInput {
 const webUrl = (path: string) => (env.PUBLIC_WEB_URL ? new URL(path, env.PUBLIC_WEB_URL).toString() : null)
 
 /** Regras do projeto sobrescrevem as da organização: se o projeto tiver ao menos uma, as da org são ignoradas. */
-async function resolveRules(organizationId: string, projectId: string) {
-  const rows = await db
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0]
+
+async function resolveRules(tx: Transaction, organizationId: string, projectId: string) {
+  const rows = await tx
     .select({ rule: alertRule, channel: notificationChannel })
     .from(alertRule)
     .innerJoin(notificationChannel, eq(notificationChannel.id, alertRule.channelId))
@@ -63,12 +65,12 @@ function buildMessage(input: ProjectAlertInput, rules: Rule[]): AlertMessage | n
   return findings.length > 0 ? { kind: 'new_findings', project, findings } : null
 }
 
-function sendToChannel(channel: Channel, message: AlertMessage) {
+export function sendToChannel(channel: Channel, message: AlertMessage) {
   return providers[channel.type].send(decryptSecret(channel.webhookUrlEncrypted), message)
 }
 
-export async function dispatchProjectAlerts(input: ProjectAlertInput): Promise<void> {
-  const rows = await resolveRules(input.project.organizationId, input.project.id)
+export async function enqueueProjectAlerts(tx: Transaction, input: ProjectAlertInput): Promise<void> {
+  const rows = await resolveRules(tx, input.project.organizationId, input.project.id)
 
   // Várias regras podem apontar para o mesmo canal: uma mensagem por canal, com a união dos filtros
   const byChannel = new Map<string, { channel: Channel; rules: Rule[] }>()
@@ -78,17 +80,12 @@ export async function dispatchProjectAlerts(input: ProjectAlertInput): Promise<v
     byChannel.set(channel.id, entry)
   }
 
-  const deliveries = Array.from(byChannel.values()).map(async ({ channel, rules }) => {
+  const deliveries = []
+  for (const { channel, rules } of byChannel.values()) {
     const message = buildMessage(input, rules)
-    if (!message) return
-    try {
-      await sendToChannel(channel, message)
-    } catch (err) {
-      console.error(`[warden] Falha ao enviar alerta para o canal "${channel.name}" (${channel.id}):`, err)
-    }
-  })
-
-  await Promise.all(deliveries)
+    if (message) deliveries.push({ channelId: channel.id, projectId: input.project.id, message })
+  }
+  if (deliveries.length) await tx.insert(alertDelivery).values(deliveries)
 }
 
 export function sendTestMessage(channel: Channel): Promise<void> {
