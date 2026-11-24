@@ -13,7 +13,7 @@ import {
   snapshotComponent,
   sourceSync,
 } from '../db/schema.js'
-import { sendPilotWebhook, type NotificationSummary } from './notifications.js'
+import { dispatchProjectAlerts, type ProjectAlertInput } from './alerts/index.js'
 import { computeDueAt } from './priority.js'
 import { matchesPrivatePattern } from './sbom/cyclonedx.js'
 import { fetchEpssScores } from './sources/epss.js'
@@ -431,7 +431,7 @@ export async function evaluateProject(
   let findingsReopened = 0
   let findingsWithdrawn = 0
 
-  const newCriticalOrKev: NotificationSummary['newCriticalOrKev'] = []
+  const newFindings: ProjectAlertInput['newFindings'] = []
   const openCounts = { critical: 0, high: 0, medium: 0, low: 0, kev: 0 }
 
   // 8a. Para cada vulnerabilidade ativa no snapshot atual
@@ -474,16 +474,16 @@ export async function evaluateProject(
         })
         findingsOpened++
 
-        if (!match.isDev && (match.adv.inKev || match.adv.severity === 'critical')) {
-          newCriticalOrKev.push({
-            canonicalId: match.adv.canonicalId,
-            packageName: match.pkg.name,
-            version: match.pkg.version,
-            fixedVersion: match.fixedVersion,
-            inKev: match.adv.inKev,
-            severity: match.adv.severity,
-          })
-        }
+        newFindings.push({
+          findingId: created.id,
+          canonicalId: match.adv.canonicalId,
+          packageName: match.pkg.name,
+          version: match.pkg.version,
+          fixedVersion: match.fixedVersion,
+          severity: match.adv.severity,
+          inKev: match.adv.inKev,
+          isDev: match.isDev,
+        })
       }
     } else {
       // Aviso retirado pela fonte -> status `withdrawn`
@@ -589,16 +589,16 @@ export async function evaluateProject(
     .set({ lastEvaluatedAt: now })
     .where(eq(project.id, projectId))
 
-  // 9. Notificação opcional (Slack/Discord) no piloto
+  // 9. Alertas conforme as regras do projeto (ou padrão da organização)
   try {
-    await sendPilotWebhook({
-      projectName: proj.name,
+    await dispatchProjectAlerts({
+      project: proj,
       isOnboarding: Boolean(opts.isOnboarding),
       counts: openCounts,
-      newCriticalOrKev,
+      newFindings,
     })
   } catch (err) {
-    console.error('[warden] Erro ao enviar webhook de alerta:', err)
+    console.error('[warden] Erro ao despachar alertas:', err)
   }
 
   return {

@@ -1,5 +1,8 @@
 import type {
   Advisory,
+  AlertChannel,
+  AlertRule,
+  ChannelType,
   Finding,
   FindingStatus,
   Group,
@@ -23,7 +26,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   })
   if (!res.ok) {
     const text = await res.text().catch(() => '')
-    throw new Error(`API error (${res.status}): ${text || res.statusText}`)
+    let detail = text || res.statusText
+    try {
+      const body = JSON.parse(text) as { error?: unknown }
+      if (typeof body.error === 'string') detail = body.error
+    } catch {
+      // corpo não-JSON: mantém o texto bruto
+    }
+    throw new Error(`API error (${res.status}): ${detail}`)
   }
   return (await res.json()) as T
 }
@@ -306,4 +316,40 @@ export async function triggerSyncApi() {
   return request<{ syncedProjects: number; results: unknown[] }>('/api/v1/sync', {
     method: 'POST',
   })
+}
+
+// --- Alertas ---
+
+export async function fetchAlertConfigApi() {
+  const [channelRes, ruleRes] = await Promise.all([
+    request<{ channels: AlertChannel[] }>('/api/v1/alert-channels'),
+    request<{ rules: AlertRule[] }>('/api/v1/alert-rules'),
+  ])
+  return { channels: channelRes.channels, rules: ruleRes.rules }
+}
+
+export async function createAlertChannelApi(input: { type: ChannelType; name: string; webhookUrl: string }) {
+  return request<{ channel: AlertChannel }>('/api/v1/alert-channels', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+export async function testAlertChannelApi(id: string) {
+  return request<{ sent: boolean }>(`/api/v1/alert-channels/${id}/test`, { method: 'POST' })
+}
+
+export async function deleteAlertChannelApi(id: string) {
+  return request<{ deleted: boolean }>(`/api/v1/alert-channels/${id}`, { method: 'DELETE' })
+}
+
+export async function createAlertRuleApi(input: Omit<AlertRule, 'id' | 'createdAt'>) {
+  return request<{ rule: AlertRule }>('/api/v1/alert-rules', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+export async function deleteAlertRuleApi(id: string) {
+  return request<{ deleted: boolean }>(`/api/v1/alert-rules/${id}`, { method: 'DELETE' })
 }

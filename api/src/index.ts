@@ -2,6 +2,7 @@ import cors from '@fastify/cors'
 import Fastify from 'fastify'
 import { sql } from './db/index.js'
 import { env } from './env.js'
+import { alertRoutes } from './routes/alerts.js'
 import { findingRoutes } from './routes/findings.js'
 import { ingestRoutes } from './routes/ingest.js'
 import { projectRoutes } from './routes/projects.js'
@@ -26,6 +27,7 @@ await app.register(projectRoutes)
 await app.register(ingestRoutes)
 await app.register(findingRoutes)
 await app.register(syncRoutes)
+await app.register(alertRoutes)
 
 // Agendador em memória para o piloto (processo único)
 let timer: NodeJS.Timeout | null = null

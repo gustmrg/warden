@@ -1,7 +1,5 @@
 import type {
   Advisory,
-  AlertRule,
-  Channel,
   CleanDependency,
   Ecosystem,
   Finding,
@@ -70,19 +68,6 @@ export const cleanDeps: Record<Ecosystem, CleanDependency[]> = {
   Go: [['github.com/go-chi/chi/v5', '5.1.0', true, false], ['github.com/jackc/pgx/v5', '5.7.1', true, false], ['golang.org/x/sync', '0.8.0', false, false]],
   PyPI: [['fastapi', '0.115.0', true, false], ['pydantic', '2.9.2', true, false], ['pytest', '8.3.3', true, true]],
 }
-
-export const channels: Channel[] = [
-  { id: 'c1', type: 'Slack', name: '#security' },
-  { id: 'c2', type: 'Discord', name: '#aurora-alerts' },
-  { id: 'c3', type: 'Slack', name: '#vertice-dev' },
-]
-
-export const rules: AlertRule[] = [
-  { scope: 'Organization', target: 'Default for all projects', channel: 'c1', when: 'In KEV, critical in production, or expired accepted risk', mode: 'Immediate' },
-  { scope: 'Organization', target: 'Default for all projects', channel: 'c1', when: 'High or above · 7d expiration warning', mode: 'Daily digest' },
-  { scope: 'Group', target: 'Banco Aurora', channel: 'c2', when: 'High or above in production', mode: 'Immediate' },
-  { scope: 'Project', target: 'vertice-portal', channel: 'c3', when: 'Stale inventory (> 30 days)', mode: 'Daily digest' },
-]
 
 export const sources: Source[] = [
   { name: 'OSV.dev', role: 'Primary advisory database by purl / package and version (with private prefix filter)', sync: 'Nov 23, 2026, 06:00 AM', info: '312 new or updated advisories in the last 24h · canonical aliases' },
