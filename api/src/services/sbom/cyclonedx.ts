@@ -151,6 +151,18 @@ export function parseCycloneDx(bom: CycloneDxBom): ParsedComponent[] {
     childrenOf.set(dep.ref, dep.dependsOn ?? [])
   }
 
+  // O Trivy representa o módulo principal do Go (go.mod) como library sem versão pendurada no
+  // manifest; ele é a raiz real, senão todas as dependências viram transitivas dele.
+  const pendingRoots = [...rootRefs]
+  while (pendingRoots.length > 0) {
+    const root = pendingRoots.pop()!
+    for (const child of childrenOf.get(root) ?? []) {
+      if (rootRefs.has(child) || compByRef.get(child)?.version) continue
+      rootRefs.add(child)
+      pendingRoots.push(child)
+    }
+  }
+
   // Descobre dependências diretas (filhas imediatas das raízes) e quem introduziu cada transitiva
   const directRefs = new Set<string>()
   const introducedByRef = new Map<string, string>()
@@ -211,23 +223,22 @@ export function parseCycloneDx(bom: CycloneDxBom): ParsedComponent[] {
     const introducedBy =
       !isDirect && bomRef ? (introducedByRef.get(bomRef) ?? null) : null
 
-    const dedupKey = `${parsed.purl}::${manifestPath}`
-    const existing = results.get(dedupKey)
-    if (!existing) {
-      results.set(dedupKey, {
-        ...parsed,
-        isDirect,
-        isDev,
-        manifestPath,
-        introducedBy,
-      })
-    } else {
-      // Se aparecer em prod e dev no mesmo manifest, considera produção (conservador)
-      existing.isDev = existing.isDev && isDev
-      existing.isDirect = existing.isDirect || isDirect
-      if (existing.isDirect) existing.introducedBy = null
-    }
+    addParsedComponent(results, { ...parsed, isDirect, isDev, manifestPath, introducedBy })
   }
 
   return Array.from(results.values())
+}
+
+/** Deduplica por purl + manifest, usado pelos parsers de CycloneDX e do JSON do Trivy. */
+export function addParsedComponent(results: Map<string, ParsedComponent>, comp: ParsedComponent) {
+  const dedupKey = `${comp.purl}::${comp.manifestPath}`
+  const existing = results.get(dedupKey)
+  if (!existing) {
+    results.set(dedupKey, comp)
+    return
+  }
+  // Se aparecer em prod e dev no mesmo manifest, considera produção (conservador)
+  existing.isDev = existing.isDev && comp.isDev
+  existing.isDirect = existing.isDirect || comp.isDirect
+  if (existing.isDirect) existing.introducedBy = null
 }
