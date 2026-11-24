@@ -15,6 +15,13 @@
       "when": 1795549792755,
       "tag": "0001_alert_channels_and_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795557514723,
+      "tag": "0002_alert_deliveries",
+      "breakpoints": true
     }
   ]
 }

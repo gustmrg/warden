@@ -13,7 +13,7 @@ import {
   snapshotComponent,
   sourceSync,
 } from '../db/schema.js'
-import { dispatchProjectAlerts, type ProjectAlertInput } from './alerts/index.js'
+import { enqueueProjectAlerts, type ProjectAlertInput } from './alerts/index.js'
 import { computeDueAt } from './priority.js'
 import { matchesPrivatePattern } from './sbom/cyclonedx.js'
 import { fetchEpssScores } from './sources/epss.js'
@@ -414,204 +414,202 @@ export async function evaluateProject(
     }
   }
 
-  // 8. Reconcilia `finding` existentes do projeto
-  const existingFindings = await db
-    .select()
-    .from(finding)
-    .where(eq(finding.projectId, projectId))
+  return db.transaction(async (tx) => {
+    await tx.select({ id: project.id }).from(project).where(eq(project.id, projectId)).for('update')
+    // 8. Reconcilia `finding` existentes do projeto
+    const existingFindings = await tx
+      .select()
+      .from(finding)
+      .where(eq(finding.projectId, projectId))
 
-  const existingByKey = new Map<string, typeof finding.$inferSelect>()
-  for (const f of existingFindings) {
-    existingByKey.set(`${f.packageKey}::${f.canonicalAdvisoryId}`, f)
-  }
+    const existingByKey = new Map<string, typeof finding.$inferSelect>()
+    for (const f of existingFindings) {
+      existingByKey.set(`${f.packageKey}::${f.canonicalAdvisoryId}`, f)
+    }
 
-  const now = new Date()
-  let findingsOpened = 0
-  let findingsResolved = 0
-  let findingsReopened = 0
-  let findingsWithdrawn = 0
+    const now = new Date()
+    let findingsOpened = 0
+    let findingsResolved = 0
+    let findingsReopened = 0
+    let findingsWithdrawn = 0
 
-  const newFindings: ProjectAlertInput['newFindings'] = []
-  const openCounts = { critical: 0, high: 0, medium: 0, low: 0, kev: 0 }
+    const newFindings: ProjectAlertInput['newFindings'] = []
+    const openCounts = { critical: 0, high: 0, medium: 0, low: 0, kev: 0 }
 
-  // 8a. Para cada vulnerabilidade ativa no snapshot atual
-  for (const [key, match] of activeMatches) {
-    const existing = existingByKey.get(key)
-    const isWithdrawn = match.adv.withdrawnAt !== null
+    // 8a. Para cada vulnerabilidade ativa no snapshot atual
+    for (const [key, match] of activeMatches) {
+      const existing = existingByKey.get(key)
+      const isWithdrawn = match.adv.withdrawnAt !== null
 
-    if (!existing) {
-      if (isWithdrawn) continue
+      if (!existing) {
+        if (isWithdrawn) continue
 
-      const dueAt = computeDueAt(now, {
-        inKev: match.adv.inKev,
-        severity: match.adv.severity,
-        isDev: match.isDev,
-        policy: org?.defaultSlaDaysJson,
-      })
-
-      const [created] = await db
-        .insert(finding)
-        .values({
-          organizationId: proj.organizationId,
-          projectId,
-          packageKey: match.packageKey,
-          packageVersionId: match.packageVersionId,
-          canonicalAdvisoryId: match.adv.canonicalId,
-          advisoryId: match.adv.id,
-          status: 'open',
-          firstSeenAt: now,
-          dueAt,
-        })
-        .returning()
-
-      if (created) {
-        await db.insert(findingEvent).values({
-          organizationId: proj.organizationId,
-          findingId: created.id,
-          eventType: 'opened',
-          toStatus: 'open',
-          note: `Detectada em ${match.pkg.name}@${match.pkg.version}`,
-        })
-        findingsOpened++
-
-        newFindings.push({
-          findingId: created.id,
-          canonicalId: match.adv.canonicalId,
-          packageName: match.pkg.name,
-          version: match.pkg.version,
-          fixedVersion: match.fixedVersion,
-          severity: match.adv.severity,
+        const dueAt = computeDueAt(now, {
           inKev: match.adv.inKev,
+          severity: match.adv.severity,
           isDev: match.isDev,
+          policy: org?.defaultSlaDaysJson,
         })
-      }
-    } else {
-      // Aviso retirado pela fonte -> status `withdrawn`
-      if (isWithdrawn && existing.status !== 'withdrawn') {
-        await db
-          .update(finding)
-          .set({ status: 'withdrawn', packageVersionId: match.packageVersionId })
-          .where(eq(finding.id, existing.id))
-        await db.insert(findingEvent).values({
-          organizationId: proj.organizationId,
-          findingId: existing.id,
-          eventType: 'withdrawn',
-          fromStatus: existing.status,
-          toStatus: 'withdrawn',
-          note: 'Aviso retirado pela fonte (OSV).',
-        })
-        findingsWithdrawn++
-        continue
+
+        const [created] = await tx
+          .insert(finding)
+          .values({
+            organizationId: proj.organizationId,
+            projectId,
+            packageKey: match.packageKey,
+            packageVersionId: match.packageVersionId,
+            canonicalAdvisoryId: match.adv.canonicalId,
+            advisoryId: match.adv.id,
+            status: 'open',
+            firstSeenAt: now,
+            dueAt,
+          })
+          .returning()
+
+        if (created) {
+          await tx.insert(findingEvent).values({
+            organizationId: proj.organizationId,
+            findingId: created.id,
+            eventType: 'opened',
+            toStatus: 'open',
+            note: `Detectada em ${match.pkg.name}@${match.pkg.version}`,
+          })
+          findingsOpened++
+
+          newFindings.push({
+            findingId: created.id,
+            canonicalId: match.adv.canonicalId,
+            packageName: match.pkg.name,
+            version: match.pkg.version,
+            fixedVersion: match.fixedVersion,
+            severity: match.adv.severity,
+            inKev: match.adv.inKev,
+            isDev: match.isDev,
+          })
+        }
+      } else {
+        // Aviso retirado pela fonte -> status `withdrawn`
+        if (isWithdrawn && existing.status !== 'withdrawn') {
+          await tx
+            .update(finding)
+            .set({ status: 'withdrawn', packageVersionId: match.packageVersionId })
+            .where(eq(finding.id, existing.id))
+          await tx.insert(findingEvent).values({
+            organizationId: proj.organizationId,
+            findingId: existing.id,
+            eventType: 'withdrawn',
+            fromStatus: existing.status,
+            toStatus: 'withdrawn',
+            note: 'Aviso retirado pela fonte (OSV).',
+          })
+          findingsWithdrawn++
+          continue
+        }
+
+        // Se estava resolvido e voltou (rollback), reabre
+        if (existing.status === 'resolved') {
+          await tx
+            .update(finding)
+            .set({
+              status: 'open',
+              resolvedAt: null,
+              packageVersionId: match.packageVersionId,
+            })
+            .where(eq(finding.id, existing.id))
+          await tx.insert(findingEvent).values({
+            organizationId: proj.organizationId,
+            findingId: existing.id,
+            eventType: 'reopened',
+            fromStatus: 'resolved',
+            toStatus: 'open',
+            note: `Reapareceu em ${match.pkg.name}@${match.pkg.version}`,
+          })
+          findingsReopened++
+        } else if (
+          existing.status === 'accepted' &&
+          existing.acceptedExpiresAt &&
+          existing.acceptedExpiresAt < now
+        ) {
+          // Risco aceito expirou -> reabre
+          await tx
+            .update(finding)
+            .set({
+              status: 'open',
+              packageVersionId: match.packageVersionId,
+            })
+            .where(eq(finding.id, existing.id))
+          await tx.insert(findingEvent).values({
+            organizationId: proj.organizationId,
+            findingId: existing.id,
+            eventType: 'acceptance_expired',
+            fromStatus: 'accepted',
+            toStatus: 'open',
+            note: 'Prazo de risco aceito expirou.',
+          })
+          findingsReopened++
+        } else if (existing.packageVersionId !== match.packageVersionId) {
+          // Atualiza a versão do pacote preservando `accepted` / `not_applicable` / `open`
+          await tx
+            .update(finding)
+            .set({ packageVersionId: match.packageVersionId })
+            .where(eq(finding.id, existing.id))
+        }
       }
 
-      // Se estava resolvido e voltou (rollback), reabre
-      if (existing.status === 'resolved') {
-        await db
-          .update(finding)
-          .set({
-            status: 'open',
-            resolvedAt: null,
-            packageVersionId: match.packageVersionId,
-          })
-          .where(eq(finding.id, existing.id))
-        await db.insert(findingEvent).values({
-          organizationId: proj.organizationId,
-          findingId: existing.id,
-          eventType: 'reopened',
-          fromStatus: 'resolved',
-          toStatus: 'open',
-          note: `Reapareceu em ${match.pkg.name}@${match.pkg.version}`,
-        })
-        findingsReopened++
-      } else if (
-        existing.status === 'accepted' &&
-        existing.acceptedExpiresAt &&
-        existing.acceptedExpiresAt < now
-      ) {
-        // Risco aceito expirou -> reabre
-        await db
-          .update(finding)
-          .set({
-            status: 'open',
-            packageVersionId: match.packageVersionId,
-          })
-          .where(eq(finding.id, existing.id))
-        await db.insert(findingEvent).values({
-          organizationId: proj.organizationId,
-          findingId: existing.id,
-          eventType: 'acceptance_expired',
-          fromStatus: 'accepted',
-          toStatus: 'open',
-          note: 'Prazo de risco aceito expirou.',
-        })
-        findingsReopened++
-      } else if (existing.packageVersionId !== match.packageVersionId) {
-        // Atualiza a versão do pacote preservando `accepted` / `not_applicable` / `open`
-        await db
-          .update(finding)
-          .set({ packageVersionId: match.packageVersionId })
-          .where(eq(finding.id, existing.id))
+      if (!isWithdrawn) {
+        if (match.adv.inKev) openCounts.kev++
+        if (match.adv.severity === 'critical') openCounts.critical++
+        else if (match.adv.severity === 'high') openCounts.high++
+        else if (match.adv.severity === 'medium') openCounts.medium++
+        else if (match.adv.severity === 'low') openCounts.low++
       }
     }
 
-    if (!isWithdrawn) {
-      if (match.adv.inKev) openCounts.kev++
-      if (match.adv.severity === 'critical') openCounts.critical++
-      else if (match.adv.severity === 'high') openCounts.high++
-      else if (match.adv.severity === 'medium') openCounts.medium++
-      else if (match.adv.severity === 'low') openCounts.low++
+    // 8b. Achados que estavam abertos/aceitos mas não aparecem mais no snapshot -> `resolved`
+    for (const [key, existing] of existingByKey) {
+      if (activeMatches.has(key)) continue
+      if (existing.status === 'resolved' || existing.status === 'withdrawn') continue
+
+      await tx
+        .update(finding)
+        .set({ status: 'resolved', resolvedAt: now })
+        .where(eq(finding.id, existing.id))
+
+      await tx.insert(findingEvent).values({
+        organizationId: proj.organizationId,
+        findingId: existing.id,
+        eventType: 'resolved',
+        fromStatus: existing.status,
+        toStatus: 'resolved',
+        note: 'Dependência atualizada ou removida no novo inventário.',
+      })
+      findingsResolved++
     }
-  }
 
-  // 8b. Achados que estavam abertos/aceitos mas não aparecem mais no snapshot -> `resolved`
-  for (const [key, existing] of existingByKey) {
-    if (activeMatches.has(key)) continue
-    if (existing.status === 'resolved' || existing.status === 'withdrawn') continue
+    await tx
+      .update(project)
+      .set({ lastEvaluatedAt: now })
+      .where(eq(project.id, projectId))
 
-    await db
-      .update(finding)
-      .set({ status: 'resolved', resolvedAt: now })
-      .where(eq(finding.id, existing.id))
-
-    await db.insert(findingEvent).values({
-      organizationId: proj.organizationId,
-      findingId: existing.id,
-      eventType: 'resolved',
-      fromStatus: existing.status,
-      toStatus: 'resolved',
-      note: 'Dependência atualizada ou removida no novo inventário.',
-    })
-    findingsResolved++
-  }
-
-  await db
-    .update(project)
-    .set({ lastEvaluatedAt: now })
-    .where(eq(project.id, projectId))
-
-  // 9. Alertas conforme as regras do projeto (ou padrão da organização)
-  try {
-    await dispatchProjectAlerts({
+    await enqueueProjectAlerts(tx, {
       project: proj,
       isOnboarding: Boolean(opts.isOnboarding),
       counts: openCounts,
       newFindings,
     })
-  } catch (err) {
-    console.error('[warden] Erro ao despachar alertas:', err)
-  }
 
-  return {
-    projectId,
-    projectName: proj.name,
-    evaluatedPackages: queryablePackages.length,
-    ignoredPrivatePackages,
-    advisoriesSynced: advisoryIdByCanonical.size,
-    findingsOpened,
-    findingsResolved,
-    findingsReopened,
-    findingsWithdrawn,
-  }
+    return {
+      projectId,
+      projectName: proj.name,
+      evaluatedPackages: queryablePackages.length,
+      ignoredPrivatePackages,
+      advisoriesSynced: advisoryIdByCanonical.size,
+      findingsOpened,
+      findingsResolved,
+      findingsReopened,
+      findingsWithdrawn,
+    }
+  })
 }
 
 /**

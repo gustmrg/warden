@@ -1,4 +1,5 @@
 import type { Severity } from '../sources/cvss.js'
+import { AlertDeliveryError } from './types.js'
 import type { AlertFinding, AlertMessage, AlertProvider } from './types.js'
 
 const ALLOWED_HOSTS = new Set(['discord.com', 'discordapp.com', 'canary.discord.com', 'ptb.discord.com'])
@@ -137,18 +138,23 @@ async function post(url: string, payload: DiscordPayload, retried = false): Prom
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   })
 
-  if (res.status === 429 && !retried) {
+  if (res.status === 429) {
     const body = (await res.json().catch(() => ({}))) as { retry_after?: number }
-    const retryAfter = body.retry_after ?? Number(res.headers.get('retry-after') ?? 1)
-    if (retryAfter <= MAX_RETRY_AFTER_SECONDS) {
+    const seconds = Number(body.retry_after ?? res.headers.get('retry-after') ?? 1)
+    const retryAfter = Number.isFinite(seconds) && seconds >= 0 ? seconds : 1
+    if (!retried && retryAfter <= MAX_RETRY_AFTER_SECONDS) {
       await new Promise((resolve) => setTimeout(resolve, retryAfter * 1000))
       return post(url, payload, true)
     }
+    throw new AlertDeliveryError('Discord respondeu 429', true, retryAfter)
   }
 
   if (!res.ok) {
     const detail = await res.text().catch(() => '')
-    throw new Error(`Discord respondeu ${res.status}${detail ? `: ${detail.slice(0, 200)}` : ''}`)
+    throw new AlertDeliveryError(
+      `Discord respondeu ${res.status}${detail ? `: ${detail.slice(0, 200)}` : ''}`,
+      res.status === 408 || res.status >= 500,
+    )
   }
 }
 

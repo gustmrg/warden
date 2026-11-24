@@ -1,3 +1,4 @@
+import type { AlertMessage } from '../services/alerts/types.js'
 import {
   boolean,
   index,
@@ -315,3 +316,17 @@ export const sourceSync = pgTable('source_sync', {
   lastSyncedAt: timestamp('last_synced_at', { withTimezone: true }).notNull(),
   cursor: text('cursor'),
 })
+
+export const alertDelivery = pgTable(
+  'alert_delivery',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    channelId: uuid('channel_id').notNull().references(() => notificationChannel.id, { onDelete: 'cascade' }),
+    projectId: uuid('project_id').notNull().references(() => project.id, { onDelete: 'cascade' }),
+    message: jsonb('message').$type<AlertMessage>().notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    // NULL marks a permanent provider rejection.
+    nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).defaultNow(),
+  },
+  (t) => [index('alert_delivery_due_idx').on(t.nextAttemptAt)],
+)

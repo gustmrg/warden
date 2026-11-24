@@ -7,6 +7,7 @@ import { findingRoutes } from './routes/findings.js'
 import { ingestRoutes } from './routes/ingest.js'
 import { projectRoutes } from './routes/projects.js'
 import { syncRoutes } from './routes/sync.js'
+import { startAlertWorker } from './services/alerts/deliveries.js'
 import { evaluateAllProjects } from './services/evaluator.js'
 
 const app = Fastify({ logger: true })
@@ -42,9 +43,12 @@ if (env.SCAN_INTERVAL_HOURS > 0) {
   timer.unref()
 }
 
+const stopAlertWorker = startAlertWorker()
+
 const shutdown = async () => {
   if (timer) clearInterval(timer)
   await app.close()
+  await stopAlertWorker()
   await sql.end()
   process.exit(0)
 }
