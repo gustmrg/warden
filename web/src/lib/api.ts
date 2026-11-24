@@ -207,6 +207,13 @@ export async function fetchDashboardData(): Promise<{
       info: 'api.first.org/data/v1/epss',
       synced: syncByKey.has('epss'),
     },
+    {
+      name: 'NVD',
+      role: 'CVSS fallback (by CVE) when OSV has no severity for an advisory',
+      sync: syncByKey.has('nvd') ? formatDateTime(syncByKey.get('nvd')!.lastSyncedAt) : 'Not used yet',
+      info: 'services.nvd.nist.gov/rest/json/cves/2.0',
+      synced: syncByKey.has('nvd'),
+    },
   ]
 
   return {

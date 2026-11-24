@@ -8,6 +8,7 @@ const envSchema = z.object({
   SCAN_INTERVAL_HOURS: z.coerce.number().min(0).default(12),
   ALERT_WEBHOOK_URL: z.string().url().optional(),
   ALERT_WEBHOOK_TYPE: z.enum(['slack', 'discord']).default('discord'),
+  NVD_API_KEY: z.string().min(1).optional(),
 })
 
 export const env = envSchema.parse(process.env)

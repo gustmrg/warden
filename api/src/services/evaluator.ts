@@ -1,5 +1,6 @@
-import { and, desc, eq, inArray } from 'drizzle-orm'
+import { and, desc, eq, inArray, ne } from 'drizzle-orm'
 import { db } from '../db/index.js'
+import { env } from '../env.js'
 import {
   advisory,
   finding,
@@ -17,6 +18,7 @@ import { computeDueAt } from './priority.js'
 import { matchesPrivatePattern } from './sbom/cyclonedx.js'
 import { fetchEpssScores } from './sources/epss.js'
 import { fetchCisaKev } from './sources/kev.js'
+import { fetchNvdCvss } from './sources/nvd.js'
 import {
   extractFixedVersion,
   extractSeverityAndCvss,
@@ -233,6 +235,57 @@ export async function evaluateProject(
     if (detail) severityAliasDetails.set(id, detail)
   })
 
+  const severityByCanonical = new Map<string, ReturnType<typeof extractSeverityAndCvss>>()
+  for (const [canonicalId, details] of groupedByCanonical) {
+    const byRecency = [...details].sort(
+      (a, b) => new Date(b.modified).getTime() - new Date(a.modified).getTime(),
+    )
+    const aliasDetails = details
+      .flatMap((d) => [d.id, ...(d.aliases ?? [])])
+      .flatMap((a) => severityAliasDetails.get(a) ?? [])
+    const found = [...byRecency, ...aliasDetails]
+      .map(extractSeverityAndCvss)
+      .find((s) => s.severity !== 'unknown')
+    if (found) severityByCanonical.set(canonicalId, found)
+  }
+
+  // Último recurso: o OSV não tem severidade para o aviso nem para seus aliases. Reaproveita
+  // o que uma avaliação anterior já salvou e só então consulta a NVD pelos CVEs, porque o
+  // limite da NVD é baixo e a avaliação roda de forma síncrona no ingest.
+  const unrated = [...groupedByCanonical.keys()].filter((id) => !severityByCanonical.has(id))
+  if (unrated.length > 0) {
+    const stored = await db
+      .select({
+        canonicalId: advisory.canonicalId,
+        severity: advisory.severity,
+        cvssVector: advisory.cvssVector,
+        cvssScore: advisory.cvssScore,
+      })
+      .from(advisory)
+      .where(and(inArray(advisory.canonicalId, unrated), ne(advisory.severity, 'unknown')))
+    for (const { canonicalId, ...rest } of stored) severityByCanonical.set(canonicalId, rest)
+
+    let nvdUsed = false
+    for (const canonicalId of unrated) {
+      if (severityByCanonical.has(canonicalId)) continue
+      const cves = new Set(
+        groupedByCanonical
+          .get(canonicalId)!
+          .flatMap((d) => [d.id, ...(d.aliases ?? [])])
+          .filter((a) => a.startsWith('CVE-')),
+      )
+      for (const cve of cves) {
+        const nvd = await fetchNvdCvss(cve, env.NVD_API_KEY)
+        nvdUsed = true
+        if (nvd) {
+          severityByCanonical.set(canonicalId, nvd)
+          break
+        }
+      }
+    }
+    if (nvdUsed) await upsertSourceSync('nvd')
+  }
+
   for (const [canonicalId, details] of groupedByCanonical) {
     // Escolhe o aviso mais recente como base
     const byRecency = [...details].sort(
@@ -255,14 +308,8 @@ export async function evaluateProject(
       }
     }
 
-    const severitySources = [
-      ...byRecency,
-      ...mergedAliases.flatMap((a) => severityAliasDetails.get(a) ?? []),
-    ]
     const { cvssVector, cvssScore, severity } =
-      severitySources
-        .map(extractSeverityAndCvss)
-        .find((s) => s.severity !== 'unknown') ?? extractSeverityAndCvss(primary)
+      severityByCanonical.get(canonicalId) ?? extractSeverityAndCvss(primary)
     const withdrawnAt = primary.withdrawn ? new Date(primary.withdrawn) : null
 
     const [saved] = await db
