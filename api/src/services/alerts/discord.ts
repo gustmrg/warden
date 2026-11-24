@@ -5,6 +5,7 @@ const ALLOWED_HOSTS = new Set(['discord.com', 'discordapp.com', 'canary.discord.
 const WEBHOOK_PATH = /^\/api(?:\/v\d+)?\/webhooks\/(\d+)\/([\w-]+)\/?$/
 
 const MAX_LINES = 15
+const MAX_DESCRIPTION = 4096
 const MAX_RETRY_AFTER_SECONDS = 10
 const REQUEST_TIMEOUT_MS = 10_000
 
@@ -67,7 +68,7 @@ function colorFor(findings: AlertFinding[]): number {
   return COLORS[worst]
 }
 
-function toPayload(message: AlertMessage): DiscordPayload {
+export function toPayload(message: AlertMessage): DiscordPayload {
   const base = { username: 'Warden', allowed_mentions: { parse: [] as [] } }
 
   switch (message.kind) {
@@ -83,8 +84,9 @@ function toPayload(message: AlertMessage): DiscordPayload {
             title: `Projeto conectado: ${message.project.name}`,
             ...(message.project.url ? { url: message.project.url } : {}),
             description: [
-              'Resumo inicial das vulnerabilidades abertas:',
-              `**${kev}** em CISA KEV · **${critical}** críticas · **${high}** altas · **${medium}** médias · **${low}** baixas`,
+              'Achados detectados no primeiro scan, incluindo dependências de desenvolvimento:',
+              `**${critical}** críticas · **${high}** altas · **${medium}** médias · **${low}** baixas`,
+              `Desse inventário, **${kev}** em CISA KEV.`,
             ].join('\n'),
             color: kev > 0 ? COLORS.kev : critical > 0 ? COLORS.critical : COLORS.unknown,
           },
@@ -93,7 +95,22 @@ function toPayload(message: AlertMessage): DiscordPayload {
     }
 
     case 'new_findings': {
-      const shown = message.findings.slice(0, MAX_LINES)
+      const shown: string[] = []
+      let length = 0
+      for (const finding of message.findings.slice(0, MAX_LINES)) {
+        let line = findingLine(finding)
+        if (!shown.length && line.length > MAX_DESCRIPTION) {
+          const tag = finding.inKev ? 'KEV' : finding.severity.toUpperCase()
+          line = `**[${tag}]** ${finding.canonicalId}`
+          if (line.length > MAX_DESCRIPTION) {
+            line = line.slice(0, MAX_DESCRIPTION - 1).replace(/[\uD800-\uDBFF]$/, '') + '…'
+          }
+        }
+        const added = line.length + (shown.length ? 1 : 0)
+        if (length + added > MAX_DESCRIPTION) break
+        shown.push(line)
+        length += added
+      }
       const hidden = message.findings.length - shown.length
       return {
         ...base,
@@ -101,7 +118,7 @@ function toPayload(message: AlertMessage): DiscordPayload {
           {
             title: `Novos alertas em ${message.project.name}`,
             ...(message.project.url ? { url: message.project.url } : {}),
-            description: shown.map(findingLine).join('\n'),
+            description: shown.join('\n'),
             color: colorFor(message.findings),
             ...(hidden > 0 ? { footer: { text: `+${hidden} outros no painel` } } : {}),
           },
