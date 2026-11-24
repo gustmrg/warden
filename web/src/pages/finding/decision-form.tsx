@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { z } from 'zod'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { Spinner } from '@/components/ui/spinner'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Field, PaddedCard } from '@/components/page'
@@ -96,9 +97,10 @@ export function DecisionForm({ finding, status, onDone }: DecisionFormProps) {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button type="submit" size="lg" disabled={submitting}>
+            {submitting && <Spinner data-icon="inline-start" />}
             {submitting ? 'Saving...' : 'Confirm'}
           </Button>
-          <Button type="button" variant="outline" size="lg" onClick={onDone}>
+          <Button type="button" variant="outline" size="lg" disabled={submitting} onClick={onDone}>
             Cancel
           </Button>
         </div>

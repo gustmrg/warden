@@ -1,10 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { z } from 'zod'
 import { toast } from 'sonner'
+import { InfoIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
-import { DetailItem, DetailList, Field, LinkButton, Mono, Note, PaddedCard, SectionTitle } from '@/components/page'
+import { Spinner } from '@/components/ui/spinner'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { Field, Mono, Note, PaddedCard, SectionTitle } from '@/components/page'
 import { FilterSelect } from '@/components/filter-select'
 import { SoonTag } from '@/components/tags'
 import {
@@ -50,6 +53,8 @@ export function ConfigTab({ project: p }: { project: Project }) {
   const [saving, setSaving] = useState(false)
   const [tokens, setTokens] = useState<ProjectToken[]>([])
   const [newRawToken, setNewRawToken] = useState<string | null>(null)
+  const [generatingToken, setGeneratingToken] = useState(false)
+  const [revokingTokenId, setRevokingTokenId] = useState<string | null>(null)
 
   const loadTokens = async () => {
     try {
@@ -108,6 +113,7 @@ export function ConfigTab({ project: p }: { project: Project }) {
   }
 
   const handleGenerateToken = async () => {
+    setGeneratingToken(true)
     try {
       const res = await createProjectTokenApi(p.id, 'ci')
       setNewRawToken(res.token)
@@ -115,16 +121,21 @@ export function ConfigTab({ project: p }: { project: Project }) {
       toast.success('New token generated')
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to generate token')
+    } finally {
+      setGeneratingToken(false)
     }
   }
 
   const handleRevokeToken = async (tokenId: string) => {
+    setRevokingTokenId(tokenId)
     try {
       await revokeProjectTokenApi(p.id, tokenId)
       await loadTokens()
       toast.success('Token revoked')
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to revoke token')
+    } finally {
+      setRevokingTokenId(null)
     }
   }
 
@@ -145,15 +156,15 @@ export function ConfigTab({ project: p }: { project: Project }) {
               </label>
             </div>
           </Field>
-          <Field label="Collection mode" htmlFor="collect-mode">
+          <Field label={<CollectionModeLabel />} htmlFor="collect-mode">
             <FilterSelect
               id="collect-mode"
               label="Collection mode"
               value={form.mode}
               onChange={(v) => set('mode', v as CollectMode)}
               options={[
-                ['push', 'Push via CI — no code access'],
-                ['pull', 'Direct repository access (Phase 4)'],
+                ['push', 'Push from CI'],
+                ['pull', 'Pull from repository (coming soon)', true],
               ]}
             />
           </Field>
@@ -194,6 +205,7 @@ export function ConfigTab({ project: p }: { project: Project }) {
 
           <div className="flex flex-wrap items-center gap-2 border-t pt-4">
             <Button type="submit" size="lg" disabled={!dirty || saving}>
+              {saving && <Spinner data-icon="inline-start" />}
               {saving ? 'Saving...' : 'Save changes'}
             </Button>
             <Button type="button" variant="outline" size="lg" disabled={!dirty || saving} onClick={discard}>
@@ -210,42 +222,89 @@ export function ConfigTab({ project: p }: { project: Project }) {
           <PaddedCard>
             <Note>In push mode, Warden never accesses your repository. Your CI (or a local command) generates the dependency inventory with Trivy (JSON report, or a CycloneDX SBOM) and posts it here.</Note>
             {newRawToken && (
-              <Note tone="ok" className="mt-2.5">
-                <b>New token (copy now, shown once):</b>{' '}
-                <Mono className="select-all font-bold">{newRawToken}</Mono>
+              <Note tone="ok">
+                <b>New token (copy now, shown once):</b>
+                <Mono className="mt-1 block font-bold break-all select-all">{newRawToken}</Mono>
               </Note>
             )}
-            <div className="mt-3">
-              <DetailList>
-                <DetailItem label="Active tokens">
-                  {activeTokens.length === 0 ? (
-                    <span className="text-muted-foreground">No active tokens.</span>
-                  ) : (
-                    <div className="space-y-1">
-                      {activeTokens.map((t) => (
-                        <div key={t.id}>
-                          <Mono>{t.tokenPrefix}••••••••</Mono> ({t.name}) · last used:{' '}
-                          {t.lastUsedAt ? formatDateTime(t.lastUsedAt) : 'never'} ·{' '}
-                          <LinkButton onClick={() => handleRevokeToken(t.id)}>Revoke</LinkButton>
+
+            <div className="mt-4">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-[13px] font-semibold">Active tokens</h3>
+                <Button type="button" variant="outline" size="sm" onClick={handleGenerateToken} disabled={generatingToken}>
+                  {generatingToken && <Spinner data-icon="inline-start" />}
+                  Generate new token
+                </Button>
+              </div>
+              {activeTokens.length === 0 ? (
+                <p className="rounded-md border border-dashed px-3 py-4 text-center text-[13px] text-muted-foreground">
+                  No active tokens.
+                </p>
+              ) : (
+                <div className="divide-y rounded-md border">
+                  {activeTokens.map((t) => (
+                    <div key={t.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-baseline gap-x-2">
+                          <Mono className="font-semibold">{t.tokenPrefix}••••••••</Mono>
+                          <span className="text-[13px] wrap-anywhere">{t.name}</span>
                         </div>
-                      ))}
+                        <div className="text-xs text-muted-foreground">
+                          Last used: {t.lastUsedAt ? formatDateTime(t.lastUsedAt) : 'never'}
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        size="sm"
+                        onClick={() => handleRevokeToken(t.id)}
+                        disabled={revokingTokenId !== null}
+                      >
+                        {revokingTokenId === t.id && <Spinner data-icon="inline-start" />}
+                        {revokingTokenId === t.id ? 'Revoking...' : 'Revoke'}
+                      </Button>
                     </div>
-                  )}
-                  <div className="mt-2">
-                    <Button type="button" variant="outline" size="sm" onClick={handleGenerateToken}>
-                      Generate new token
-                    </Button>
-                  </div>
-                </DetailItem>
-              </DetailList>
+                  ))}
+                </div>
+              )}
             </div>
-            <pre className="mt-3 overflow-x-auto rounded-md border bg-code px-3.5 py-3 font-mono text-xs leading-normal">
+
+            <pre className="mt-4 overflow-x-auto rounded-md border bg-code px-3.5 py-3 font-mono text-xs leading-normal">
               {ciSnippet(p)}
             </pre>
           </PaddedCard>
         </>
       )}
     </>
+  )
+}
+
+function CollectionModeLabel() {
+  return (
+    <span className="inline-flex items-center gap-1">
+      Collection mode
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            aria-label="About collection modes"
+            className="inline-flex text-muted-foreground transition-colors hover:text-foreground"
+          >
+            <InfoIcon className="size-3.5" />
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side="right" className="block max-w-72 space-y-1.5 py-2 leading-relaxed">
+          <p>
+            <b>Push from CI:</b> your pipeline generates the dependency inventory and sends it to Warden. Warden never
+            accesses your code.
+          </p>
+          <p>
+            <b>Pull from repository:</b> Warden connects to the repository and reads the manifests itself. Not available
+            yet.
+          </p>
+        </TooltipContent>
+      </Tooltip>
+    </span>
   )
 }
 

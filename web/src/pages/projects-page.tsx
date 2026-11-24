@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router'
 import { SearchIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { Spinner } from '@/components/ui/spinner'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -108,6 +109,7 @@ export function ProjectsPage() {
             </div>
             <div className="flex gap-2">
               <Button type="submit" size="lg" disabled={submitting}>
+                {submitting && <Spinner data-icon="inline-start" />}
                 {submitting ? 'Creating...' : 'Create & generate token'}
               </Button>
               <Button type="button" variant="outline" size="lg" onClick={() => setCreating(false)}>

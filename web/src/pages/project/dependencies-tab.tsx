@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { SearchIcon } from 'lucide-react'
 import { Input } from '@/components/ui/input'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Chips, Empty, ListCard, Mono, Row } from '@/components/page'
 import { Tag } from '@/components/tags'
 import { fetchProjectDependenciesApi } from '@/lib/api'
@@ -45,15 +46,19 @@ export function DependenciesTab({ project }: { project: Project }) {
   return (
     <>
       <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[13.5px] text-muted-foreground">
-          {commitSha ? (
-            <>
-              Inventory from commit <Mono>{commitSha.slice(0, 7)}</Mono>. {deps.length} components normalized by <Mono>purl</Mono>.
-            </>
-          ) : (
-            'No inventory received for this project yet.'
-          )}
-        </p>
+        {loading ? (
+          <Skeleton className="h-4 w-80 max-w-full" />
+        ) : (
+          <p className="text-[13.5px] text-muted-foreground">
+            {commitSha ? (
+              <>
+                Inventory from commit <Mono>{commitSha.slice(0, 7)}</Mono>. {deps.length} components normalized by <Mono>purl</Mono>.
+              </>
+            ) : (
+              'No inventory received for this project yet.'
+            )}
+          </p>
+        )}
         {deps.length > 0 && (
           <div className="relative w-64">
             <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -68,9 +73,9 @@ export function DependenciesTab({ project }: { project: Project }) {
         )}
       </div>
 
-      <ListCard>
+      <ListCard aria-busy={loading}>
         {loading ? (
-          <Empty>Loading dependencies...</Empty>
+          <DependenciesSkeleton />
         ) : filtered.length === 0 ? (
           <Empty>No dependencies found.</Empty>
         ) : (
@@ -95,6 +100,27 @@ export function DependenciesTab({ project }: { project: Project }) {
           ))
         )}
       </ListCard>
+    </>
+  )
+}
+
+const SKELETON_NAME_WIDTHS = ['w-40', 'w-56', 'w-32', 'w-48', 'w-36', 'w-52', 'w-44', 'w-28']
+
+function DependenciesSkeleton() {
+  return (
+    <>
+      {SKELETON_NAME_WIDTHS.map((width, i) => (
+        <Row key={i}>
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <Skeleton className={`h-4 ${width}`} />
+            <Skeleton className="h-4 w-14" />
+          </div>
+          <Chips>
+            <Skeleton className="h-5.5 w-12 rounded-full" />
+            <Skeleton className="h-5.5 w-18 rounded-full" />
+          </Chips>
+        </Row>
+      ))}
     </>
   )
 }

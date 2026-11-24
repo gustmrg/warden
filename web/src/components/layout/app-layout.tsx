@@ -73,7 +73,7 @@ export function AppLayout() {
       </aside>
 
       <div ref={scrollRef} className="h-full min-w-0 flex-1 overflow-y-auto max-md:h-auto max-md:overflow-visible">
-        <main className="max-w-285 px-8 pt-6 pb-12 max-md:p-4">
+        <main className="mx-auto max-w-400 px-8 pt-6 pb-12 max-md:p-4">
           <Outlet />
         </main>
       </div>

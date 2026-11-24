@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, Navigate, useLocation, useParams } from 'react-router'
 import { Button } from '@/components/ui/button'
+import { Spinner } from '@/components/ui/spinner'
 import { FindingRow } from '@/components/finding-row'
 import {
   Breadcrumb,
@@ -198,10 +199,21 @@ interface DecisionSummaryProps {
   finding: Finding
   project: Project
   canReopen: boolean
-  onReopen: () => void
+  onReopen: () => Promise<void>
 }
 
 function DecisionSummary({ finding: f, project: p, canReopen, onReopen }: DecisionSummaryProps) {
+  const [reopening, setReopening] = useState(false)
+
+  const handleReopen = async () => {
+    setReopening(true)
+    try {
+      await onReopen()
+    } finally {
+      setReopening(false)
+    }
+  }
+
   if (f.why && f.by) {
     const left = f.expires ? daysUntil(f.expires) : null
     return (
@@ -217,8 +229,9 @@ function DecisionSummary({ finding: f, project: p, canReopen, onReopen }: Decisi
         {f.why}
         {canReopen && (
           <div className="mt-2.5">
-            <Button variant="outline" size="lg" onClick={onReopen}>
-              Reopen
+            <Button variant="outline" size="lg" onClick={handleReopen} disabled={reopening}>
+              {reopening && <Spinner data-icon="inline-start" />}
+              {reopening ? 'Reopening...' : 'Reopen'}
             </Button>
           </div>
         )}

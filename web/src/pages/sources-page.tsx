@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { Spinner } from '@/components/ui/spinner'
 import { ListCard, Muted, PageHeader, Row, RowSide, RowTitle } from '@/components/page'
 import { Tag } from '@/components/tags'
 import { triggerSyncApi } from '@/lib/api'
@@ -30,6 +31,7 @@ export function SourcesPage() {
         sub="Vulnerability sources are platform-managed. This page shows live sync status."
         actions={
           <Button size="lg" onClick={handleSync} disabled={syncing}>
+            {syncing && <Spinner data-icon="inline-start" />}
             {syncing ? 'Syncing...' : 'Re-evaluate now'}
           </Button>
         }

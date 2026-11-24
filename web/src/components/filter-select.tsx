@@ -6,7 +6,7 @@ export const ALL = 'all'
 interface FilterSelectProps {
   value: string
   onChange: (value: string) => void
-  options: [value: string, label: string][]
+  options: [value: string, label: string, disabled?: boolean][]
   label: string
   className?: string
   id?: string
@@ -20,8 +20,8 @@ export function FilterSelect({ value, onChange, options, label, className, id }:
       </SelectTrigger>
       {/* popper abre o menu abaixo do trigger; o padrão (item-aligned) imita o popup nativo do macOS */}
       <SelectContent position="popper" align="start">
-        {options.map(([v, l]) => (
-          <SelectItem key={v} value={v}>
+        {options.map(([v, l, disabled]) => (
+          <SelectItem key={v} value={v} disabled={disabled}>
             {l}
           </SelectItem>
         ))}
