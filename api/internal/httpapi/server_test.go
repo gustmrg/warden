@@ -1,0 +1,267 @@
+package httpapi
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"warden/api/internal/alerts"
+	"warden/api/internal/crypto"
+	"warden/api/internal/evaluator"
+	"warden/api/internal/ingest"
+	"warden/api/internal/pull"
+	"warden/api/internal/sources"
+	"warden/api/internal/store"
+)
+
+func TestHTTPAPIWithPostgres(t *testing.T) {
+	adminURL := os.Getenv("TEST_POSTGRES_URL")
+	if adminURL == "" {
+		t.Skip("set TEST_POSTGRES_URL to a PostgreSQL instance allowing CREATE DATABASE")
+	}
+
+	ctx := context.Background()
+	adminConn, err := pgx.Connect(ctx, adminURL)
+	if err != nil {
+		t.Fatalf("connect admin postgres: %v", err)
+	}
+	defer adminConn.Close(ctx)
+
+	dbName := "warden_http_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	if _, err := adminConn.Exec(ctx, fmt.Sprintf("CREATE DATABASE %s", dbName)); err != nil {
+		t.Fatalf("create db: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = adminConn.Exec(context.Background(), fmt.Sprintf("DROP DATABASE IF EXISTS %s WITH (FORCE)", dbName))
+	})
+
+	u, err := url.Parse(adminURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.Path = "/" + dbName
+
+	st, err := store.Open(ctx, u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(st.Close)
+
+	if err := store.Migrate(ctx, st.Pool); err != nil {
+		t.Fatal(err)
+	}
+
+	// Mock external vulnerability sources (OSV, KEV, EPSS)
+	mockSources := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/osv/querybatch":
+			_, _ = w.Write([]byte(`{"results":[{"vulns":[{"id":"GHSA-test-1","modified":"2026-01-02T00:00:00Z"}]}]}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/osv/vulns/GHSA-test-1":
+			_, _ = w.Write([]byte(`{
+				"id":"GHSA-test-1",
+				"aliases":["CVE-2026-9999"],
+				"summary":"Prototype pollution in lodash",
+				"details":"Full description",
+				"modified":"2026-01-02T00:00:00Z",
+				"published":"2026-01-01T00:00:00Z",
+				"severity":[{"type":"CVSS_V3","score":"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H"}],
+				"affected":[{"package":{"ecosystem":"npm","name":"lodash"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"4.17.21"}]}]}]
+			}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/kev":
+			_, _ = w.Write([]byte(`{"catalogVersion":"2026.01.01","vulnerabilities":[{"cveID":"CVE-2026-9999"}]}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/epss":
+			_, _ = w.Write([]byte(`{"data":[{"cve":"CVE-2026-9999","epss":"0.42"}]}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer mockSources.Close()
+
+	key := make([]byte, 32)
+	_, _ = rand.Read(key)
+	secrets := crypto.NewSecretBox(key)
+	httpClient := mockSources.Client()
+
+	osvClient := &sources.OSVClient{HTTPClient: httpClient, BaseURL: mockSources.URL + "/osv"}
+	kevClient := &sources.KEVClient{HTTPClient: httpClient, FeedURL: mockSources.URL + "/kev"}
+	epssClient := &sources.EPSSClient{HTTPClient: httpClient, BaseURL: mockSources.URL + "/epss"}
+	nvdClient := sources.NewNVDClient(httpClient, "")
+	alertSvc := alerts.NewService(st, secrets, "https://warden.local", alerts.NewDiscordProvider(httpClient), nil)
+	evalSvc := evaluator.NewService(st, osvClient, kevClient, epssClient, nvdClient, alertSvc)
+	ingestSvc := ingest.NewService(st, evalSvc)
+	pullSvc := pull.NewService(st, ingestSvc, "")
+
+	srv := NewServer(st, secrets, ingestSvc, evalSvc, pullSvc, alertSvc, "", nil)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	// 1. Health
+	resp, err := http.Get(ts.URL + "/health")
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("health failed: %v %v", resp, err)
+	}
+	resp.Body.Close()
+
+	// 2. Create project
+	resp, err = http.Post(ts.URL+"/api/v1/projects", "application/json", strings.NewReader(`{"name":"payments-api","repoRef":"org/payments-api"}`))
+	if err != nil || resp.StatusCode != 201 {
+		t.Fatalf("create project failed: %v %v", resp, err)
+	}
+	var createdProj struct {
+		Project struct {
+			ID string `json:"id"`
+		} `json:"project"`
+		IngestToken struct {
+			Token string `json:"token"`
+		} `json:"ingestToken"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&createdProj); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if createdProj.Project.ID == "" || !strings.HasPrefix(createdProj.IngestToken.Token, "wdn_") {
+		t.Fatalf("unexpected project/token: %+v", createdProj)
+	}
+
+	// 3. Ingest CycloneDX SBOM
+	sbomBody := `{
+		"bomFormat": "CycloneDX",
+		"specVersion": "1.5",
+		"components": [{
+			"type": "library",
+			"name": "lodash",
+			"version": "4.17.20",
+			"purl": "pkg:npm/lodash@4.17.20"
+		}]
+	}`
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/ingest", strings.NewReader(sbomBody))
+	req.Header.Set("Authorization", "Bearer "+createdProj.IngestToken.Token)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Commit", "abc1234")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != 201 {
+		t.Fatalf("first ingest failed: %v %v", resp, err)
+	}
+	var ingestResp struct {
+		Deduplicated    bool `json:"deduplicated"`
+		ComponentsCount int  `json:"componentsCount"`
+		Evaluation      struct {
+			FindingsOpened int `json:"findingsOpened"`
+		} `json:"evaluation"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&ingestResp); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if ingestResp.Deduplicated || ingestResp.ComponentsCount != 1 || ingestResp.Evaluation.FindingsOpened != 1 {
+		t.Fatalf("unexpected ingest response: %+v", ingestResp)
+	}
+
+	// 4. Duplicate ingest returns 200 deduplicated=true
+	req2, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/ingest", strings.NewReader(sbomBody))
+	req2.Header.Set("Authorization", "Bearer "+createdProj.IngestToken.Token)
+	req2.Header.Set("Content-Type", "application/json")
+	resp, err = http.DefaultClient.Do(req2)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("duplicate ingest failed: %v %v", resp, err)
+	}
+	resp.Body.Close()
+
+	// 5. List findings -> 1 critical KEV finding
+	resp, err = http.Get(ts.URL + "/api/v1/findings")
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("list findings failed: %v %v", resp, err)
+	}
+	var findingsResp struct {
+		Total    int `json:"total"`
+		Findings []struct {
+			ID       string `json:"id"`
+			Advisory struct {
+				CanonicalID string `json:"canonicalId"`
+				Severity    string `json:"severity"`
+				InKEV       bool   `json:"inKev"`
+			} `json:"advisory"`
+			Package struct {
+				FixedVersion *string `json:"fixedVersion"`
+			} `json:"package"`
+		} `json:"findings"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&findingsResp); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if findingsResp.Total != 1 || findingsResp.Findings[0].Advisory.CanonicalID != "CVE-2026-9999" || !findingsResp.Findings[0].Advisory.InKEV {
+		t.Fatalf("unexpected findings: %+v", findingsResp)
+	}
+	if findingsResp.Findings[0].Package.FixedVersion == nil || *findingsResp.Findings[0].Package.FixedVersion != "4.17.21" {
+		t.Fatalf("unexpected fixedVersion: %+v", findingsResp.Findings[0].Package.FixedVersion)
+	}
+
+	// 6. Link ticket + triage finding
+	findingID := findingsResp.Findings[0].ID
+	patchTicket, _ := http.NewRequest(http.MethodPatch, ts.URL+"/api/v1/findings/"+findingID, bytes.NewBufferString(`{"externalIssueUrl":"https://linear.app/team/ENG-42","decidedBy":"dev"}`))
+	resp, err = http.DefaultClient.Do(patchTicket)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("link ticket failed: %v %v", resp, err)
+	}
+	resp.Body.Close()
+
+	patchTriage, _ := http.NewRequest(http.MethodPatch, ts.URL+"/api/v1/findings/"+findingID, bytes.NewBufferString(`{"status":"accepted","justification":"Mitigado por WAF temporariamente","acceptedExpiresAt":"2027-01-01T00:00:00Z","decidedBy":"ana"}`))
+	resp, err = http.DefaultClient.Do(patchTriage)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("triage failed: %v %v", resp, err)
+	}
+	resp.Body.Close()
+
+	// 7. Dependencies endpoint
+	resp, err = http.Get(ts.URL + "/api/v1/projects/" + createdProj.Project.ID + "/dependencies")
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("dependencies failed: %v %v", resp, err)
+	}
+	var depsResp struct {
+		Total        int `json:"total"`
+		Dependencies []struct {
+			Name     string `json:"name"`
+			Affected bool   `json:"affected"`
+		} `json:"dependencies"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&depsResp); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if depsResp.Total != 1 || !depsResp.Dependencies[0].Affected {
+		t.Fatalf("unexpected dependencies: %+v", depsResp)
+	}
+
+	// 8. List projects shows latest snapshot + primary ecosystem
+	resp, err = http.Get(ts.URL + "/api/v1/projects")
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("list projects failed: %v %v", resp, err)
+	}
+	var projsResp struct {
+		Projects []struct {
+			PrimaryEcosystem *string `json:"primaryEcosystem"`
+			ComponentsCount  int     `json:"componentsCount"`
+			TotalFindings    int     `json:"totalFindings"`
+		} `json:"projects"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&projsResp); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if len(projsResp.Projects) != 1 || projsResp.Projects[0].PrimaryEcosystem == nil || *projsResp.Projects[0].PrimaryEcosystem != "npm" || projsResp.Projects[0].ComponentsCount != 1 {
+		t.Fatalf("unexpected projects: %+v", projsResp)
+	}
+}
