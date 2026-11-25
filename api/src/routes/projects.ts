@@ -12,6 +12,7 @@ import {
   snapshot,
   snapshotComponent,
 } from '../db/schema.js'
+import { collectProject, resolveRepoUrl } from '../services/pull.js'
 import { createIngestToken } from '../services/tokens.js'
 
 const createProjectSchema = z.object({
@@ -144,14 +145,37 @@ export async function projectRoutes(app: FastifyInstance) {
       return reply.status(400).send({ error: 'Payload inválido', details: parsed.error.flatten() })
     }
 
+    const [current] = await db.select().from(project).where(eq(project.id, id)).limit(1)
+    if (!current) return reply.status(404).send({ error: 'Projeto não encontrado' })
+
+    const nextMode = parsed.data.collectionMode ?? current.collectionMode
+    const nextRepoRef = parsed.data.repoRef !== undefined ? parsed.data.repoRef : current.repoRef
+    if (nextMode === 'pull' && !resolveRepoUrl(nextRepoRef)) {
+      return reply.status(400).send({
+        error: 'Modo pull exige um repositório no formato owner/repo (GitHub) ou uma URL https',
+      })
+    }
+
     const [updated] = await db
       .update(project)
       .set(parsed.data)
       .where(eq(project.id, id))
       .returning()
 
-    if (!updated) return reply.status(404).send({ error: 'Projeto não encontrado' })
     return { project: updated }
+  })
+
+  app.post('/api/v1/projects/:id/collect', async (req, reply) => {
+    const { id } = req.params as { id: string }
+    const [proj] = await db.select().from(project).where(eq(project.id, id)).limit(1)
+    if (!proj) return reply.status(404).send({ error: 'Projeto não encontrado' })
+    if (proj.collectionMode !== 'pull') {
+      return reply.status(409).send({ error: 'O projeto não está em modo pull' })
+    }
+
+    const collected = await collectProject(proj)
+    if (!collected.ok) return reply.status(502).send({ error: collected.error })
+    return { commitSha: collected.commitSha, ...collected.result }
   })
 
   app.get('/api/v1/projects/:id', async (req, reply) => {

@@ -11,6 +11,7 @@ import { Field, Mono, Note, PaddedCard, SectionTitle } from '@/components/page'
 import { FilterSelect } from '@/components/filter-select'
 import { SoonTag } from '@/components/tags'
 import {
+  collectProjectApi,
   createProjectTokenApi,
   fetchProjectDetailApi,
   revokeProjectTokenApi,
@@ -24,23 +25,34 @@ import type { CollectMode, Project, ProjectToken } from '@/types/domain'
 interface ConfigForm {
   analyzeDependencies: boolean
   mode: CollectMode
+  repoRef: string
   frequency: string
   privatePatterns: string
   staleDays: string
 }
 
-const configSchema = z.object({
-  privatePatterns: z.string().trim(),
+const REPO_REF = /^([\w.-]+\/[\w.-]+|https:\/\/[^\s/]+\/\S+)$/
+
+const configSchema = z
+  .object({
+    mode: z.enum(['push', 'pull']),
+    repoRef: z.string().trim(),
+    privatePatterns: z.string().trim(),
   staleDays: z.coerce
     .number('Enter a number of days.')
     .int('Enter a whole number of days.')
     .min(1, 'Minimum is 1 day.')
     .max(365, 'Maximum is 365 days.'),
-})
+  })
+  .refine((f) => f.mode === 'push' || REPO_REF.test(f.repoRef), {
+    path: ['repoRef'],
+    message: 'Pull mode needs owner/repo (GitHub) or an https URL.',
+  })
 
 const fromProject = (p: Project): ConfigForm => ({
   analyzeDependencies: true,
   mode: p.mode,
+  repoRef: p.repoRef ?? '',
   frequency: String(p.interval),
   privatePatterns: p.privatePatterns,
   staleDays: String(p.staleDays),
@@ -51,6 +63,8 @@ export function ConfigTab({ project: p }: { project: Project }) {
   const [saved, setSaved] = useState<ConfigForm>(() => fromProject(p))
   const [form, setForm] = useState<ConfigForm>(saved)
   const [staleDaysError, setStaleDaysError] = useState<string>()
+  const [repoRefError, setRepoRefError] = useState<string>()
+  const [collecting, setCollecting] = useState(false)
   const [saving, setSaving] = useState(false)
   const [tokens, setTokens] = useState<ProjectToken[]>([])
   const [newRawToken, setNewRawToken] = useState<string | null>(null)
@@ -79,6 +93,7 @@ export function ConfigTab({ project: p }: { project: Project }) {
     const result = configSchema.safeParse(form)
     if (!result.success) {
       setStaleDaysError(result.error.issues.find((i) => i.path[0] === 'staleDays')?.message)
+      setRepoRefError(result.error.issues.find((i) => i.path[0] === 'repoRef')?.message)
       return
     }
 
@@ -91,14 +106,21 @@ export function ConfigTab({ project: p }: { project: Project }) {
     try {
       await updateProjectApi(p.id, {
         collectionMode: form.mode,
+        repoRef: result.data.repoRef || null,
         scanIntervalHours: Number(form.frequency) as 6 | 12 | 24,
         staleAfterDays: result.data.staleDays,
         privatePackagePatterns: patterns,
       })
-      const next = { ...form, privatePatterns: patterns.join(', '), staleDays: String(result.data.staleDays) }
+      const next = {
+        ...form,
+        repoRef: result.data.repoRef,
+        privatePatterns: patterns.join(', '),
+        staleDays: String(result.data.staleDays),
+      }
       setSaved(next)
       setForm(next)
       setStaleDaysError(undefined)
+      setRepoRefError(undefined)
       await refresh()
       toast.success('Settings saved')
     } catch (err) {
@@ -111,6 +133,27 @@ export function ConfigTab({ project: p }: { project: Project }) {
   const discard = () => {
     setForm(saved)
     setStaleDaysError(undefined)
+    setRepoRefError(undefined)
+  }
+
+  const handleCollect = async () => {
+    setCollecting(true)
+    try {
+      const res = await collectProjectApi(p.id)
+      if (res.deduplicated) {
+        toast.success(`Inventory unchanged (${res.commitSha.slice(0, 7)})`)
+      } else {
+        toast.success(
+          `New snapshot from ${res.commitSha.slice(0, 7)}: ${res.componentsCount} components, ` +
+            `${res.evaluation.findingsOpened} findings opened, ${res.evaluation.findingsResolved} resolved`,
+        )
+        await refresh()
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Collection failed')
+    } finally {
+      setCollecting(false)
+    }
   }
 
   const handleGenerateToken = async () => {
@@ -165,9 +208,19 @@ export function ConfigTab({ project: p }: { project: Project }) {
               onChange={(v) => set('mode', v as CollectMode)}
               options={[
                 ['push', 'Push from CI'],
-                ['pull', 'Pull from repository (coming soon)', true],
+                ['pull', 'Pull from repository'],
               ]}
             />
+          </Field>
+          <Field label={mode === 'pull' ? 'Repository' : 'Repository (optional)'} htmlFor="repo-ref">
+            <Input
+              id="repo-ref"
+              placeholder="e.g. username/my-api or https://gitlab.com/username/my-api"
+              value={form.repoRef}
+              onChange={(e) => set('repoRef', e.target.value)}
+              aria-invalid={!!repoRefError}
+            />
+            {repoRefError && <p className="mt-1.25 text-[11.5px] text-danger-text">{repoRefError}</p>}
           </Field>
           <Field label="Re-evaluation frequency" htmlFor="frequency">
             <FilterSelect
@@ -218,6 +271,30 @@ export function ConfigTab({ project: p }: { project: Project }) {
       </PaddedCard>
 
       <ProjectAlertsSection project={p} />
+
+      {saved.mode === 'pull' && (
+        <>
+          <SectionTitle>Repository Pull</SectionTitle>
+          <PaddedCard>
+            <Note>
+              On every scheduled cycle, Warden clones <Mono>{saved.repoRef}</Mono> (default branch) with Trivy, builds the
+              dependency inventory and discards the clone. Private GitHub repositories need a read-only{' '}
+              <Mono>GITHUB_TOKEN</Mono> configured on the server.
+            </Note>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="mt-3"
+              onClick={handleCollect}
+              disabled={collecting || dirty}
+            >
+              {collecting && <Spinner data-icon="inline-start" />}
+              {collecting ? 'Collecting...' : 'Collect now'}
+            </Button>
+          </PaddedCard>
+        </>
+      )}
 
       {mode === 'push' && (
         <>
@@ -302,8 +379,8 @@ function CollectionModeLabel() {
             accesses your code.
           </p>
           <p>
-            <b>Pull from repository:</b> Warden connects to the repository and reads the manifests itself. Not available
-            yet.
+            <b>Pull from repository:</b> on every scheduled cycle Warden clones the repository, reads the manifests
+            itself and discards the clone.
           </p>
         </TooltipContent>
       </Tooltip>
@@ -312,15 +389,29 @@ function CollectionModeLabel() {
 }
 
 function ciSnippet(p: Project): string {
+  // Warden servido só na tailnet: o runner entra como nó efêmero para alcançar a API
+  const onTailnet = window.location.hostname.endsWith('.ts.net')
   const dotnetStep =
     p.eco === 'NuGet'
       ? '\n      # Trivy only reads packages.lock.json for .NET; generate it if the repo does not commit one\n      - run: dotnet restore --use-lock-file\n'
       : ''
+  const tailscaleStep = onTailnet
+    ? `
+      # Ephemeral tailnet node; needs a Tailscale OAuth client allowed to use tag:warden-ci
+      - name: Connect to tailnet
+        uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: \${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: \${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:warden-ci
+`
+    : ''
   return `# .github/workflows/warden.yml
 name: Warden
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 
 jobs:
   inventory:
@@ -329,15 +420,15 @@ jobs:
       - uses: actions/checkout@v4${dotnetStep}
       - name: Generate inventory
         run: |
-          docker run --rm -v "$PWD":/src aquasec/trivy:0.58.1 fs \\
-            --scanners "" --include-dev-deps --list-all-pkgs \\
+          docker run --rm -v "$PWD":/src aquasec/trivy:0.58.1 fs \
+            --scanners "" --include-dev-deps --list-all-pkgs \
             --format json /src > inventory.json
-
+${tailscaleStep}
       - name: Send inventory
         run: |
-          curl -fsS -X POST http://localhost:3001/api/v1/ingest \\
-            -H "Content-Type: application/json" \\
-            -H "Authorization: Bearer \${{ secrets.WARDEN_TOKEN }}" \\
-            -H "X-Commit: \${{ github.sha }}" \\
+          curl -fsS --max-time 300 -X POST ${window.location.origin}/api/v1/ingest \
+            -H "Content-Type: application/json" \
+            -H "Authorization: Bearer \${{ secrets.WARDEN_TOKEN }}" \
+            -H "X-Commit: \${{ github.sha }}" \
             --data-binary @inventory.json`
 }

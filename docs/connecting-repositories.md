@@ -1,0 +1,160 @@
+# Connecting repositories
+
+Each repository is one **project** in Warden. A project gets its dependency inventory in one of two ways, chosen per project under **Project → Configuration → Collection mode**:
+
+| | Push from CI | Pull from repository |
+| --- | --- | --- |
+| Who runs Trivy | Your CI pipeline | The Warden server |
+| When the inventory updates | On every push to the configured branch | On every scheduled cycle (`SCAN_INTERVAL_HOURS`) or via **Collect now** |
+| What Warden needs | Nothing beyond a project token | Network access to the repository and, for private GitHub repositories, a read-only token |
+| What the repository needs | A workflow file and secrets | Nothing |
+| Best for | The exact commit that was pushed, plus repositories Warden cannot clone | Zero setup in the repository |
+
+Both modes produce the same inventory format and go through the same ingestion: unchanged inventories are discarded by content hash, and the same rules for prioritization, private packages and alerts apply.
+
+New vulnerabilities do not depend on either mode. The scheduler re-evaluates every project's latest inventory against OSV, KEV and EPSS on each cycle, even when no new inventory arrived.
+
+## Before you start: lockfiles
+
+Trivy reads **lockfiles** without building or installing anything. A repository without one produces an empty or partial inventory:
+
+| Ecosystem | What Trivy needs |
+| --- | --- |
+| npm / pnpm / Yarn | `package-lock.json`, `pnpm-lock.yaml` or `yarn.lock` committed. `devDependencies` are marked as dev. |
+| .NET | `packages.lock.json`. Enable it with `<RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>` and commit the file. Push mode can also run `dotnet restore --use-lock-file` in CI. |
+| Go | `go.mod` (and `go.sum`) |
+| Others | See Trivy's [language coverage](https://trivy.dev/latest/docs/coverage/language/) |
+
+Libraries that do not commit a lockfile (common for npm libraries) will show few or no components.
+
+## Creating the project
+
+1. In the dashboard, go to **Projects → New project**. Enter a name and, optionally, the repository (`owner/repo` for GitHub, or an `https://` clone URL for any other host).
+2. Copy the **ingest token** shown after creation. It is displayed only once. Push mode needs it. Pull mode does not use it, but you can generate a new one later under **Configuration** if you switch to push.
+3. Optional: under **Configuration**, set the **private package patterns** (for example `@my-org/*`). Matching packages are never sent to OSV.
+
+## Pull mode
+
+1. Under **Project → Configuration**, set **Collection mode** to *Pull from repository*. Fill in **Repository** if you left it empty, then save.
+2. Click **Collect now** to run the first collection right away. Later collections happen on every scheduled cycle.
+
+On each collection, Warden runs `git ls-remote` to record the current commit of the default branch, then runs `trivy repo` (a temporary clone, discarded afterwards) and ingests the result.
+
+### Private GitHub repositories
+
+Pull mode authenticates with a single token configured on the server:
+
+1. On GitHub, open **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**.
+2. Under **Repository access**, choose **Only select repositories** and select the repositories Warden should read.
+3. Under **Repository permissions**, set **Contents** to **Read-only**. *Metadata: Read-only* is added automatically. Grant nothing else.
+4. Choose an expiration and note the date. When the token expires, collections fail until you replace it.
+5. On the Warden host, set `GITHUB_TOKEN=<token>` in `.env` and recreate the API container:
+
+   ```bash
+   docker compose -f compose.prod.yml up -d --force-recreate api
+   ```
+
+Warden only sends this token to `github.com`. Private repositories on other hosts are not supported in pull mode yet; use push mode for them.
+
+### Limitations
+
+- Only the **default branch** is collected.
+- The per-project **re-evaluation frequency** field is stored but not used yet. The global `SCAN_INTERVAL_HOURS` drives every project.
+- Collections run one at a time. A failed collection is logged (`docker compose -f compose.prod.yml logs api`) and retried on the next cycle. **Collect now** shows the error directly.
+
+## Push mode
+
+1. Under **Project → Configuration**, keep **Collection mode** on *Push from CI*. The **SBOM Push Setup** section lists the active tokens and a ready-to-use workflow.
+2. In the repository on GitHub, add the secret **`WARDEN_TOKEN`** (Settings → Secrets and variables → Actions) with the project's ingest token.
+3. Copy the workflow from the dashboard into `.github/workflows/warden.yml`. Copying it from the dashboard matters, because it already contains the correct Warden URL.
+4. Push to `main`, or run the workflow manually (`workflow_dispatch`).
+
+Only send inventories from the main branch. A project keeps a single current inventory, so pushes from other branches would replace it.
+
+The ingest call is synchronous: the job waits until Warden has evaluated the inventory, usually a few seconds. The workflow allows up to 5 minutes.
+
+To test from your own machine without CI, run this in the repository:
+
+```bash
+docker run --rm -v "$PWD":/src aquasec/trivy:0.58.1 fs \
+  --scanners "" --include-dev-deps --list-all-pkgs --format json /src > inventory.json
+
+curl -fsS -X POST https://<warden-url>/api/v1/ingest \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <ingest-token>" \
+  -H "X-Commit: $(git rev-parse HEAD)" \
+  --data-binary @inventory.json
+```
+
+### Reaching a private Warden from GitHub-hosted runners
+
+GitHub-hosted runners run on the public internet, and Warden should not be published there (see the warning in [deploy.md](deploy.md)). Some network path has to let the runner reach the ingest endpoint for the duration of the job. This project uses Tailscale for that: the runner joins the tailnet as a short-lived, tagged node that can reach only Warden's port.
+
+When the dashboard is opened through a `*.ts.net` address, the generated workflow already contains this step:
+
+```yaml
+- name: Connect to tailnet
+  uses: tailscale/github-action@v4
+  with:
+    oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+    oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+    tags: tag:warden-ci
+```
+
+One-time setup in Tailscale:
+
+1. **Policy:** add a tag for the CI nodes and a grant that allows them to reach only the port Warden is served on (`8443` in this example). Name the Warden host in `hosts` so the grant does not cover other devices that share a tag:
+
+   ```jsonc
+   "hosts": {
+     "warden": "100.x.y.z",          // the Warden host's tailnet IP
+   },
+   "tagOwners": {
+     "tag:warden-ci": ["autogroup:admin"],
+   },
+   "grants": [
+     {"src": ["tag:warden-ci"], "dst": ["warden"], "ip": ["tcp:8443"]},
+   ],
+   "tests": [
+     {
+       "src":    "tag:warden-ci",
+       "accept": ["warden:8443"],
+       "deny":   ["warden:22", "warden:443"],
+     },
+   ],
+   ```
+
+   Add to `deny` any other machine or port the runner must not reach. With the test in place, Tailscale rejects future policy edits that widen this access.
+
+2. **OAuth client:** in the admin console, create an OAuth client (Settings → OAuth clients; newer consoles list it under *Trust credentials*). Give it write access to **Auth Keys** and restrict it to the tag `tag:warden-ci`. Copy the client ID and secret. The secret is shown only once.
+
+Per repository, add three Actions secrets:
+
+| Secret | Value |
+| --- | --- |
+| `TS_OAUTH_CLIENT_ID` | The OAuth client ID |
+| `TS_OAUTH_SECRET` | The OAuth client secret |
+| `WARDEN_TOKEN` | The project's ingest token |
+
+Personal GitHub accounts have no account-wide secrets, so the Tailscale secrets must be added to each repository.
+
+Nodes created by the action are ephemeral and are removed from the tailnet after the job ends. Do not reuse a tag that already has broader grants (for example a tag used for deployments).
+
+Alternatives, if you do not use Tailscale:
+
+- Any VPN or tunnel the runner can join for the job.
+- A self-hosted runner inside your network. Avoid this for public repositories: workflows triggered by pull requests from forks would run on your machine.
+- Pull mode, which needs no inbound access at all.
+
+## Troubleshooting
+
+| Symptom | Likely cause |
+| --- | --- |
+| **Collect now**: `Authentication failed`, `Repository not found` or `could not read Username` | The repository is private and `GITHUB_TOKEN` is missing, expired or does not include that repository. |
+| **Collect now**: `Repositório não configurado ou inválido` ("repository not configured or invalid") | The repository field is empty or not in `owner/repo` or `https://` form. |
+| The collection succeeds with 0 components | No lockfile in the repository. See [Before you start: lockfiles](#before-you-start-lockfiles). |
+| Workflow: `curl: (6) Could not resolve host … ts.net` | The Tailscale step did not run or failed. Check the OAuth secrets and that the client is restricted to `tag:warden-ci`. |
+| Workflow: `curl: (28) … timed out` or `connection refused` | The policy grant does not cover the port Warden is served on, or `tailscale serve` is not running on the host. |
+| Workflow: `401` | `WARDEN_TOKEN` is wrong or the token was revoked. Generate a new token under **Configuration**. |
+| Workflow: `422` | The file sent is not a Trivy JSON report or a CycloneDX SBOM. Check the Trivy step's output. |
+| Workflow: `200` with `"deduplicated": true` | Not an error: the dependencies did not change since the last inventory. |

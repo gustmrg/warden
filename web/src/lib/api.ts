@@ -256,6 +256,7 @@ export async function updateProjectApi(
   id: string,
   input: {
     collectionMode?: 'push' | 'pull'
+    repoRef?: string | null
     scanIntervalHours?: 6 | 12 | 24
     staleAfterDays?: number
     privatePackagePatterns?: string[]
@@ -273,6 +274,20 @@ export async function fetchProjectDetailApi(id: string) {
     latestSnapshot: { id: string; commitSha: string; receivedAt: string } | null
     tokens: ProjectToken[]
   }>(`/api/v1/projects/${id}`)
+}
+
+export type CollectProjectResponse =
+  | { deduplicated: true; commitSha: string; snapshotId: string }
+  | {
+      deduplicated: false
+      commitSha: string
+      snapshotId: string
+      componentsCount: number
+      evaluation: { findingsOpened: number; findingsResolved: number }
+    }
+
+export async function collectProjectApi(id: string) {
+  return request<CollectProjectResponse>(`/api/v1/projects/${id}/collect`, { method: 'POST' })
 }
 
 export async function fetchProjectDependenciesApi(id: string) {

@@ -27,6 +27,7 @@ Instead of flooding teams with unranked alerts, Warden separates inventory colle
 ### What's Implemented (Local Pilot)
 
 - **Push-based SBOM ingestion**: accepts **CycloneDX JSON** and **Trivy JSON** (`trivy fs --format json --list-all-pkgs`, which preserves `devDependencies`, direct vs. transitive chains, and manifest paths) with normalized content-hash deduplication.
+- **Pull collection (per project)**: projects in `pull` mode are collected on each scheduled cycle — Warden runs `trivy repo` against the repository (`owner/repo` on GitHub or any `https` URL), ingests the inventory and discards the clone. Private GitHub repositories use a read-only `GITHUB_TOKEN`.
 - **Multi-source enrichment**: queries **OSV.dev** in batches, resolves aliases (`GHSA`/`PYSEC`/etc.) to canonical IDs (`CVE-*`), enriches with **CISA KEV** (active exploitation) and **EPSS** (30-day exploitation probability), calculates CVSS scores, and falls back to **NVD API 2.0** when severity is missing.
 - **Deterministic priority queue**: ranks open findings by:
   1. Active exploitation (`in_kev = true`)
@@ -63,12 +64,16 @@ Client CI ──SBOM──▶ API (Fastify) ──▶ PostgreSQL ◀── Sched
 
 ```text
 .
-├── docker-compose.yml   # Local PostgreSQL 17 instance
-├── api/                 # Back-end REST API, SBOM parsers, evaluator & scheduler
+├── docker-compose.yml   # Local PostgreSQL 17 instance (development)
+├── Dockerfile           # Production image: API + dashboard + trivy/git
+├── compose.prod.yml     # Single-host deployment (see docs/deploy.md)
+├── api/                 # Back-end REST API, SBOM parsers, evaluator, pull collector & scheduler
 ├── web/                 # Front-end SPA dashboard (see web/README.md)
 └── docs/
-    ├── projeto.md       # Product & architecture design document (pt-BR)
-    └── prototipo.html   # Interactive HTML prototype
+    ├── deploy.md                   # Deploying and operating Warden
+    ├── connecting-repositories.md  # Push vs. pull collection setup
+    ├── projeto.md                  # Product & architecture design document (pt-BR)
+    └── prototipo.html              # Interactive HTML prototype
 ```
 
 ---
@@ -117,10 +122,12 @@ The dashboard runs at `http://localhost:5173` and proxies `/api` requests to `ht
 | `DATABASE_URL` | Yes | `postgresql://warden:warden@localhost:5432/warden` | PostgreSQL connection string |
 | `PORT` | No | `3001` | HTTP server port |
 | `HOST` | No | `0.0.0.0` | HTTP server bind address |
-| `SCAN_INTERVAL_HOURS` | No | `12` | Scheduled re-evaluation interval in hours (`0` disables it) |
+| `SCAN_INTERVAL_HOURS` | No | `12` | Scheduled cycle interval in hours: collects `pull` projects, then re-evaluates all (`0` disables it) |
 | `ENCRYPTION_KEY` | For alerts | — | 32-byte base64 key used to encrypt alert channel webhooks (AES-256-GCM). Required to add channels |
 | `PUBLIC_WEB_URL` | No | — | Dashboard base URL, used for links in alert messages |
 | `NVD_API_KEY` | No | — | Optional NVD API 2.0 key for higher rate limits (50 req/30s vs. 5 req/30s) when enriching missing CVSS scores |
+| `GITHUB_TOKEN` | No | — | Read-only fine-grained PAT used by pull mode for private GitHub repositories (only sent to `github.com`) |
+| `WEB_DIST_DIR` | No | — | Path to the dashboard build (`web/dist`); when set, the API also serves the SPA (set automatically in the Docker image) |
 
 ---
 
@@ -190,6 +197,22 @@ jobs:
 
 ---
 
+## Deployment
+
+Warden runs on a single host with Docker Compose: one image with the API, the dashboard and the pull-mode tooling, plus PostgreSQL.
+
+```bash
+cp .env.example .env   # set POSTGRES_PASSWORD
+docker compose -f compose.prod.yml up -d --build
+```
+
+The dashboard has no authentication yet, so keep it on a private network.
+
+- [docs/deploy.md](docs/deploy.md): requirements, configuration, network access (e.g. Tailscale), updates, backups and troubleshooting.
+- [docs/connecting-repositories.md](docs/connecting-repositories.md): push vs. pull mode, GitHub tokens, the CI workflow and reaching a private Warden from GitHub-hosted runners.
+
+---
+
 ## API Reference
 
 | Method | Endpoint | Description |
@@ -202,6 +225,7 @@ jobs:
 | `GET` | `/api/v1/projects/:id/dependencies` | List dependencies from the project's active snapshot |
 | `POST` | `/api/v1/projects/:id/tokens` | Create a new ingest token for a project |
 | `DELETE` | `/api/v1/projects/:id/tokens/:tokenId` | Revoke an ingest token |
+| `POST` | `/api/v1/projects/:id/collect` | Collect a `pull` project immediately (clone + Trivy + ingest) |
 | `POST` | `/api/v1/ingest` | Upload a CycloneDX or Trivy JSON inventory (Bearer token auth) |
 | `GET` | `/api/v1/findings` | List prioritized findings (filter by `projectId`, `status`, `severity`, `isDev`, `inKev`, `search`) |
 | `GET` | `/api/v1/findings/:id` | Get finding details and audit trail |
@@ -240,7 +264,7 @@ jobs:
 
 - [x] **Local pilot**: Push SBOM ingestion (CycloneDX & Trivy JSON), OSV + KEV + EPSS + NVD enrichment, alias deduplication, prioritized queue, triage with audit trail, private package filtering, and Discord alerts per channel and project
 - [ ] **Team release**: OIDC authentication, hierarchical RBAC (Organization / Client Group / Project), dedicated `pg-boss` worker, alert rules & daily digests, stale inventory alerts, and client compliance reports (PDF/CSV)
-- [ ] **Pull mode & offline scanning**: GitHub App / GitLab repository access for lockfile collection and `osv-scanner --offline` support
+- [ ] **Pull mode & offline scanning**: ~~token-based pull via `trivy repo`~~ (done), GitHub App / GitLab project tokens, and `osv-scanner --offline` support
 - [ ] **Multi-tenant production**: Row-Level Security (RLS), issue tracker integrations (Jira, Linear, GitHub/GitLab Issues), and CI OIDC authentication
 - [ ] **Secret scanning**: Leaked credential ingestion from CI scanners (Gitleaks / TruffleHog)
 
@@ -248,6 +272,8 @@ jobs:
 
 ## Further Reading
 
+- [docs/deploy.md](docs/deploy.md) — Deploying and operating Warden on a single host
+- [docs/connecting-repositories.md](docs/connecting-repositories.md) — Setting up push and pull collection per project
 - [web/README.md](web/README.md) — Frontend architecture and development notes
 - [docs/projeto.md](docs/projeto.md) — Full product, domain model, and architecture specification *(in Portuguese)*
 - [docs/prototipo.html](docs/prototipo.html) — Standalone interactive UI prototype
