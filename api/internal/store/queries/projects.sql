@@ -1,0 +1,80 @@
+-- name: ListProjectsWithGroup :many
+SELECT
+    p.id,
+    p.organization_id,
+    p.group_id,
+    p.name,
+    p.collection_mode,
+    p.scan_interval_hours,
+    p.stale_after_days,
+    p.private_package_patterns,
+    p.repo_ref,
+    p.last_evaluated_at,
+    p.created_at,
+    g.name AS group_name
+FROM project p
+INNER JOIN client_group g ON g.id = p.group_id
+ORDER BY p.created_at DESC;
+
+-- name: ListPullProjects :many
+SELECT
+    id, organization_id, group_id, name, collection_mode,
+    scan_interval_hours, stale_after_days, private_package_patterns,
+    repo_ref, last_evaluated_at, created_at
+FROM project
+WHERE collection_mode = 'pull' AND repo_ref IS NOT NULL;
+
+-- name: ListProjectIDs :many
+SELECT id FROM project;
+
+-- name: GetProjectByID :one
+SELECT
+    id, organization_id, group_id, name, collection_mode,
+    scan_interval_hours, stale_after_days, private_package_patterns,
+    repo_ref, last_evaluated_at, created_at
+FROM project
+WHERE id = $1
+LIMIT 1;
+
+-- name: GetProjectByIDAndOrg :one
+SELECT id
+FROM project
+WHERE id = $1 AND organization_id = $2
+LIMIT 1;
+
+-- name: LockProjectForUpdate :one
+SELECT id
+FROM project
+WHERE id = $1
+FOR UPDATE;
+
+-- name: CreateProject :one
+INSERT INTO project (
+    organization_id, group_id, name, repo_ref,
+    scan_interval_hours, stale_after_days, private_package_patterns
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING
+    id, organization_id, group_id, name, collection_mode,
+    scan_interval_hours, stale_after_days, private_package_patterns,
+    repo_ref, last_evaluated_at, created_at;
+
+-- name: UpdateProject :one
+UPDATE project
+SET
+    name = $2,
+    repo_ref = $3,
+    collection_mode = $4,
+    scan_interval_hours = $5,
+    stale_after_days = $6,
+    private_package_patterns = $7
+WHERE id = $1
+RETURNING
+    id, organization_id, group_id, name, collection_mode,
+    scan_interval_hours, stale_after_days, private_package_patterns,
+    repo_ref, last_evaluated_at, created_at;
+
+-- name: TouchProjectEvaluated :exec
+UPDATE project
+SET last_evaluated_at = $2
+WHERE id = $1;

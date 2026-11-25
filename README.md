@@ -44,14 +44,14 @@ Instead of flooding teams with unranked alerts, Warden separates inventory colle
 ## Architecture
 
 ```text
-Client CI ──SBOM──▶ API (Fastify) ──▶ PostgreSQL ◀── Scheduler ◀── OSV / KEV / EPSS / NVD
-                         ▲                                │
-                 Web Dashboard (SPA)                      └──▶ Discord
+Client CI ──SBOM──▶ API (Go / net/http) ──▶ PostgreSQL ◀── Scheduler ◀── OSV / KEV / EPSS / NVD
+                         ▲                                       │
+                 Web Dashboard (SPA)                             └──▶ Discord
 ```
 
 | Layer | Technology |
 | --- | --- |
-| **API** | Node.js, Fastify 5, TypeScript, Zod, Drizzle ORM |
+| **API** | Go 1.26+, `net/http`, `pgx/v5`, `sqlc`, `goose` (embedded migrations) |
 | **Database** | PostgreSQL 17 (via Docker Compose locally) |
 | **Web Dashboard** | React 19, Vite, TypeScript, Tailwind CSS v4, shadcn/ui (Radix) |
 | **Vulnerability Sources** | OSV.dev, CISA KEV, FIRST.org EPSS, NVD API 2.0 (optional) |
@@ -60,7 +60,7 @@ Client CI ──SBOM──▶ API (Fastify) ──▶ PostgreSQL ◀── Sched
 
 ## Repository Structure
 
-`api/` and `web/` live in separate directories inside the same repository, each with its own `package.json` and lockfile (no monorepo workspaces):
+`api/` (Go) and `web/` (React/TypeScript) live in separate directories inside the same repository:
 
 ```text
 .
@@ -82,8 +82,8 @@ Client CI ──SBOM──▶ API (Fastify) ──▶ PostgreSQL ◀── Sched
 
 ### Prerequisites
 
-- **Node.js** (LTS / v22+)
-- **pnpm**
+- **Go** (1.26+) — and optionally [`sqlc`](https://sqlc.dev/) when editing SQL queries
+- **Node.js** (LTS / v22+) and **pnpm** (for the `web/` dashboard)
 - **Docker** and **Docker Compose**
 - *(Optional)* **[Trivy](https://trivy.dev/)** to generate SBOMs locally
 
@@ -98,12 +98,10 @@ docker compose up -d
 ```bash
 cd api
 cp .env.example .env
-pnpm install
-pnpm db:push
-pnpm dev
+go run ./cmd/warden
 ```
 
-The API runs at `http://localhost:3001` (health check at `GET /health`).
+Migrations embedded in the binary are applied automatically on startup. The API runs at `http://localhost:3001` (health check at `GET /health`).
 
 ### 3. Start the Web Dashboard
 
@@ -241,13 +239,12 @@ The dashboard has no authentication yet, so keep it on a private network.
 
 | Command | Description |
 | --- | --- |
-| `pnpm dev` | Start API in watch mode (`tsx watch`) |
-| `pnpm test` | Run unit tests (`tsx --test`) |
-| `pnpm typecheck` | Run TypeScript type checking |
-| `pnpm build` / `pnpm start` | Compile and run production build |
-| `pnpm db:push` | Push Drizzle schema directly to Postgres |
-| `pnpm db:generate` / `pnpm db:migrate` | Generate and apply SQL migrations |
-| `pnpm db:studio` | Open Drizzle Studio database browser |
+| `go run ./cmd/warden` | Apply embedded migrations and start the API server |
+| `go run ./cmd/warden migrate` | Apply database migrations and exit |
+| `go test ./...` | Run unit tests (set `TEST_POSTGRES_URL` to include Postgres integration tests) |
+| `go vet ./...` | Run static analysis |
+| `go build -o bin/warden ./cmd/warden` | Build production binary |
+| `sqlc generate` | Regenerate typed `pgx/v5` queries from `internal/store/queries/*.sql` |
 
 ### Web (`cd web`)
 

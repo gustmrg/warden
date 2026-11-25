@@ -14,7 +14,7 @@ This guide runs Warden on a single Linux host (a home server, a Raspberry Pi, a 
 | `api` | Built from the root `Dockerfile` | The API, the dashboard (served by the API) and the `trivy` and `git` binaries used by pull mode. It listens on `127.0.0.1:${WARDEN_PORT:-3001}` only. |
 | `postgres` | `postgres:17-alpine` | No published port. Only the `api` container can reach it. Data lives in the `warden_pgdata` volume. |
 
-Database migrations (`api/drizzle`) are applied automatically every time the `api` container starts.
+Database migrations (`api/internal/store/migrations`) are embedded in the binary and applied automatically every time the `api` container starts.
 
 ## Requirements
 
@@ -136,7 +136,7 @@ docker compose -f compose.prod.yml down -v   # stop AND delete the database volu
 
 | Symptom | Likely cause |
 | --- | --- |
-| `api` restarts in a loop, with a Zod error in the logs | An invalid or empty variable in `.env`, for example `GITHUB_TOKEN=` with no value. Comment it out instead. |
+| `api` restarts in a loop, with a configuration validation error in the logs | An invalid or empty variable in `.env`, for example `GITHUB_TOKEN=` with no value. Comment it out instead. |
 | `api` exits with a connection or authentication error | `POSTGRES_PASSWORD` changed after the volume was created. Postgres keeps the password from its first start: revert the change, or update the password inside Postgres. |
 | `bind: address already in use` on start | Another service uses the `WARDEN_PORT` port. Set a different `WARDEN_PORT` in `.env`. |
 | `/health` returns `"db":"disconnected"` | The `postgres` container is unhealthy. Check `docker compose -f compose.prod.yml logs postgres`. |

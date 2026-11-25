@@ -1,5 +1,5 @@
-node_modules
-dist
+# Binários e artefatos locais
+/bin/
+/warden
+/warden.exe
 .env
-.env.*
-!.env.example
