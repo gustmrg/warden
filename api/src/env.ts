@@ -12,6 +12,10 @@ const envSchema = z.object({
     .refine((v) => Buffer.from(v, 'base64').length === 32, 'ENCRYPTION_KEY deve ter 32 bytes em base64')
     .optional(),
   PUBLIC_WEB_URL: z.string().url().optional(),
+  // PAT de leitura usado pelo modo pull para repositórios privados do GitHub
+  GITHUB_TOKEN: z.string().min(1).optional(),
+  // Diretório do build do painel (web/dist); quando definido, a API também serve o frontend
+  WEB_DIST_DIR: z.string().min(1).optional(),
 })
 
 export const env = envSchema.parse(process.env)

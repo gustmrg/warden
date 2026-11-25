@@ -614,9 +614,10 @@ export async function evaluateProject(
 
 /**
  * Reavalia todos os projetos cadastrados (usado pelo agendador e por POST /api/v1/sync).
+ * `skip` evita reavaliar projetos que a coleta pull acabou de avaliar no mesmo ciclo.
  */
-export async function evaluateAllProjects(): Promise<EvaluationResult[]> {
-  const projects = await db.select({ id: project.id }).from(project)
+export async function evaluateAllProjects(skip: Set<string> = new Set()): Promise<EvaluationResult[]> {
+  const projects = (await db.select({ id: project.id }).from(project)).filter((p) => !skip.has(p.id))
   if (projects.length === 0) return []
 
   const kev = await fetchCisaKev()
