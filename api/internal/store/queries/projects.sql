@@ -51,9 +51,9 @@ FOR UPDATE;
 -- name: CreateProject :one
 INSERT INTO project (
     organization_id, group_id, name, repo_ref,
-    scan_interval_hours, stale_after_days, private_package_patterns
+    scan_interval_hours, stale_after_days, private_package_patterns, collection_mode
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 RETURNING
     id, organization_id, group_id, name, collection_mode,
     scan_interval_hours, stale_after_days, private_package_patterns,
