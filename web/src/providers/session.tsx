@@ -1,9 +1,19 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+} from 'react'
 import { toast } from 'sonner'
 import { users } from '@/mocks/data'
-import { fetchDashboardData, linkFindingTicketApi, triageFindingApi } from '@/lib/api'
+import { fetchAlertChannelsApi, fetchDashboardData, linkFindingTicketApi, triageFindingApi } from '@/lib/api'
 import { setRuntimeCatalog, visibleProjects } from '@/lib/domain'
-import type { Finding, Group, Project, Source, User } from '@/types/domain'
+import type { AlertChannel, Finding, Group, Project, Source, User } from '@/types/domain'
 
 export type Decision = { status: 'accepted'; why: string; expires: string } | { status: 'na'; why: string }
 
@@ -17,6 +27,9 @@ interface SessionContextValue {
   projects: Project[]
   findings: Finding[]
   sources: Source[]
+  /** null enquanto não carregou (ou se falhou); a tela de alertas busca por conta própria nesse caso. */
+  alertChannels: AlertChannel[] | null
+  setAlertChannels: Dispatch<SetStateAction<AlertChannel[] | null>>
   loading: boolean
   apiError: string | null
   refresh: () => Promise<void>
@@ -51,6 +64,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [projects, setProjects] = useState<Project[]>([])
   const [findings, setFindings] = useState<Finding[]>([])
   const [sources, setSources] = useState<Source[]>([])
+  const [alertChannels, setAlertChannels] = useState<AlertChannel[] | null>(null)
   const [loading, setLoading] = useState(true)
   const [apiError, setApiError] = useState<string | null>(null)
 
@@ -78,6 +92,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void refresh()
   }, [refresh])
+
+  useEffect(() => {
+    fetchAlertChannelsApi()
+      .then(setAlertChannels)
+      .catch(() => {
+        // mantém null: a tela de alertas refaz a busca e mostra o erro
+      })
+  }, [])
 
   const login = (id: string) => {
     storeUser(id)
@@ -138,7 +160,23 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   return (
     <SessionContext.Provider
-      value={{ user, login, logout, groups, projects, findings, sources, loading, apiError, refresh, decide, reopen, linkTicket }}
+      value={{
+        user,
+        login,
+        logout,
+        groups,
+        projects,
+        findings,
+        sources,
+        alertChannels,
+        setAlertChannels,
+        loading,
+        apiError,
+        refresh,
+        decide,
+        reopen,
+        linkTicket,
+      }}
     >
       {children}
     </SessionContext.Provider>
@@ -163,7 +201,21 @@ export function useSession(): Omit<SessionContextValue, 'user' | 'login' | 'logo
   myProjects: Project[]
   myFindings: Finding[]
 } {
-  const { user, groups, projects, findings, sources, loading, apiError, refresh, decide, reopen, linkTicket } = useSessionContext()
+  const {
+    user,
+    groups,
+    projects,
+    findings,
+    sources,
+    alertChannels,
+    setAlertChannels,
+    loading,
+    apiError,
+    refresh,
+    decide,
+    reopen,
+    linkTicket,
+  } = useSessionContext()
   const myProjects = useMemo(() => (user ? visibleProjects(user, projects) : []), [user, projects])
   const myFindings = useMemo(() => {
     const ids = new Set(myProjects.map((p) => p.id))
@@ -177,6 +229,8 @@ export function useSession(): Omit<SessionContextValue, 'user' | 'login' | 'logo
     projects,
     findings,
     sources,
+    alertChannels,
+    setAlertChannels,
     loading,
     apiError,
     refresh,

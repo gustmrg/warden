@@ -22,10 +22,11 @@ import { useSession } from '@/providers/session'
 import type { AlertChannel, AlertRule } from '@/types/domain'
 
 export function AlertsPage() {
-  const { me, projects } = useSession()
-  const [channels, setChannels] = useState<AlertChannel[]>([])
+  const { me, projects, alertChannels, setAlertChannels } = useSession()
+  const channels = alertChannels ?? []
   const [rules, setRules] = useState<AlertRule[]>([])
-  const [loading, setLoading] = useState(true)
+  // Se a sessão já sabe que não há canais, mostra o onboarding na hora e só revalida em segundo plano.
+  const [loading, setLoading] = useState(alertChannels?.length !== 0)
   const [addChannelOpen, setAddChannelOpen] = useState(false)
   const [ruleDialog, setRuleDialog] = useState<{ open: boolean; channelId?: string }>({ open: false })
   const [deletingRuleId, setDeletingRuleId] = useState<string | null>(null)
@@ -33,12 +34,12 @@ export function AlertsPage() {
   useEffect(() => {
     fetchAlertConfigApi()
       .then((data) => {
-        setChannels(data.channels)
+        setAlertChannels(data.channels)
         setRules(data.rules)
       })
       .catch((err) => toast.error(err instanceof Error ? err.message : 'Failed to load alert settings'))
       .finally(() => setLoading(false))
-  }, [])
+  }, [setAlertChannels])
 
   if (!isMaintainerSomewhere(me)) return <Navigate to="/vulnerabilities" replace />
   const admin = isAdmin(me)
@@ -68,7 +69,7 @@ export function AlertsPage() {
   const removeChannel = async (c: AlertChannel) => {
     try {
       await deleteAlertChannelApi(c.id)
-      setChannels((list) => list.filter((x) => x.id !== c.id))
+      setAlertChannels((list) => (list ?? []).filter((x) => x.id !== c.id))
       toast.success(`#${c.name} removed`)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to remove channel')
@@ -248,7 +249,9 @@ export function AlertsPage() {
         onOpenChange={setAddChannelOpen}
         projects={projects}
         rules={rules}
-        onChannelCreated={(c) => setChannels((list) => [...list, c].sort((a, b) => a.name.localeCompare(b.name)))}
+        onChannelCreated={(c) =>
+          setAlertChannels((list) => [...(list ?? []), c].sort((a, b) => a.name.localeCompare(b.name)))
+        }
         onRuleCreated={(r) => setRules((list) => [...list, r])}
       />
       <AlertRuleDialog

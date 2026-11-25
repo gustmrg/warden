@@ -353,12 +353,17 @@ export async function triggerSyncApi() {
 
 // --- Alertas ---
 
+export async function fetchAlertChannelsApi() {
+  const res = await request<{ channels: AlertChannel[] }>('/api/v1/alert-channels')
+  return res.channels
+}
+
 export async function fetchAlertConfigApi() {
-  const [channelRes, ruleRes] = await Promise.all([
-    request<{ channels: AlertChannel[] }>('/api/v1/alert-channels'),
+  const [channels, ruleRes] = await Promise.all([
+    fetchAlertChannelsApi(),
     request<{ rules: AlertRule[] }>('/api/v1/alert-rules'),
   ])
-  return { channels: channelRes.channels, rules: ruleRes.rules }
+  return { channels, rules: ruleRes.rules }
 }
 
 export async function createAlertChannelApi(input: { type: ChannelType; name: string; webhookUrl: string }) {
