@@ -84,7 +84,7 @@ export function Stat({
   return (
     <div className={cn('flex items-start gap-3 rounded-lg border px-3.5 py-3 shadow-xs', STAT_TONES[tone].card)}>
       <div className="min-w-0 flex-1">
-        <b className="mb-0.5 block text-2xl leading-tight font-bold tracking-tight">{value}</b>
+        <b className="mb-0.5 block text-2xl leading-tight font-bold tracking-tight tabular-nums">{value}</b>
         <span className="text-xs text-muted-foreground">{label}</span>
       </div>
       {icon && (
