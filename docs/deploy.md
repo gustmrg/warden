@@ -21,7 +21,7 @@ Database migrations (`api/internal/store/migrations`) are embedded in the binary
 - A Linux host, `amd64` or `arm64`. On a Raspberry Pi, use a 64-bit OS and keep Docker's data on an SSD rather than the SD card.
 - Docker Engine with the Compose v2 plugin (`docker compose version`).
 - `git`, to clone the repository.
-- About 1 GB of free RAM and a few GB of disk for images and the database.
+- About 1 GB of free RAM and a few GB of disk — runtime itself is light (Go binary on Alpine plus Postgres), and most of the headroom is used by the local Docker build (Node/Vite and Go) and its build cache.
 - Outbound HTTPS to:
   - `api.osv.dev`, `www.cisa.gov`, `api.first.org`: vulnerability data.
   - `services.nvd.nist.gov`: CVSS fallback.
@@ -38,7 +38,7 @@ cd warden
 cp .env.example .env
 ```
 
-There are two example env files. The one at the **repository root** is for this deployment. The one in `api/.env.example` is only for local development (`pnpm dev`).
+There are two example env files. The one at the **repository root** is for this deployment. The one in `api/.env.example` is only for local development (`go run ./cmd/warden`).
 
 Edit `.env`:
 
@@ -98,10 +98,13 @@ When the dashboard is opened through a `*.ts.net` address, the CI workflow it ge
 cd warden
 git pull
 docker compose -f compose.prod.yml up -d --build
-docker image prune -f   # optional: remove the previous image layers
+docker image prune -f     # optional: remove previous image layers
+docker builder prune -f   # optional: reclaim BuildKit cache (Node/Go build stages)
 ```
 
-New migrations run when the container restarts. After changing only `.env`, recreate the API container so it picks up the new values:
+New migrations run when the container restarts. If you are upgrading from the previous Node.js/Drizzle version and have an existing `warden_pgdata` volume without data you need to keep, remove it first with `docker compose -f compose.prod.yml down -v` so `goose` initializes a clean schema.
+
+After changing only `.env`, recreate the API container so it picks up the new values:
 
 ```bash
 docker compose -f compose.prod.yml up -d --force-recreate api

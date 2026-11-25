@@ -23,10 +23,11 @@ FROM aquasec/trivy:0.58.1 AS trivy
 
 FROM alpine:3.21
 RUN apk add --no-cache git ca-certificates \
-  && adduser -D -H -u 1000 warden
+  && adduser -D -u 1000 warden
 COPY --from=trivy /usr/local/bin/trivy /usr/local/bin/trivy
 WORKDIR /app
-ENV WEB_DIST_DIR=/app/web
+ENV WEB_DIST_DIR=/app/web \
+    TRIVY_CACHE_DIR=/tmp/trivy-cache
 COPY --from=api /out/warden /app/warden
 COPY --from=web /web/dist /app/web
 USER warden
