@@ -1,6 +1,6 @@
 # Connecting repositories
 
-Each repository is one **project** in Warden. A project gets its dependency inventory in one of two ways, chosen per project under **Project → Configuration → Collection mode**:
+Each repository is one **project** in Warden. A project gets its dependency inventory in one of two ways, chosen when the project is created and changeable later under **Project → Settings → Collection mode**:
 
 | | Push from CI | Pull from repository |
 | --- | --- | --- |
@@ -29,13 +29,17 @@ Libraries that do not commit a lockfile (common for npm libraries) will show few
 
 ## Creating the project
 
-1. In the dashboard, go to **Projects → New project**. Enter a name and, optionally, the repository (`owner/repo` for GitHub, or an `https://` clone URL for any other host).
-2. Copy the **ingest token** shown after creation. It is displayed only once. Push mode needs it. Pull mode does not use it, but you can generate a new one later under **Configuration** if you switch to push.
-3. Optional: under **Configuration**, set the **private package patterns** (for example `@my-org/*`). Matching packages are never sent to OSV.
+1. In the dashboard, go to **Projects → New project**. Enter a name, choose the collection mode and fill in the repository (`owner/repo` for GitHub, or an `https://` clone URL for any other host). The repository is optional in push mode and required in pull mode.
+2. The second step of the dialog depends on the mode:
+   - **Push**: copy the **project token**. It is displayed only once. Then follow [Push mode](#push-mode).
+   - **Pull**: no token is created. Click **Collect now** to run the first collection.
+3. Optional: under **Project → Settings**, set the **private package patterns** (for example `@my-org/*`). Matching packages are never sent to OSV.
+
+The collection mode can be changed later under **Project → Settings**. A project created in pull mode has no token; generate one there if you switch it to push.
 
 ## Pull mode
 
-1. Under **Project → Configuration**, set **Collection mode** to *Pull from repository*. Fill in **Repository** if you left it empty, then save.
+1. Choose *Pull from repository* when creating the project, or later under **Project → Settings → Collection mode** (fill in **Repository** and save).
 2. Click **Collect now** to run the first collection right away. Later collections happen on every scheduled cycle.
 
 On each collection, Warden runs `git ls-remote` to record the current commit of the default branch, then runs `trivy repo` (a temporary clone, discarded afterwards) and ingests the result.
@@ -64,7 +68,7 @@ Warden only sends this token to `github.com`. Private repositories on other host
 
 ## Push mode
 
-1. Under **Project → Configuration**, keep **Collection mode** on *Push from CI*. The **SBOM Push Setup** section lists the active tokens and a ready-to-use workflow.
+1. Under **Project → Settings**, keep **Collection mode** on *Push from CI*. The **SBOM Push Setup** section lists the project tokens and a ready-to-use workflow.
 2. In the repository on GitHub, add the secret **`WARDEN_TOKEN`** (Settings → Secrets and variables → Actions) with the project's ingest token.
 3. Copy the workflow from the dashboard into `.github/workflows/warden.yml`. Copying it from the dashboard matters, because it already contains the correct Warden URL.
 4. Push to `main`, or run the workflow manually (`workflow_dispatch`).
@@ -155,6 +159,6 @@ Alternatives, if you do not use Tailscale:
 | The collection succeeds with 0 components | No lockfile in the repository. See [Before you start: lockfiles](#before-you-start-lockfiles). |
 | Workflow: `curl: (6) Could not resolve host … ts.net` | The Tailscale step did not run or failed. Check the OAuth secrets and that the client is restricted to `tag:warden-ci`. |
 | Workflow: `curl: (28) … timed out` or `connection refused` | The policy grant does not cover the port Warden is served on, or `tailscale serve` is not running on the host. |
-| Workflow: `401` | `WARDEN_TOKEN` is wrong or the token was revoked. Generate a new token under **Configuration**. |
+| Workflow: `401` | `WARDEN_TOKEN` is wrong or the token was revoked. Generate a new token under **Project → Settings**. |
 | Workflow: `422` | The file sent is not a Trivy JSON report or a CycloneDX SBOM. Check the Trivy step's output. |
 | Workflow: `200` with `"deduplicated": true` | Not an error: the dependencies did not change since the last inventory. |

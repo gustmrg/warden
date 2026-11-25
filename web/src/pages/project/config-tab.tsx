@@ -305,12 +305,21 @@ export function ConfigTab({ project: p }: { project: Project }) {
               <Note tone="ok">
                 <b>New token (copy now, shown once):</b>
                 <Mono className="mt-1 block font-bold break-all select-all">{newRawToken}</Mono>
+                <span className="mt-1 block text-xs">
+                  Store it in your repository as the <Mono>WARDEN_TOKEN</Mono> Actions secret, then revoke the old one.
+                </span>
               </Note>
             )}
 
             <div className="mt-4">
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-[13px] font-semibold">Active tokens</h3>
+              <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-[13px] font-semibold">Project tokens</h3>
+                  <p className="text-xs text-muted-foreground">
+                    Your CI authenticates with one of these when sending the inventory, so Warden knows it belongs to this
+                    project. Save it in the repository as the <Mono>WARDEN_TOKEN</Mono> secret used by the workflow below.
+                  </p>
+                </div>
                 <Button type="button" variant="outline" size="sm" onClick={handleGenerateToken} disabled={generatingToken}>
                   {generatingToken && <Spinner data-icon="inline-start" />}
                   Generate new token

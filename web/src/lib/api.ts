@@ -239,13 +239,15 @@ export async function fetchDashboardData(): Promise<{
 export async function createProjectApi(input: {
   name: string
   repoRef?: string
+  collectionMode?: 'push' | 'pull'
   scanIntervalHours?: 6 | 12 | 24
   staleAfterDays?: number
   privatePackagePatterns?: string[]
 }) {
   return request<{
     project: ApiProject
-    ingestToken: { id: string; name: string; tokenPrefix: string; token: string }
+    // null no modo pull: o Warden clona o repositório e não recebe uploads
+    ingestToken: { id: string; name: string; tokenPrefix: string; token: string } | null
   }>('/api/v1/projects', {
     method: 'POST',
     body: JSON.stringify(input),
