@@ -53,8 +53,8 @@ export function UserMenu() {
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem
-          onSelect={() => {
-            logout()
+          onSelect={async () => {
+            await logout()
             navigate('/login', { replace: true })
           }}
         >

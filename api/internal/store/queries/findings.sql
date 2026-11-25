@@ -99,13 +99,13 @@ WHERE (sqlc.narg(project_id)::uuid IS NULL OR f.project_id = sqlc.narg(project_i
   );
 
 -- name: ListFindingEventsByFindingIDs :many
-SELECT id, organization_id, finding_id, event_type, from_status, to_status, note, created_at
+SELECT id, organization_id, finding_id, actor_user_id, event_type, from_status, to_status, note, created_at
 FROM finding_event
 WHERE finding_id = ANY(sqlc.arg(finding_ids)::uuid[])
 ORDER BY created_at ASC;
 
 -- name: ListFindingEventsByFindingIDDesc :many
-SELECT id, organization_id, finding_id, event_type, from_status, to_status, note, created_at
+SELECT id, organization_id, finding_id, actor_user_id, event_type, from_status, to_status, note, created_at
 FROM finding_event
 WHERE finding_id = $1
 ORDER BY created_at DESC;
@@ -163,5 +163,5 @@ RETURNING
     justification, external_issue_url;
 
 -- name: CreateFindingEvent :exec
-INSERT INTO finding_event (organization_id, finding_id, event_type, from_status, to_status, note)
-VALUES ($1, $2, $3, $4, $5, $6);
+INSERT INTO finding_event (organization_id, finding_id, actor_user_id, event_type, from_status, to_status, note)
+VALUES ($1, $2, $3, $4, $5, $6, $7);

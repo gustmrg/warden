@@ -1,31 +1,52 @@
-import { useState, type FormEvent } from 'react'
-import { Navigate, useLocation, useNavigate } from 'react-router'
+import { useEffect, useState } from 'react'
+import { Navigate, useLocation, useSearchParams } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
-import { UserAvatar } from '@/components/layout/user-avatar'
+import { Spinner } from '@/components/ui/spinner'
 import { WardenLogo } from '@/components/layout/warden-logo'
-import { users } from '@/mocks/data'
-import { userScopeSummary } from '@/lib/domain'
+import { fetchAuthProvidersApi } from '@/lib/api'
 import { useAuth } from '@/providers/session'
 
 export interface LoginRedirectState {
   from?: string
 }
 
+const ERROR_MESSAGES: Record<string, string> = {
+  access_denied: 'Your Google account is not authorized to access this Warden workspace. Ask an administrator for an invite.',
+  email_not_verified: 'Your Google account email must be verified before signing in.',
+  oauth_cancelled: 'Google sign-in was cancelled.',
+  invalid_state: 'Sign-in session expired. Please try again.',
+  sso_not_configured: 'Google SSO is not configured on the server yet.',
+  oidc_error: 'Could not complete authentication with Google. Please try again.',
+  login_failed: 'Failed to create session. Please try again.',
+}
+
 export function LoginPage() {
-  const { user, login } = useAuth()
-  const navigate = useNavigate()
-  const from = (useLocation().state as LoginRedirectState | null)?.from ?? '/vulnerabilities'
-  const [selected, setSelected] = useState('')
+  const { user, authLoading } = useAuth()
+  const location = useLocation()
+  const [params] = useSearchParams()
+  const from = (location.state as LoginRedirectState | null)?.from ?? '/vulnerabilities'
+  const errorCode = params.get('error')
+  const [googleEnabled, setGoogleEnabled] = useState<boolean | null>(null)
+
+  useEffect(() => {
+    fetchAuthProvidersApi()
+      .then((res) => setGoogleEnabled(res.google))
+      .catch(() => setGoogleEnabled(false))
+  }, [])
+
+  if (authLoading) {
+    return (
+      <div className="flex min-h-full items-center justify-center p-4 text-muted-foreground">
+        <Spinner className="size-5" />
+      </div>
+    )
+  }
 
   if (user) return <Navigate to={from} replace />
 
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    if (!selected) return
-    login(selected)
-    navigate(from, { replace: true })
+  const startGoogleLogin = () => {
+    window.location.href = `/api/v1/auth/google/start?next=${encodeURIComponent(from)}`
   }
 
   return (
@@ -35,36 +56,47 @@ export function LoginPage() {
           <WardenLogo className="size-10" />
           <h1 className="text-xl font-bold tracking-tight">Sign in to Warden</h1>
           <p className="text-[13px] text-muted-foreground">
-            Demo environment: pick a sample user. OIDC login with Google, Microsoft, or GitHub comes in a later phase.
+            Use your corporate Google account to access dependency monitoring and triage.
           </p>
         </div>
 
-        <form onSubmit={submit} className="flex flex-col gap-4">
-          <RadioGroup value={selected} onValueChange={setSelected} aria-label="User" className="gap-1.5">
-            {users.map((u) => {
-              const meta = userScopeSummary(u)
-              return (
-                <label
-                  key={u.id}
-                  htmlFor={`user-${u.id}`}
-                  className="flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2.5 transition-colors hover:bg-hover has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-brand-soft"
-                >
-                  <UserAvatar initials={u.initials} role={meta.role} />
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-[13px] font-semibold">{u.name}</div>
-                    <div className="truncate text-xs text-muted-foreground">{meta.short}</div>
-                  </div>
-                  <RadioGroupItem id={`user-${u.id}`} value={u.id} />
-                </label>
-              )
-            })}
-          </RadioGroup>
+        {errorCode && (
+          <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-[12.5px] text-destructive">
+            {ERROR_MESSAGES[errorCode] ?? 'Authentication failed. Please try again.'}
+          </div>
+        )}
 
-          <Button type="submit" size="lg" disabled={!selected}>
-            Sign in
+        <div className="flex flex-col gap-3">
+          <Button
+            type="button"
+            size="lg"
+            className="w-full gap-2.5"
+            disabled={googleEnabled === null || !googleEnabled}
+            onClick={startGoogleLogin}
+          >
+            <GoogleIcon />
+            <span>{googleEnabled === null ? 'Checking SSO…' : 'Continue with Google'}</span>
           </Button>
-        </form>
+
+          {googleEnabled === false && (
+            <p className="text-center text-xs text-muted-foreground">
+              Configure <code className="font-mono">GOOGLE_CLIENT_ID</code> and{' '}
+              <code className="font-mono">GOOGLE_CLIENT_SECRET</code> in the API environment to enable Google SSO.
+            </p>
+          )}
+        </div>
       </Card>
     </div>
+  )
+}
+
+function GoogleIcon() {
+  return (
+    <svg className="size-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="currentColor"
+        d="M21.35 11.1h-9.18v2.98h5.27c-.23 1.48-1.69 4.34-5.27 4.34-3.17 0-5.76-2.62-5.76-5.86s2.59-5.86 5.76-5.86c1.81 0 3.02.77 3.71 1.43l2.53-2.44C16.79 4.18 14.68 3.25 12.17 3.25 7.22 3.25 3.2 7.27 3.2 12.22s4.02 8.97 8.97 8.97c5.18 0 8.61-3.64 8.61-8.77 0-.59-.06-1.04-.14-1.32Z"
+      />
+    </svg>
   )
 }

@@ -12,15 +12,21 @@ import (
 )
 
 type Config struct {
-	Port              int
-	Host              string
-	DatabaseURL       string
-	ScanIntervalHours float64
-	NVDAPIKey         string
-	EncryptionKey     []byte
-	PublicWebURL      string
-	GitHubToken       string
-	WebDistDir        string
+	Port                int
+	Host                string
+	DatabaseURL         string
+	ScanIntervalHours   float64
+	NVDAPIKey           string
+	EncryptionKey       []byte
+	PublicWebURL        string
+	GitHubToken         string
+	WebDistDir          string
+	GoogleClientID      string
+	GoogleClientSecret  string
+	AuthCallbackURL     string
+	BootstrapAdminEmail string
+	AuthAllowedDomains  []string
+	SessionTTLHours     int
 }
 
 func Load() (Config, error) {
@@ -32,6 +38,7 @@ func Load() (Config, error) {
 		Host:              "0.0.0.0",
 		DatabaseURL:       "postgresql://warden:warden@localhost:5432/warden",
 		ScanIntervalHours: 12,
+		SessionTTLHours:   168,
 	}
 
 	if v, ok := os.LookupEnv("PORT"); ok {
@@ -81,7 +88,7 @@ func Load() (Config, error) {
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 			return Config{}, fmt.Errorf("PUBLIC_WEB_URL inválida: %q", v)
 		}
-		cfg.PublicWebURL = v
+		cfg.PublicWebURL = strings.TrimRight(v, "/")
 	}
 
 	if v, ok := os.LookupEnv("GITHUB_TOKEN"); ok {
@@ -96,6 +103,45 @@ func Load() (Config, error) {
 			return Config{}, fmt.Errorf("WEB_DIST_DIR definida mas vazia")
 		}
 		cfg.WebDistDir = v
+	}
+
+	if v, ok := os.LookupEnv("GOOGLE_CLIENT_ID"); ok {
+		cfg.GoogleClientID = strings.TrimSpace(v)
+	}
+	if v, ok := os.LookupEnv("GOOGLE_CLIENT_SECRET"); ok {
+		cfg.GoogleClientSecret = strings.TrimSpace(v)
+	}
+	if (cfg.GoogleClientID == "") != (cfg.GoogleClientSecret == "") {
+		return Config{}, fmt.Errorf("GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET devem ser definidos juntos")
+	}
+
+	if v, ok := os.LookupEnv("AUTH_CALLBACK_URL"); ok && strings.TrimSpace(v) != "" {
+		u, err := url.Parse(strings.TrimSpace(v))
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return Config{}, fmt.Errorf("AUTH_CALLBACK_URL inválida: %q", v)
+		}
+		cfg.AuthCallbackURL = strings.TrimSpace(v)
+	}
+
+	if v, ok := os.LookupEnv("BOOTSTRAP_ADMIN_EMAIL"); ok {
+		cfg.BootstrapAdminEmail = strings.ToLower(strings.TrimSpace(v))
+	}
+
+	if v, ok := os.LookupEnv("AUTH_ALLOWED_DOMAINS"); ok {
+		for _, part := range strings.Split(v, ",") {
+			d := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(part, "@")))
+			if d != "" {
+				cfg.AuthAllowedDomains = append(cfg.AuthAllowedDomains, d)
+			}
+		}
+	}
+
+	if v, ok := os.LookupEnv("SESSION_TTL_HOURS"); ok {
+		h, err := strconv.Atoi(v)
+		if err != nil || h < 1 || h > 24*365 {
+			return Config{}, fmt.Errorf("SESSION_TTL_HOURS inválida: %q", v)
+		}
+		cfg.SessionTTLHours = h
 	}
 
 	return cfg, nil

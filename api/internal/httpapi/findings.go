@@ -116,11 +116,31 @@ func (s *Server) handleListFindings(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
-	rows, err := s.store.Queries.ListFindingsEnriched(ctx, params)
+	p, _ := principalFromContext(ctx)
+	allProjects, err := s.store.Queries.ListProjectsWithGroup(ctx)
+	if err != nil {
+		s.logger.Error("listar projetos visíveis", "error", err)
+		writeError(w, http.StatusInternalServerError, "Erro ao listar achados")
+		return
+	}
+	visibleProjectIDs := make(map[uuid.UUID]struct{}, len(allProjects))
+	for _, proj := range allProjects {
+		if p.CanReadProject(proj.OrganizationID, proj.GroupID, proj.ID) {
+			visibleProjectIDs[proj.ID] = struct{}{}
+		}
+	}
+
+	rawRows, err := s.store.Queries.ListFindingsEnriched(ctx, params)
 	if err != nil {
 		s.logger.Error("listar findings", "error", err)
 		writeError(w, http.StatusInternalServerError, "Erro ao listar achados")
 		return
+	}
+	rows := make([]sqlc.ListFindingsEnrichedRow, 0, len(rawRows))
+	for _, row := range rawRows {
+		if _, ok := visibleProjectIDs[row.ProjectID]; ok {
+			rows = append(rows, row)
+		}
 	}
 
 	type eventSummary struct {
@@ -290,6 +310,12 @@ func (s *Server) handleGetFinding(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Erro ao buscar achado")
 		return
 	}
+	if proj, err := s.store.Queries.GetProjectByID(ctx, row.ProjectID); err == nil {
+		if p, ok := principalFromContext(ctx); ok && !p.CanReadProject(proj.OrganizationID, proj.GroupID, proj.ID) {
+			writeError(w, http.StatusForbidden, "Sem permissão para acessar este achado")
+			return
+		}
+	}
 
 	eventsRows, err := s.store.Queries.ListFindingEventsByFindingIDDesc(ctx, id)
 	if err != nil {
@@ -411,6 +437,24 @@ func (s *Server) handlePatchFinding(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	p, _ := principalFromContext(ctx)
+	proj, err := s.store.Queries.GetProjectByID(ctx, existing.ProjectID)
+	if err != nil {
+		s.logger.Error("buscar projeto do achado", "error", err)
+		writeError(w, http.StatusInternalServerError, "Erro ao atualizar achado")
+		return
+	}
+	if !p.CanMaintainProject(proj.OrganizationID, proj.GroupID, proj.ID) {
+		writeError(w, http.StatusForbidden, "Sem permissão para triar achados deste projeto")
+		return
+	}
+
+	actorName := strings.TrimSpace(p.User.Name)
+	if actorName == "" {
+		actorName = p.User.Email
+	}
+	actorUserID := p.User.ID
+
 	// Caso 1: vincular/desvincular ticket externo
 	if body.ExternalIssueUrl.Set && body.Status == nil {
 		var issueURL *string
@@ -434,8 +478,8 @@ func (s *Server) handlePatchFinding(w http.ResponseWriter, r *http.Request) {
 		}
 
 		actorSuffix := ""
-		if body.DecidedBy != nil && strings.TrimSpace(*body.DecidedBy) != "" {
-			actorSuffix = " (" + strings.TrimSpace(*body.DecidedBy) + ")"
+		if actorName != "" {
+			actorSuffix = " (" + actorName + ")"
 		}
 		evType := "ticket_unlinked"
 		note := "Ticket externo desvinculado" + actorSuffix + "."
@@ -447,6 +491,7 @@ func (s *Server) handlePatchFinding(w http.ResponseWriter, r *http.Request) {
 		_ = s.store.Queries.CreateFindingEvent(ctx, sqlc.CreateFindingEventParams{
 			OrganizationID: existing.OrganizationID,
 			FindingID:      existing.ID,
+			ActorUserID:    &actorUserID,
 			EventType:      evType,
 			FromStatus:     &st,
 			ToStatus:       &st,
@@ -466,11 +511,7 @@ func (s *Server) handlePatchFinding(w http.ResponseWriter, r *http.Request) {
 	params.ID = id
 	var eventNote *string
 
-	defaultActor := "piloto"
-	actor := defaultActor
-	if body.DecidedBy != nil && strings.TrimSpace(*body.DecidedBy) != "" {
-		actor = strings.TrimSpace(*body.DecidedBy)
-	}
+	actor := actorName
 
 	switch *body.Status {
 	case "accepted":
@@ -529,6 +570,7 @@ func (s *Server) handlePatchFinding(w http.ResponseWriter, r *http.Request) {
 	_ = s.store.Queries.CreateFindingEvent(ctx, sqlc.CreateFindingEventParams{
 		OrganizationID: existing.OrganizationID,
 		FindingID:      existing.ID,
+		ActorUserID:    &actorUserID,
 		EventType:      "triage_" + string(params.Status),
 		FromStatus:     &fromSt,
 		ToStatus:       &toSt,

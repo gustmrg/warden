@@ -1,22 +1,39 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+} from 'react'
 import { toast } from 'sonner'
-import { users } from '@/mocks/data'
-import { fetchDashboardData, linkFindingTicketApi, triageFindingApi } from '@/lib/api'
-import { setRuntimeCatalog, visibleProjects } from '@/lib/domain'
-import type { Finding, Group, Project, Source, User } from '@/types/domain'
+import {
+  fetchAlertConfigApi,
+  fetchAuthMeApi,
+  fetchDashboardData,
+  linkFindingTicketApi,
+  logoutApi,
+  triageFindingApi,
+} from '@/lib/api'
+import { isMaintainerSomewhere, setRuntimeCatalog, visibleProjects } from '@/lib/domain'
+import type { AlertChannel, Finding, Group, Project, Source, User } from '@/types/domain'
 
 export type Decision = { status: 'accepted'; why: string; expires: string } | { status: 'na'; why: string }
 
-const STORAGE_KEY = 'warden-user'
-
 interface SessionContextValue {
   user: User | null
-  login: (id: string) => void
-  logout: () => void
+  authLoading: boolean
+  logout: () => Promise<void>
   groups: Group[]
   projects: Project[]
   findings: Finding[]
   sources: Source[]
+  /** null enquanto não carregou (ou se falhou); a tela de alertas busca por conta própria nesse caso. */
+  alertChannels: AlertChannel[] | null
+  setAlertChannels: Dispatch<SetStateAction<AlertChannel[] | null>>
   loading: boolean
   apiError: string | null
   refresh: () => Promise<void>
@@ -27,34 +44,36 @@ interface SessionContextValue {
 
 const SessionContext = createContext<SessionContextValue | null>(null)
 
-function readStoredUser(): User | null {
-  try {
-    const id = localStorage.getItem(STORAGE_KEY)
-    return users.find((u) => u.id === id) ?? users[0] ?? null
-  } catch {
-    return users[0] ?? null
-  }
-}
-
-function storeUser(id: string | null) {
-  try {
-    if (id) localStorage.setItem(STORAGE_KEY, id)
-    else localStorage.removeItem(STORAGE_KEY)
-  } catch {
-    // armazenamento indisponível
-  }
-}
-
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(readStoredUser)
+  const [user, setUser] = useState<User | null>(null)
+  const [authLoading, setAuthLoading] = useState(true)
   const [groups, setGroups] = useState<Group[]>([])
   const [projects, setProjects] = useState<Project[]>([])
   const [findings, setFindings] = useState<Finding[]>([])
   const [sources, setSources] = useState<Source[]>([])
-  const [loading, setLoading] = useState(true)
+  const [alertChannels, setAlertChannels] = useState<AlertChannel[] | null>(null)
+  const [loading, setLoading] = useState(false)
   const [apiError, setApiError] = useState<string | null>(null)
 
+  useEffect(() => {
+    let active = true
+    fetchAuthMeApi()
+      .then((me) => {
+        if (active) setUser(me)
+      })
+      .catch(() => {
+        if (active) setUser(null)
+      })
+      .finally(() => {
+        if (active) setAuthLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
   const refresh = useCallback(async () => {
+    setLoading(true)
     try {
       const data = await fetchDashboardData()
       setRuntimeCatalog({
@@ -76,16 +95,31 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
+    if (!user) {
+      setGroups([])
+      setProjects([])
+      setFindings([])
+      setSources([])
+      setAlertChannels(null)
+      setLoading(false)
+      return
+    }
     void refresh()
-  }, [refresh])
+    if (isMaintainerSomewhere(user)) {
+      fetchAlertConfigApi()
+        .then((res) => setAlertChannels(res.channels))
+        .catch(() => {
+          // mantém null: a tela de alertas refaz a busca e mostra o erro
+        })
+    }
+  }, [user, refresh])
 
-  const login = (id: string) => {
-    storeUser(id)
-    setUser(users.find((u) => u.id === id) ?? null)
-  }
-
-  const logout = () => {
-    storeUser(null)
+  const logout = async () => {
+    try {
+      await logoutApi()
+    } catch {
+      // limpa estado local mesmo se a requisição falhar
+    }
     setUser(null)
   }
 
@@ -138,7 +172,23 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   return (
     <SessionContext.Provider
-      value={{ user, login, logout, groups, projects, findings, sources, loading, apiError, refresh, decide, reopen, linkTicket }}
+      value={{
+        user,
+        authLoading,
+        logout,
+        groups,
+        projects,
+        findings,
+        sources,
+        alertChannels,
+        setAlertChannels,
+        loading,
+        apiError,
+        refresh,
+        decide,
+        reopen,
+        linkTicket,
+      }}
     >
       {children}
     </SessionContext.Provider>
@@ -153,17 +203,31 @@ function useSessionContext() {
 
 /** Estado de autenticação; o usuário pode ser nulo. Para a tela de login e o guard de rotas. */
 export function useAuth() {
-  const { user, login, logout } = useSessionContext()
-  return { user, login, logout }
+  const { user, authLoading, logout } = useSessionContext()
+  return { user, authLoading, logout }
 }
 
 /** Sessão do usuário logado. Só pode ser usado dentro das rotas protegidas. */
-export function useSession(): Omit<SessionContextValue, 'user' | 'login' | 'logout'> & {
+export function useSession(): Omit<SessionContextValue, 'user' | 'authLoading' | 'logout'> & {
   me: User
   myProjects: Project[]
   myFindings: Finding[]
 } {
-  const { user, groups, projects, findings, sources, loading, apiError, refresh, decide, reopen, linkTicket } = useSessionContext()
+  const {
+    user,
+    groups,
+    projects,
+    findings,
+    sources,
+    alertChannels,
+    setAlertChannels,
+    loading,
+    apiError,
+    refresh,
+    decide,
+    reopen,
+    linkTicket,
+  } = useSessionContext()
   const myProjects = useMemo(() => (user ? visibleProjects(user, projects) : []), [user, projects])
   const myFindings = useMemo(() => {
     const ids = new Set(myProjects.map((p) => p.id))
@@ -177,6 +241,8 @@ export function useSession(): Omit<SessionContextValue, 'user' | 'login' | 'logo
     projects,
     findings,
     sources,
+    alertChannels,
+    setAlertChannels,
     loading,
     apiError,
     refresh,

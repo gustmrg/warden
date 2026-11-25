@@ -108,3 +108,36 @@ func (q *Queries) GetOrganizationByID(ctx context.Context, id uuid.UUID) (Organi
 	)
 	return i, err
 }
+
+const listClientGroupsByOrg = `-- name: ListClientGroupsByOrg :many
+SELECT id, organization_id, name, sla_days_override_json, created_at
+FROM client_group
+WHERE organization_id = $1
+ORDER BY created_at ASC
+`
+
+func (q *Queries) ListClientGroupsByOrg(ctx context.Context, organizationID uuid.UUID) ([]ClientGroup, error) {
+	rows, err := q.db.Query(ctx, listClientGroupsByOrg, organizationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ClientGroup{}
+	for rows.Next() {
+		var i ClientGroup
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.Name,
+			&i.SlaDaysOverrideJson,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

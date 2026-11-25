@@ -125,3 +125,32 @@ func GenerateIngestToken() (rawToken, prefix, hash string, err error) {
 	hash = HashToken(rawToken)
 	return rawToken, prefix, hash, nil
 }
+
+func GenerateUserAPIToken() (rawToken, prefix, hash string, err error) {
+	buf := make([]byte, 24)
+	if _, err = rand.Read(buf); err != nil {
+		return "", "", "", err
+	}
+	rawToken = "wdn_u_" + base64.RawURLEncoding.EncodeToString(buf)
+	prefix = rawToken[:14]
+	hash = HashToken(rawToken)
+	return rawToken, prefix, hash, nil
+}
+
+func GenerateSessionToken() (rawToken, hash string, err error) {
+	buf := make([]byte, 32)
+	if _, err = rand.Read(buf); err != nil {
+		return "", "", err
+	}
+	rawToken = base64.RawURLEncoding.EncodeToString(buf)
+	hash = HashToken(rawToken)
+	return rawToken, hash, nil
+}
+
+func GenerateRandomBase64URL(nBytes int) (string, error) {
+	buf := make([]byte, nBytes)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(buf), nil
+}

@@ -1,4 +1,3 @@
-import { users } from '@/mocks/data'
 import { addDays, daysAgo, daysUntil } from '@/lib/dates'
 import type { Advisory, Finding, FindingStatus, Group, Project, Role, RoleAssignment, Severity, User } from '@/types/domain'
 
@@ -67,14 +66,13 @@ export const getProject = (id: string): Project =>
 
 export const getGroup = (id: string): Group => liveGroups.find((x) => x.id === id) ?? FALLBACK_GROUP
 
-export const getUser = (id: string): User =>
-  users.find((x) => x.id === id) ?? {
-    id,
-    initials: id.slice(0, 2).toUpperCase(),
-    name: id,
-    email: '',
-    roles: [{ role: 'admin', scope: 'org' }],
-  }
+export const getUser = (id: string): User => ({
+  id,
+  initials: id.slice(0, 2).toUpperCase(),
+  name: id,
+  email: '',
+  roles: [],
+})
 
 export const getAdvisory = (id: string): Advisory => liveAdvisories[id] ?? { ...FALLBACK_ADVISORY, title: id }
 
@@ -134,7 +132,7 @@ export function roleIn(user: User, project: Project): ProjectRole | null {
       best = { role: r.role, origin }
     }
   }
-  return best ?? { role: 'maintainer', origin: 'local pilot' }
+  return best
 }
 
 export const hasRole = (user: User, project: Project, min: Role) => {

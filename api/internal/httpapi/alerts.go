@@ -49,6 +49,10 @@ func toAlertRuleDTO(r sqlc.AlertRule) alertRuleDTO {
 
 func (s *Server) handleListAlertChannels(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	if p, ok := principalFromContext(ctx); ok && !p.IsMaintainerSomewhere() {
+		writeError(w, http.StatusForbidden, "Sem permissão para listar canais de alerta")
+		return
+	}
 	tenant, err := s.store.EnsureDefaultTenant(ctx)
 	if err != nil {
 		s.logger.Error("garantir tenant padrão", "error", err)
@@ -77,6 +81,10 @@ func (s *Server) handleListAlertChannels(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) handleCreateAlertChannel(w http.ResponseWriter, r *http.Request) {
+	if p, ok := principalFromContext(r.Context()); ok && !p.IsAdmin() {
+		writeError(w, http.StatusForbidden, "Apenas administradores podem gerenciar canais de alerta")
+		return
+	}
 	var body struct {
 		Type       string `json:"type"`
 		Name       string `json:"name"`
@@ -151,6 +159,10 @@ func (s *Server) handleCreateAlertChannel(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) handleTestAlertChannel(w http.ResponseWriter, r *http.Request) {
+	if p, ok := principalFromContext(r.Context()); ok && !p.IsAdmin() {
+		writeError(w, http.StatusForbidden, "Apenas administradores podem testar canais de alerta")
+		return
+	}
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
 		writeError(w, http.StatusNotFound, "Canal não encontrado")
@@ -178,6 +190,10 @@ func (s *Server) handleTestAlertChannel(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleDeleteAlertChannel(w http.ResponseWriter, r *http.Request) {
+	if p, ok := principalFromContext(r.Context()); ok && !p.IsAdmin() {
+		writeError(w, http.StatusForbidden, "Apenas administradores podem excluir canais de alerta")
+		return
+	}
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
 		writeError(w, http.StatusNotFound, "Canal não encontrado")
@@ -212,6 +228,10 @@ func (s *Server) handleDeleteAlertChannel(w http.ResponseWriter, r *http.Request
 
 func (s *Server) handleListAlertRules(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	if p, ok := principalFromContext(ctx); ok && !p.IsMaintainerSomewhere() {
+		writeError(w, http.StatusForbidden, "Sem permissão para listar regras de alerta")
+		return
+	}
 	tenant, err := s.store.EnsureDefaultTenant(ctx)
 	if err != nil {
 		s.logger.Error("garantir tenant padrão", "error", err)
@@ -308,15 +328,22 @@ func (s *Server) handleCreateAlertRule(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if projectID != nil {
-		if _, err := s.store.Queries.GetProjectByIDAndOrg(ctx, sqlc.GetProjectByIDAndOrgParams{
-			ID:             *projectID,
-			OrganizationID: tenant.Organization.ID,
-		}); errors.Is(err, pgx.ErrNoRows) {
+		proj, err := s.store.Queries.GetProjectByID(ctx, *projectID)
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && proj.OrganizationID != tenant.Organization.ID) {
 			writeError(w, http.StatusBadRequest, "Projeto não encontrado")
 			return
 		} else if err != nil {
 			s.logger.Error("buscar projeto", "error", err)
 			writeError(w, http.StatusInternalServerError, "Erro ao criar regra")
+			return
+		}
+		if p, ok := principalFromContext(ctx); ok && !p.CanMaintainProject(proj.OrganizationID, proj.GroupID, proj.ID) {
+			writeError(w, http.StatusForbidden, "Sem permissão para criar regra neste projeto")
+			return
+		}
+	} else {
+		if p, ok := principalFromContext(ctx); ok && !p.IsAdmin() {
+			writeError(w, http.StatusForbidden, "Apenas administradores podem criar regras padrão da organização")
 			return
 		}
 	}
@@ -340,6 +367,10 @@ func (s *Server) handleCreateAlertRule(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDeleteAlertRule(w http.ResponseWriter, r *http.Request) {
+	if p, ok := principalFromContext(r.Context()); ok && !p.IsMaintainerSomewhere() {
+		writeError(w, http.StatusForbidden, "Sem permissão para excluir regras de alerta")
+		return
+	}
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
 		writeError(w, http.StatusNotFound, "Regra não encontrada")

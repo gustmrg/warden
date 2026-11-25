@@ -87,6 +87,7 @@ func toProjectDTO(p sqlc.Project, groupName string) projectDTO {
 
 func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	p, _ := principalFromContext(ctx)
 	rows, err := s.store.Queries.ListProjectsWithGroup(ctx)
 	if err != nil {
 		s.logger.Error("listar projetos", "error", err)
@@ -107,6 +108,9 @@ func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
 
 	items := make([]projectListItemDTO, 0, len(rows))
 	for _, row := range rows {
+		if !p.CanReadProject(row.OrganizationID, row.GroupID, row.ID) {
+			continue
+		}
 		patterns := row.PrivatePackagePatterns
 		if patterns == nil {
 			patterns = []string{}
@@ -168,6 +172,11 @@ func validScanInterval(v int32) bool {
 }
 
 func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
+	p, _ := principalFromContext(r.Context())
+	if !p.IsMaintainerSomewhere() {
+		writeError(w, http.StatusForbidden, "Sem permissão para criar projetos")
+		return
+	}
 	var body struct {
 		Name                   string   `json:"name"`
 		RepoRef                *string  `json:"repoRef"`
@@ -282,6 +291,10 @@ func (s *Server) handleGetProject(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Erro ao buscar projeto")
 		return
 	}
+	if p, ok := principalFromContext(ctx); ok && !p.CanReadProject(proj.OrganizationID, proj.GroupID, proj.ID) {
+		writeError(w, http.StatusForbidden, "Sem permissão para acessar este projeto")
+		return
+	}
 
 	tokensRows, err := s.store.Queries.ListProjectTokens(ctx, id)
 	if err != nil {
@@ -369,6 +382,10 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.logger.Error("buscar projeto", "error", err)
 		writeError(w, http.StatusInternalServerError, "Erro ao atualizar projeto")
+		return
+	}
+	if p, ok := principalFromContext(ctx); ok && !p.CanMaintainProject(current.OrganizationID, current.GroupID, current.ID) {
+		writeError(w, http.StatusForbidden, "Sem permissão para editar este projeto")
 		return
 	}
 
@@ -469,6 +486,10 @@ func (s *Server) handleCollectProject(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Erro ao buscar projeto")
 		return
 	}
+	if p, ok := principalFromContext(ctx); ok && !p.CanMaintainProject(proj.OrganizationID, proj.GroupID, proj.ID) {
+		writeError(w, http.StatusForbidden, "Sem permissão para coletar este projeto")
+		return
+	}
 	if proj.CollectionMode != sqlc.CollectionModePull {
 		writeError(w, http.StatusConflict, "O projeto não está em modo pull")
 		return
@@ -505,12 +526,15 @@ func (s *Server) handleListProjectDependencies(w http.ResponseWriter, r *http.Re
 	}
 	ctx := r.Context()
 
-	if _, err := s.store.Queries.GetProjectByID(ctx, id); errors.Is(err, pgx.ErrNoRows) {
+	if proj, err := s.store.Queries.GetProjectByID(ctx, id); errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "Projeto não encontrado")
 		return
 	} else if err != nil {
 		s.logger.Error("buscar projeto", "error", err)
 		writeError(w, http.StatusInternalServerError, "Erro ao buscar projeto")
+		return
+	} else if p, ok := principalFromContext(ctx); ok && !p.CanReadProject(proj.OrganizationID, proj.GroupID, proj.ID) {
+		writeError(w, http.StatusForbidden, "Sem permissão para acessar este projeto")
 		return
 	}
 
@@ -608,12 +632,15 @@ func (s *Server) handleCreateProjectToken(w http.ResponseWriter, r *http.Request
 	}
 	ctx := r.Context()
 
-	if _, err := s.store.Queries.GetProjectByID(ctx, id); errors.Is(err, pgx.ErrNoRows) {
+	if proj, err := s.store.Queries.GetProjectByID(ctx, id); errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "Projeto não encontrado")
 		return
 	} else if err != nil {
 		s.logger.Error("buscar projeto", "error", err)
 		writeError(w, http.StatusInternalServerError, "Erro ao criar token")
+		return
+	} else if p, ok := principalFromContext(ctx); ok && !p.CanMaintainProject(proj.OrganizationID, proj.GroupID, proj.ID) {
+		writeError(w, http.StatusForbidden, "Sem permissão para gerenciar tokens deste projeto")
 		return
 	}
 
@@ -671,8 +698,21 @@ func (s *Server) handleRevokeProjectToken(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	ctx := r.Context()
+	if proj, err := s.store.Queries.GetProjectByID(ctx, projectID); errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "Token não encontrado")
+		return
+	} else if err != nil {
+		s.logger.Error("buscar projeto", "error", err)
+		writeError(w, http.StatusInternalServerError, "Erro ao revogar token")
+		return
+	} else if p, ok := principalFromContext(ctx); ok && !p.CanMaintainProject(proj.OrganizationID, proj.GroupID, proj.ID) {
+		writeError(w, http.StatusForbidden, "Sem permissão para revogar tokens deste projeto")
+		return
+	}
+
 	now := time.Now().UTC()
-	revokedID, err := s.store.Queries.RevokeIngestToken(r.Context(), sqlc.RevokeIngestTokenParams{
+	revokedID, err := s.store.Queries.RevokeIngestToken(ctx, sqlc.RevokeIngestTokenParams{
 		ID:        tokenID,
 		RevokedAt: &now,
 		ProjectID: projectID,

@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"warden/api/internal/alerts"
+	"warden/api/internal/auth"
 	"warden/api/internal/config"
 	"warden/api/internal/crypto"
 	"warden/api/internal/evaluator"
@@ -114,7 +115,17 @@ func run(logger *slog.Logger) error {
 
 	alertWorkerDone := alertSvc.StartWorker(ctx)
 
-	apiServer := httpapi.NewServer(st, secrets, ingestSvc, evalSvc, pullSvc, alertSvc, cfg.WebDistDir, logger)
+	authSvc := auth.NewService(st, auth.Options{
+		GoogleClientID:      cfg.GoogleClientID,
+		GoogleClientSecret:  cfg.GoogleClientSecret,
+		CallbackURL:         cfg.AuthCallbackURL,
+		PublicWebURL:        cfg.PublicWebURL,
+		BootstrapAdminEmail: cfg.BootstrapAdminEmail,
+		AllowedDomains:      cfg.AuthAllowedDomains,
+		SessionTTL:          time.Duration(cfg.SessionTTLHours) * time.Hour,
+	})
+
+	apiServer := httpapi.NewServer(st, secrets, authSvc, ingestSvc, evalSvc, pullSvc, alertSvc, cfg.WebDistDir, logger)
 	addr := fmt.Sprintf("%s:%d", cfg.Host, cfg.Port)
 	srv := &http.Server{
 		Addr:              addr,

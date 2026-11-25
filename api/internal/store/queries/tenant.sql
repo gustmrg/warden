@@ -23,3 +23,9 @@ LIMIT 1;
 INSERT INTO client_group (organization_id, name)
 VALUES ($1, $2)
 RETURNING id, organization_id, name, sla_days_override_json, created_at;
+
+-- name: ListClientGroupsByOrg :many
+SELECT id, organization_id, name, sla_days_override_json, created_at
+FROM client_group
+WHERE organization_id = $1
+ORDER BY created_at ASC;
