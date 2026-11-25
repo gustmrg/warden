@@ -1,31 +1,26 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { SearchIcon } from 'lucide-react'
-import { toast } from 'sonner'
+import { FolderPlusIcon, PlusIcon, SearchIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Spinner } from '@/components/ui/spinner'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ALL, FilterSelect } from '@/components/filter-select'
-import { Chips, Empty, Field, Mono, Note, PaddedCard, PageHeader } from '@/components/page'
+import { Chips, Empty, EmptyState, Note, PageHeader } from '@/components/page'
+import { NewProjectDialog } from '@/components/new-project-dialog'
 import { InventoryAge } from '@/components/inventory-age'
 import { SeverityTag, Tag } from '@/components/tags'
-import { createProjectApi } from '@/lib/api'
 import { formatDateTime } from '@/lib/dates'
 import { SEVERITY_LABEL, getAdvisory, getGroup, isMaintainerSomewhere, isOverdue } from '@/lib/domain'
 import { useSession } from '@/providers/session'
 import type { Project, Severity } from '@/types/domain'
 
 export function ProjectsPage() {
-  const { me, groups, projects, myProjects, loading, apiError, refresh } = useSession()
+  const { me, groups, projects, myProjects, loading, apiError } = useSession()
   const [creating, setCreating] = useState(false)
-  const [name, setName] = useState('')
-  const [repoRef, setRepoRef] = useState('')
-  const [submitting, setSubmitting] = useState(false)
-  const [createdToken, setCreatedToken] = useState<{ projectName: string; token: string } | null>(null)
   const [search, setSearch] = useState('')
   const [groupFilter, setGroupFilter] = useState(ALL)
+  const canCreate = isMaintainerSomewhere(me)
 
   const visibleGroups = groups.filter((g) => myProjects.some((p) => p.group === g.id))
 
@@ -39,108 +34,33 @@ export function ProjectsPage() {
     return true
   })
 
-  const handleCreate = async (e: FormEvent) => {
-    e.preventDefault()
-    const trimmed = name.trim()
-    if (!trimmed) {
-      toast.error('Please enter a project name.')
-      return
-    }
-    setSubmitting(true)
-    try {
-      const res = await createProjectApi({
-        name: trimmed,
-        repoRef: repoRef.trim() || undefined,
-      })
-      setCreatedToken({ projectName: res.project.name, token: res.ingestToken.token })
-      setName('')
-      setRepoRef('')
-      setCreating(false)
-      await refresh()
-      toast.success(`Project "${res.project.name}" created`)
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to create project')
-    } finally {
-      setSubmitting(false)
-    }
-  }
+  const countText =
+    loading || projects.length === 0
+      ? ''
+      : myProjects.length === projects.length
+        ? ` ${projects.length} ${projects.length === 1 ? 'project' : 'projects'}.`
+        : ` You have access to ${myProjects.length} of the ${projects.length} projects in the organization.`
 
   return (
     <>
       <PageHeader
         title="Projects"
-        sub={`1 repository = 1 project. Showing ${myProjects.length} of ${projects.length} projects in the organization.`}
+        sub={`Each project monitors the dependencies of one repository for known vulnerabilities.${countText}`}
         actions={
-          isMaintainerSomewhere(me) && (
-            <Button size="lg" onClick={() => setCreating((v) => !v)}>
-              {creating ? 'Close' : 'New project'}
+          canCreate && (
+            <Button size="lg" onClick={() => setCreating(true)}>
+              <PlusIcon data-icon="inline-start" />
+              New project
             </Button>
           )
         }
       />
+      <NewProjectDialog open={creating} onOpenChange={setCreating} />
 
       {apiError && (
         <Note tone="warn" className="mb-4">
           Unable to connect to the API ({apiError}).
         </Note>
-      )}
-
-      {creating && (
-        <PaddedCard className="mb-4">
-          <form onSubmit={handleCreate} className="space-y-3">
-            <div className="grid grid-cols-2 gap-3 max-md:grid-cols-1">
-              <Field label="Project name" htmlFor="new-project-name">
-                <Input
-                  id="new-project-name"
-                  autoFocus
-                  placeholder="e.g. my-api"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                />
-              </Field>
-              <Field label="Repository (optional)" htmlFor="new-project-repo">
-                <Input
-                  id="new-project-repo"
-                  placeholder="e.g. username/my-api"
-                  value={repoRef}
-                  onChange={(e) => setRepoRef(e.target.value)}
-                />
-              </Field>
-            </div>
-            <div className="flex gap-2">
-              <Button type="submit" size="lg" disabled={submitting}>
-                {submitting && <Spinner data-icon="inline-start" />}
-                {submitting ? 'Creating...' : 'Create & generate token'}
-              </Button>
-              <Button type="button" variant="outline" size="lg" onClick={() => setCreating(false)}>
-                Cancel
-              </Button>
-            </div>
-          </form>
-        </PaddedCard>
-      )}
-
-      {createdToken && (
-        <PaddedCard className="mb-4">
-          <Note tone="ok">
-            <b>Token generated for {createdToken.projectName}</b> (shown once):{' '}
-            <Mono className="select-all font-bold">{createdToken.token}</Mono>
-          </Note>
-          <p className="mt-2 text-xs text-muted-foreground">
-            Run this inside your local repository to send the first SBOM:
-          </p>
-          <pre className="mt-1.5 overflow-x-auto rounded-md border bg-code px-3.5 py-3 font-mono text-xs leading-normal">
-{`docker run --rm -v "$PWD":/src aquasec/trivy:0.58.1 fs --scanners "" --include-dev-deps --list-all-pkgs --format json /src > inventory.json
-curl -fsS -X POST ${window.location.origin}/api/v1/ingest \\
-  -H "Content-Type: application/json" \\
-  -H "Authorization: Bearer ${createdToken.token}" \\
-  -H "X-Commit: $(git rev-parse HEAD)" \\
-  --data-binary @inventory.json`}
-          </pre>
-          <Button variant="outline" size="sm" className="mt-2.5" onClick={() => setCreatedToken(null)}>
-            Got it, close
-          </Button>
-        </PaddedCard>
       )}
 
       {myProjects.length > 0 && (
@@ -171,7 +91,22 @@ curl -fsS -X POST ${window.location.origin}/api/v1/ingest \\
         {loading ? (
           <Empty>Loading projects...</Empty>
         ) : myProjects.length === 0 ? (
-          <Empty>No projects registered yet. Click "New project" to get started.</Empty>
+          <EmptyState
+            icon={<FolderPlusIcon />}
+            title="No projects yet"
+            action={
+              canCreate && (
+                <Button onClick={() => setCreating(true)}>
+                  <PlusIcon data-icon="inline-start" />
+                  Add your first project
+                </Button>
+              )
+            }
+          >
+            {canCreate
+              ? 'Add one project per repository you want to monitor. Warden lists its dependencies and flags the ones with known vulnerabilities.'
+              : "You don't have access to any project yet. Ask a maintainer or admin to add you to one."}
+          </EmptyState>
         ) : filteredProjects.length === 0 ? (
           <Empty>No projects match these filters.</Empty>
         ) : (

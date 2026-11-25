@@ -64,7 +64,7 @@ export function FindingRow({ finding: f, showProject, showOpenStatus, from }: Fi
           {expiresIn !== null && expiresIn <= 7 && <Tag tone="warn">Expires in {expiresIn}d</Tag>}
           {showStatus && <StatusTag status={f.status} />}
         </Chips>
-        <div>
+        <div className="tabular-nums">
           {showProject && `${getProject(f.project).name} · `}EPSS {(a.epss * 100).toFixed(1)}%
         </div>
       </RowSide>

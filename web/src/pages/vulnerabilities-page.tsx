@@ -3,11 +3,18 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import {
   ChevronDownIcon,
   ChevronRightIcon,
+  ClockAlertIcon,
   ExternalLinkIcon,
   FileTextIcon,
+  FlameIcon,
+  HistoryIcon,
   Link2Icon,
   MoreHorizontalIcon,
+  OctagonAlertIcon,
+  PlusIcon,
+  RadarIcon,
   SearchIcon,
+  ShieldAlertIcon,
   SparklesIcon,
   TerminalIcon,
 } from 'lucide-react'
@@ -24,11 +31,21 @@ import {
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ALL, FilterSelect } from '@/components/filter-select'
-import { Chips, Empty, Mono, Note, PageHeader, Stat, Stats, type BreadcrumbItem } from '@/components/page'
+import { Chips, Empty, EmptyState, Mono, Note, PageHeader, Stat, Stats, type BreadcrumbItem } from '@/components/page'
+import { NewProjectDialog } from '@/components/new-project-dialog'
 import { Segmented } from '@/components/segmented'
 import { KevTag, SeverityTag, SlaTag, StatusTag, Tag } from '@/components/tags'
 import { daysUntil } from '@/lib/dates'
-import { SEVERITY_LABEL, STATUS_LABEL, byPriority, getAdvisory, getProject, isStale, slaInfo } from '@/lib/domain'
+import {
+  SEVERITY_LABEL,
+  STATUS_LABEL,
+  byPriority,
+  getAdvisory,
+  getProject,
+  isMaintainerSomewhere,
+  isStale,
+  slaInfo,
+} from '@/lib/domain'
 import {
   buildLinearNewIssueUrl,
   buildPackageGroupIssueMarkdown,
@@ -88,7 +105,8 @@ function matches(x: Finding, f: Filters, q: string): boolean {
 }
 
 export function VulnerabilitiesPage() {
-  const { groups, myFindings, myProjects, loading, apiError } = useSession()
+  const { me, groups, myFindings, myProjects, loading, apiError } = useSession()
+  const [creating, setCreating] = useState(false)
   const { pathname, search } = useLocation()
   const [params, setParams] = useSearchParams()
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
@@ -142,193 +160,257 @@ export function VulnerabilitiesPage() {
     })
   }
 
+  const noProjects = !loading && myProjects.length === 0
+  const awaitingInventory = !loading && myProjects.length > 0 && myProjects.every((p) => !p.inventory)
+
   return (
     <>
       <PageHeader
         title="Vulnerabilities"
         sub="Prioritized by active exploitation (KEV), production risk (EPSS + severity), and dev dependencies last."
         actions={
-          <Segmented
-            value={filters.view}
-            onChange={(v) => setFilter('view', v)}
-            options={[
-              ['flat', 'List'],
-              ['grouped', 'By package'],
-            ]}
-          />
+          !noProjects && (
+            <Segmented
+              value={filters.view}
+              onChange={(v) => setFilter('view', v)}
+              options={[
+                ['flat', 'List'],
+                ['grouped', 'By package'],
+              ]}
+            />
+          )
         }
       />
+      <NewProjectDialog open={creating} onOpenChange={setCreating} />
       {apiError && (
         <Note tone="warn" className="mb-4">
           Unable to connect to the API ({apiError}). Make sure the backend is running at{' '}
           <code className="font-mono">http://localhost:3001</code>.
         </Note>
       )}
-      <Stats>
-        <Stat value={open.length} label="Open" />
-        <Stat value={kev} label="In CISA KEV" tone={kev ? 'danger' : 'default'} />
-        <Stat value={overdue} label="SLA overdue" tone={overdue ? 'danger' : 'default'} />
-        <Stat value={critical} label="Critical" tone={critical ? 'danger' : 'default'} />
-        <Stat value={stale} label="Stale inventory" tone={stale ? 'warn' : 'default'} />
-      </Stats>
+      {noProjects ? (
+        <Card className="py-0">
+          <GettingStarted canCreate={isMaintainerSomewhere(me)} onCreate={() => setCreating(true)} />
+        </Card>
+      ) : (
+        <>
+          {awaitingInventory && (
+            <Note>
+              Waiting for the first dependency inventory. Vulnerabilities appear here once a project sends its dependencies.{' '}
+              <Link
+                to={myProjects.length === 1 ? `/projects/${myProjects[0].id}/settings` : '/projects'}
+                className="font-medium text-primary hover:underline"
+              >
+                {myProjects.length === 1 ? 'Connect the project' : 'Go to projects'}
+              </Link>
+            </Note>
+          )}
+          <Stats>
+            <Stat value={open.length} label="Open" icon={<ShieldAlertIcon />} tone={open.length ? 'info' : 'default'} />
+            <Stat value={kev} label="In CISA KEV" icon={<FlameIcon />} tone={kev ? 'danger' : 'default'} />
+            <Stat value={overdue} label="SLA overdue" icon={<ClockAlertIcon />} tone={overdue ? 'danger' : 'default'} />
+            <Stat value={critical} label="Critical" icon={<OctagonAlertIcon />} tone={critical ? 'danger' : 'default'} />
+            <Stat value={stale} label="Stale inventory" icon={<HistoryIcon />} tone={stale ? 'warn' : 'default'} />
+          </Stats>
 
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <div className="relative min-w-47.5 flex-1">
-          <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            type="search"
-            aria-label="Search"
-            placeholder="Search package, CVE, or project"
-            value={filters.q}
-            onChange={(e) => setFilter('q', e.target.value)}
-            className="pl-8"
-          />
-        </div>
-        {myGroups.length > 1 && (
-          <FilterSelect
-            label="Client"
-            value={filters.group}
-            onChange={(v) => setFilter('group', v)}
-            options={[[ALL, 'All clients'], ...myGroups.map((g) => [g.id, g.name] as [string, string])]}
-          />
-        )}
-        <FilterSelect
-          label="Project"
-          value={filters.project}
-          onChange={(v) => setFilter('project', v)}
-          options={[[ALL, 'All projects'], ...availableProjects.map((p) => [p.id, p.name] as [string, string])]}
-        />
-        <FilterSelect
-          label="Severity"
-          value={filters.sev}
-          onChange={(v) => setFilter('sev', v)}
-          options={[[ALL, 'All severities'], ...Object.entries(SEVERITY_LABEL)]}
-        />
-        <FilterSelect
-          label="Scope"
-          value={filters.scope}
-          onChange={(v) => setFilter('scope', v)}
-          options={[
-            [ALL, 'Prod & dev'],
-            ['prod', 'Production only'],
-            ['dev', 'Dev only'],
-          ]}
-        />
-        <FilterSelect
-          label="SLA"
-          value={filters.sla}
-          onChange={(v) => setFilter('sla', v)}
-          options={[
-            [ALL, 'All SLAs'],
-            ['overdue', 'SLA overdue'],
-            ['soon', 'Overdue or ≤ 5d'],
-          ]}
-        />
-        <FilterSelect
-          label="Status"
-          value={filters.status}
-          onChange={(v) => setFilter('status', v)}
-          options={[[ALL, 'All statuses'], ...Object.entries(STATUS_LABEL)]}
-        />
-      </div>
-
-      <Card className="gap-0 overflow-hidden py-0">
-        {loading ? (
-          <Empty>Loading vulnerabilities...</Empty>
-        ) : totalItems === 0 ? (
-          <Empty>No vulnerabilities match these filters.</Empty>
-        ) : filters.view === 'flat' ? (
-          <Table className="text-[13px]">
-            <TableHeader className="bg-subtle">
-              <TableRow className="hover:bg-transparent">
-                <Th>Severity</Th>
-                <Th>Package & fix</Th>
-                <Th>Advisory</Th>
-                <Th>Project</Th>
-                <Th>Risk</Th>
-                <Th>SLA</Th>
-                {showStatusCol && <Th>Status</Th>}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {pagedFlat.map((f) => (
-                <FlatFindingRow key={f.id} finding={f} from={from} showStatus={showStatusCol} />
-              ))}
-            </TableBody>
-          </Table>
-        ) : (
-          <Table className="text-[13px]">
-            <TableHeader className="bg-subtle">
-              <TableRow className="hover:bg-transparent">
-                <Th className="w-8" />
-                <Th>Severity</Th>
-                <Th>Package & target fix</Th>
-                <Th>Advisories</Th>
-                <Th>Project</Th>
-                <Th>Risk</Th>
-                <Th>SLA</Th>
-                <Th className="text-right">Actions</Th>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {pagedGroups.map((g) => (
-                <GroupedPackageRows
-                  key={g.key}
-                  group={g}
-                  expanded={expanded.has(g.key)}
-                  onToggle={() => toggleGroup(g.key)}
-                  from={from}
-                />
-              ))}
-            </TableBody>
-          </Table>
-        )}
-
-        {totalItems > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t bg-subtle/40 px-4 py-2.5 text-xs text-muted-foreground">
-            <div>
-              Showing{' '}
-              <span className="font-medium text-foreground">
-                {startIdx + 1}–{endIdx}
-              </span>{' '}
-              of <span className="font-medium text-foreground">{totalItems}</span>{' '}
-              {filters.view === 'grouped' ? `packages (${list.length} vulnerabilities)` : 'vulnerabilities'}
-            </div>
-            <div className="flex items-center gap-2">
-              <FilterSelect
-                label="Per page"
-                value={String(pageSize)}
-                onChange={(v) => setFilter('pageSize', v)}
-                options={[
-                  ['25', '25 / page'],
-                  ['50', '50 / page'],
-                  ['100', '100 / page'],
-                ]}
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <div className="relative min-w-47.5 flex-1">
+              <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                type="search"
+                aria-label="Search"
+                placeholder="Search package, CVE, or project"
+                value={filters.q}
+                onChange={(e) => setFilter('q', e.target.value)}
+                className="pl-8"
               />
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={currentPage <= 1}
-                onClick={() => setFilter('page', String(currentPage - 1))}
-              >
-                Previous
-              </Button>
-              <span className="px-1 tabular-nums">
-                Page {currentPage} of {totalPages}
-              </span>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={currentPage >= totalPages}
-                onClick={() => setFilter('page', String(currentPage + 1))}
-              >
-                Next
-              </Button>
             </div>
+            {myGroups.length > 1 && (
+              <FilterSelect
+                label="Client"
+                value={filters.group}
+                onChange={(v) => setFilter('group', v)}
+                options={[[ALL, 'All clients'], ...myGroups.map((g) => [g.id, g.name] as [string, string])]}
+              />
+            )}
+            <FilterSelect
+              label="Project"
+              value={filters.project}
+              onChange={(v) => setFilter('project', v)}
+              options={[[ALL, 'All projects'], ...availableProjects.map((p) => [p.id, p.name] as [string, string])]}
+            />
+            <FilterSelect
+              label="Severity"
+              value={filters.sev}
+              onChange={(v) => setFilter('sev', v)}
+              options={[[ALL, 'All severities'], ...Object.entries(SEVERITY_LABEL)]}
+            />
+            <FilterSelect
+              label="Scope"
+              value={filters.scope}
+              onChange={(v) => setFilter('scope', v)}
+              options={[
+                [ALL, 'Prod & dev'],
+                ['prod', 'Production only'],
+                ['dev', 'Dev only'],
+              ]}
+            />
+            <FilterSelect
+              label="SLA"
+              value={filters.sla}
+              onChange={(v) => setFilter('sla', v)}
+              options={[
+                [ALL, 'All SLAs'],
+                ['overdue', 'SLA overdue'],
+                ['soon', 'Overdue or ≤ 5d'],
+              ]}
+            />
+            <FilterSelect
+              label="Status"
+              value={filters.status}
+              onChange={(v) => setFilter('status', v)}
+              options={[[ALL, 'All statuses'], ...Object.entries(STATUS_LABEL)]}
+            />
           </div>
-        )}
-      </Card>
+
+          <Card className="gap-0 overflow-hidden py-0">
+            {loading ? (
+              <Empty>Loading vulnerabilities...</Empty>
+            ) : totalItems === 0 ? (
+              <Empty>{awaitingInventory ? 'No inventory received yet.' : 'No vulnerabilities match these filters.'}</Empty>
+            ) : filters.view === 'flat' ? (
+              <Table className="text-[13px]">
+                <TableHeader className="bg-subtle">
+                  <TableRow className="hover:bg-transparent">
+                    <Th>Severity</Th>
+                    <Th>Package & fix</Th>
+                    <Th>Advisory</Th>
+                    <Th>Project</Th>
+                    <Th>Risk</Th>
+                    <Th>SLA</Th>
+                    {showStatusCol && <Th>Status</Th>}
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {pagedFlat.map((f) => (
+                    <FlatFindingRow key={f.id} finding={f} from={from} showStatus={showStatusCol} />
+                  ))}
+                </TableBody>
+              </Table>
+            ) : (
+              <Table className="text-[13px]">
+                <TableHeader className="bg-subtle">
+                  <TableRow className="hover:bg-transparent">
+                    <Th className="w-8" />
+                    <Th>Severity</Th>
+                    <Th>Package & target fix</Th>
+                    <Th>Advisories</Th>
+                    <Th>Project</Th>
+                    <Th>Risk</Th>
+                    <Th>SLA</Th>
+                    <Th className="text-right">Actions</Th>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {pagedGroups.map((g) => (
+                    <GroupedPackageRows
+                      key={g.key}
+                      group={g}
+                      expanded={expanded.has(g.key)}
+                      onToggle={() => toggleGroup(g.key)}
+                      from={from}
+                    />
+                  ))}
+                </TableBody>
+              </Table>
+            )}
+
+            {totalItems > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t bg-subtle/40 px-4 py-2.5 text-xs text-muted-foreground">
+                <div>
+                  Showing{' '}
+                  <span className="font-medium text-foreground">
+                    {startIdx + 1}–{endIdx}
+                  </span>{' '}
+                  of <span className="font-medium text-foreground">{totalItems}</span>{' '}
+                  {filters.view === 'grouped' ? `packages (${list.length} vulnerabilities)` : 'vulnerabilities'}
+                </div>
+                <div className="flex items-center gap-2">
+                  <FilterSelect
+                    label="Per page"
+                    value={String(pageSize)}
+                    onChange={(v) => setFilter('pageSize', v)}
+                    options={[
+                      ['25', '25 / page'],
+                      ['50', '50 / page'],
+                      ['100', '100 / page'],
+                    ]}
+                  />
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={currentPage <= 1}
+                    onClick={() => setFilter('page', String(currentPage - 1))}
+                  >
+                    Previous
+                  </Button>
+                  <span className="px-1 tabular-nums">
+                    Page {currentPage} of {totalPages}
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={currentPage >= totalPages}
+                    onClick={() => setFilter('page', String(currentPage + 1))}
+                  >
+                    Next
+                  </Button>
+                </div>
+              </div>
+            )}
+          </Card>
+        </>
+      )}
     </>
+  )
+}
+
+const ONBOARDING_STEPS = [
+  { title: 'Add a project', body: 'One per repository you want to monitor.' },
+  { title: 'Send its dependencies', body: 'From your CI with a project token, or let Warden pull the repository.' },
+  { title: 'Fix what matters first', body: 'Findings are ranked by active exploitation, EPSS and severity, and re-checked every cycle.' },
+]
+
+function GettingStarted({ canCreate, onCreate }: { canCreate: boolean; onCreate: () => void }) {
+  return (
+    <EmptyState
+      icon={<RadarIcon />}
+      title="Start monitoring your dependencies"
+      action={
+        canCreate && (
+          <Button size="lg" onClick={onCreate}>
+            <PlusIcon data-icon="inline-start" />
+            Add your first project
+          </Button>
+        )
+      }
+    >
+      <p className="mx-auto max-w-md">
+        Warden watches the open-source packages your projects depend on and flags the ones with known vulnerabilities.
+        {!canCreate && " You don't have access to any project yet. Ask a maintainer or admin to add you to one."}
+      </p>
+      <ol className="mt-5 grid gap-2.5 text-left sm:grid-cols-3">
+        {ONBOARDING_STEPS.map((step, i) => (
+          <li key={step.title} className="rounded-lg border bg-subtle/50 px-3 py-2.5">
+            <div className="mb-1.5 flex size-5 items-center justify-center rounded-full bg-brand-soft text-[11px] font-semibold text-primary">
+              {i + 1}
+            </div>
+            <div className="text-[12.5px] font-semibold text-foreground">{step.title}</div>
+            <div className="text-[12px] leading-snug">{step.body}</div>
+          </li>
+        ))}
+      </ol>
+    </EmptyState>
   )
 }
 

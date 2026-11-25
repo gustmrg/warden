@@ -157,6 +157,10 @@ export interface Source {
   sync: string
   info: string
   synced?: boolean
+  /** Quando o Warden consulta a fonte (as fontes são consultadas sob demanda, não sincronizadas). */
+  trigger?: string
+  /** Fonte consultada só como fallback: nunca ter sido usada é normal. */
+  fallback?: boolean
 }
 
 export interface LeakedSecret {

@@ -11,7 +11,7 @@ import {
 } from 'react'
 import { toast } from 'sonner'
 import {
-  fetchAlertConfigApi,
+  fetchAlertChannelsApi,
   fetchAuthMeApi,
   fetchDashboardData,
   linkFindingTicketApi,
@@ -106,8 +106,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
     void refresh()
     if (isMaintainerSomewhere(user)) {
-      fetchAlertConfigApi()
-        .then((res) => setAlertChannels(res.channels))
+      fetchAlertChannelsApi()
+        .then(setAlertChannels)
         .catch(() => {
           // mantém null: a tela de alertas refaz a busca e mostra o erro
         })

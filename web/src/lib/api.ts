@@ -214,30 +214,35 @@ export async function fetchDashboardData(): Promise<{
     {
       name: 'OSV.dev',
       role: 'Primary vulnerability database across ecosystems (npm, NuGet, PyPI, Go, Maven, Cargo, etc.)',
-      sync: syncByKey.has('osv') ? formatDateTime(syncByKey.get('osv')!.lastSyncedAt) : 'Not synced yet',
+      sync: syncByKey.has('osv') ? formatDateTime(syncByKey.get('osv')!.lastSyncedAt) : '',
       info: 'REST API (/v1/querybatch and /v1/vulns) · CC-BY-4.0 license',
       synced: syncByKey.has('osv'),
+      trigger: "Queried for a project's packages every time a project with an inventory is evaluated.",
     },
     {
       name: 'CISA KEV',
       role: 'Known Exploited Vulnerabilities catalog (active exploitation signal)',
-      sync: syncByKey.has('cisa_kev') ? formatDateTime(syncByKey.get('cisa_kev')!.lastSyncedAt) : 'Not synced yet',
+      sync: syncByKey.has('cisa_kev') ? formatDateTime(syncByKey.get('cisa_kev')!.lastSyncedAt) : '',
       info: syncByKey.get('cisa_kev')?.cursor ? `Catalog ${syncByKey.get('cisa_kev')!.cursor}` : 'Public JSON feed',
       synced: syncByKey.has('cisa_kev'),
+      trigger: 'Full catalog downloaded on every re-evaluation, once at least one project exists.',
     },
     {
       name: 'EPSS (FIRST.org)',
       role: '30-day exploitation probability score (indexed by CVE)',
-      sync: syncByKey.has('epss') ? formatDateTime(syncByKey.get('epss')!.lastSyncedAt) : 'Not synced yet',
+      sync: syncByKey.has('epss') ? formatDateTime(syncByKey.get('epss')!.lastSyncedAt) : '',
       info: 'api.first.org/data/v1/epss',
       synced: syncByKey.has('epss'),
+      trigger: 'Queried for the CVEs found in an evaluation. Stays unused until a vulnerability with a CVE shows up.',
     },
     {
       name: 'NVD',
       role: 'CVSS fallback (by CVE) when OSV has no severity for an advisory',
-      sync: syncByKey.has('nvd') ? formatDateTime(syncByKey.get('nvd')!.lastSyncedAt) : 'Not used yet',
+      sync: syncByKey.has('nvd') ? formatDateTime(syncByKey.get('nvd')!.lastSyncedAt) : '',
       info: 'services.nvd.nist.gov/rest/json/cves/2.0',
       synced: syncByKey.has('nvd'),
+      trigger: 'Optional fallback: only queried when OSV has no severity for an advisory. Never being used is normal.',
+      fallback: true,
     },
   ]
 
@@ -253,13 +258,15 @@ export async function fetchDashboardData(): Promise<{
 export async function createProjectApi(input: {
   name: string
   repoRef?: string
+  collectionMode?: 'push' | 'pull'
   scanIntervalHours?: 6 | 12 | 24
   staleAfterDays?: number
   privatePackagePatterns?: string[]
 }) {
   return request<{
     project: ApiProject
-    ingestToken: { id: string; name: string; tokenPrefix: string; token: string }
+    // null no modo pull: o Warden clona o repositório e não recebe uploads
+    ingestToken: { id: string; name: string; tokenPrefix: string; token: string } | null
   }>('/api/v1/projects', {
     method: 'POST',
     body: JSON.stringify(input),
@@ -360,12 +367,17 @@ export async function triggerSyncApi() {
 
 // --- Alertas ---
 
+export async function fetchAlertChannelsApi() {
+  const res = await request<{ channels: AlertChannel[] }>('/api/v1/alert-channels')
+  return res.channels
+}
+
 export async function fetchAlertConfigApi() {
-  const [channelRes, ruleRes] = await Promise.all([
-    request<{ channels: AlertChannel[] }>('/api/v1/alert-channels'),
+  const [channels, ruleRes] = await Promise.all([
+    fetchAlertChannelsApi(),
     request<{ rules: AlertRule[] }>('/api/v1/alert-rules'),
   ])
-  return { channels: channelRes.channels, rules: ruleRes.rules }
+  return { channels, rules: ruleRes.rules }
 }
 
 export async function createAlertChannelApi(input: { type: ChannelType; name: string; webhookUrl: string }) {

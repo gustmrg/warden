@@ -180,6 +180,7 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Name                   string   `json:"name"`
 		RepoRef                *string  `json:"repoRef"`
+		CollectionMode         *string  `json:"collectionMode"`
 		ScanIntervalHours      *int32   `json:"scanIntervalHours"`
 		StaleAfterDays         *int32   `json:"staleAfterDays"`
 		PrivatePackagePatterns []string `json:"privatePackagePatterns"`
@@ -196,6 +197,21 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 	if body.RepoRef != nil && len(*body.RepoRef) > 200 {
 		writeError(w, http.StatusBadRequest, "Payload inválido: repoRef excede 200 caracteres")
 		return
+	}
+
+	mode := sqlc.CollectionModePush
+	if body.CollectionMode != nil {
+		if *body.CollectionMode != "push" && *body.CollectionMode != "pull" {
+			writeError(w, http.StatusBadRequest, "Payload inválido: collectionMode deve ser push ou pull")
+			return
+		}
+		mode = sqlc.CollectionMode(*body.CollectionMode)
+	}
+	if mode == sqlc.CollectionModePull {
+		if _, ok := pull.ResolveRepoURL(body.RepoRef); !ok {
+			writeError(w, http.StatusBadRequest, "Modo pull exige um repositório no formato owner/repo (GitHub) ou uma URL https")
+			return
+		}
 	}
 
 	interval := int32(12)
@@ -237,10 +253,20 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		ScanIntervalHours:      interval,
 		StaleAfterDays:         &stale,
 		PrivatePackagePatterns: patterns,
+		CollectionMode:         mode,
 	})
 	if err != nil {
 		s.logger.Error("criar projeto", "error", err)
 		writeError(w, http.StatusInternalServerError, "Falha ao criar projeto")
+		return
+	}
+
+	// No modo pull o Warden clona o repositório e nunca recebe uploads; o token pode ser gerado depois se mudar para push
+	if mode == sqlc.CollectionModePull {
+		writeJSON(w, http.StatusCreated, map[string]any{
+			"project":     toProjectDTO(created, tenant.Group.Name),
+			"ingestToken": nil,
+		})
 		return
 	}
 
