@@ -35,6 +35,7 @@ The image is built on the host itself, so there is no registry to set up and no 
 ```bash
 git clone https://github.com/<owner>/warden.git
 cd warden
+git checkout "$(git describe --tags --abbrev=0)"   # deploy the latest release tag
 cp .env.example .env
 ```
 
@@ -94,9 +95,12 @@ When the dashboard is opened through a `*.ts.net` address, the CI workflow it ge
 
 ## Updating
 
+Releases are published as SemVer tags (`vX.Y.Z`) via the **Release** GitHub Actions workflow. To update the host to a new release (for example `v0.2.0`):
+
 ```bash
 cd warden
-git pull
+git fetch --tags
+git checkout v0.2.0
 docker compose -f compose.prod.yml up -d --build
 docker image prune -f     # optional: remove previous image layers
 docker builder prune -f   # optional: reclaim BuildKit cache (Node/Go build stages)
