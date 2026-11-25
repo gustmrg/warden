@@ -10,19 +10,23 @@ import {
   type SetStateAction,
 } from 'react'
 import { toast } from 'sonner'
-import { users } from '@/mocks/data'
-import { fetchAlertChannelsApi, fetchDashboardData, linkFindingTicketApi, triageFindingApi } from '@/lib/api'
-import { setRuntimeCatalog, visibleProjects } from '@/lib/domain'
+import {
+  fetchAlertChannelsApi,
+  fetchAuthMeApi,
+  fetchDashboardData,
+  linkFindingTicketApi,
+  logoutApi,
+  triageFindingApi,
+} from '@/lib/api'
+import { isMaintainerSomewhere, setRuntimeCatalog, visibleProjects } from '@/lib/domain'
 import type { AlertChannel, Finding, Group, Project, Source, User } from '@/types/domain'
 
 export type Decision = { status: 'accepted'; why: string; expires: string } | { status: 'na'; why: string }
 
-const STORAGE_KEY = 'warden-user'
-
 interface SessionContextValue {
   user: User | null
-  login: (id: string) => void
-  logout: () => void
+  authLoading: boolean
+  logout: () => Promise<void>
   groups: Group[]
   projects: Project[]
   findings: Finding[]
@@ -40,35 +44,36 @@ interface SessionContextValue {
 
 const SessionContext = createContext<SessionContextValue | null>(null)
 
-function readStoredUser(): User | null {
-  try {
-    const id = localStorage.getItem(STORAGE_KEY)
-    return users.find((u) => u.id === id) ?? users[0] ?? null
-  } catch {
-    return users[0] ?? null
-  }
-}
-
-function storeUser(id: string | null) {
-  try {
-    if (id) localStorage.setItem(STORAGE_KEY, id)
-    else localStorage.removeItem(STORAGE_KEY)
-  } catch {
-    // armazenamento indisponível
-  }
-}
-
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(readStoredUser)
+  const [user, setUser] = useState<User | null>(null)
+  const [authLoading, setAuthLoading] = useState(true)
   const [groups, setGroups] = useState<Group[]>([])
   const [projects, setProjects] = useState<Project[]>([])
   const [findings, setFindings] = useState<Finding[]>([])
   const [sources, setSources] = useState<Source[]>([])
   const [alertChannels, setAlertChannels] = useState<AlertChannel[] | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(false)
   const [apiError, setApiError] = useState<string | null>(null)
 
+  useEffect(() => {
+    let active = true
+    fetchAuthMeApi()
+      .then((me) => {
+        if (active) setUser(me)
+      })
+      .catch(() => {
+        if (active) setUser(null)
+      })
+      .finally(() => {
+        if (active) setAuthLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
   const refresh = useCallback(async () => {
+    setLoading(true)
     try {
       const data = await fetchDashboardData()
       setRuntimeCatalog({
@@ -90,24 +95,31 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
+    if (!user) {
+      setGroups([])
+      setProjects([])
+      setFindings([])
+      setSources([])
+      setAlertChannels(null)
+      setLoading(false)
+      return
+    }
     void refresh()
-  }, [refresh])
+    if (isMaintainerSomewhere(user)) {
+      fetchAlertChannelsApi()
+        .then(setAlertChannels)
+        .catch(() => {
+          // mantém null: a tela de alertas refaz a busca e mostra o erro
+        })
+    }
+  }, [user, refresh])
 
-  useEffect(() => {
-    fetchAlertChannelsApi()
-      .then(setAlertChannels)
-      .catch(() => {
-        // mantém null: a tela de alertas refaz a busca e mostra o erro
-      })
-  }, [])
-
-  const login = (id: string) => {
-    storeUser(id)
-    setUser(users.find((u) => u.id === id) ?? null)
-  }
-
-  const logout = () => {
-    storeUser(null)
+  const logout = async () => {
+    try {
+      await logoutApi()
+    } catch {
+      // limpa estado local mesmo se a requisição falhar
+    }
     setUser(null)
   }
 
@@ -162,7 +174,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     <SessionContext.Provider
       value={{
         user,
-        login,
+        authLoading,
         logout,
         groups,
         projects,
@@ -191,12 +203,12 @@ function useSessionContext() {
 
 /** Estado de autenticação; o usuário pode ser nulo. Para a tela de login e o guard de rotas. */
 export function useAuth() {
-  const { user, login, logout } = useSessionContext()
-  return { user, login, logout }
+  const { user, authLoading, logout } = useSessionContext()
+  return { user, authLoading, logout }
 }
 
 /** Sessão do usuário logado. Só pode ser usado dentro das rotas protegidas. */
-export function useSession(): Omit<SessionContextValue, 'user' | 'login' | 'logout'> & {
+export function useSession(): Omit<SessionContextValue, 'user' | 'authLoading' | 'logout'> & {
   me: User
   myProjects: Project[]
   myFindings: Finding[]

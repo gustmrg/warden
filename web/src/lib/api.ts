@@ -8,9 +8,14 @@ import type {
   Group,
   Project,
   ProjectDependency,
+  ProjectMember,
   ProjectToken,
+  Role,
+  RoleAssignment,
   Severity,
   Source,
+  User,
+  UserAPIToken,
 } from '@/types/domain'
 import { formatDateTime } from '@/lib/dates'
 
@@ -18,6 +23,7 @@ const API_BASE = ''
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
+    credentials: 'include',
     ...init,
     headers: {
       ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
@@ -124,19 +130,27 @@ export async function fetchDashboardData(): Promise<{
   advisories: Record<string, Advisory>
   sources: Source[]
 }> {
-  const [projRes, findRes, srcRes] = await Promise.all([
+  const [groupRes, projRes, findRes, srcRes] = await Promise.all([
+    request<{ groups: Array<{ id: string; name: string }> }>('/api/v1/groups'),
     request<{ projects: ApiProject[] }>('/api/v1/projects'),
     request<{ findings: ApiFinding[] }>('/api/v1/findings?status=all'),
     request<{ sources: ApiSource[] }>('/api/v1/sources'),
   ])
 
   const groupMap = new Map<string, Group>()
+  for (const g of groupRes.groups) {
+    groupMap.set(g.id, {
+      id: g.id,
+      name: g.name === 'Pessoal' ? 'Personal' : g.name,
+      compliance: '',
+    })
+  }
   const projects: Project[] = projRes.projects.map((p) => {
     if (!groupMap.has(p.groupId)) {
       groupMap.set(p.groupId, {
         id: p.groupId,
         name: p.groupName === 'Pessoal' ? 'Personal' : (p.groupName ?? 'Personal'),
-        compliance: 'Local pilot',
+        compliance: '',
       })
     }
     return {
@@ -390,4 +404,130 @@ export async function createAlertRuleApi(input: Omit<AlertRule, 'id' | 'createdA
 
 export async function deleteAlertRuleApi(id: string) {
   return request<{ deleted: boolean }>(`/api/v1/alert-rules/${id}`, { method: 'DELETE' })
+}
+
+// --- Auth, Members & Personal API Tokens ---
+
+interface ApiRoleAssignment {
+  id: string
+  role: Role
+  scopeType: 'organization' | 'group' | 'project'
+  scopeId: string
+}
+
+interface ApiUser {
+  id: string
+  email: string
+  name: string
+  avatarUrl: string | null
+  initials: string
+  lastLoginAt: string | null
+  createdAt: string
+  roles: ApiRoleAssignment[]
+}
+
+function mapRoleAssignment(r: ApiRoleAssignment): RoleAssignment {
+  if (r.scopeType === 'organization') {
+    return { assignmentId: r.id, role: r.role, scope: 'org' }
+  }
+  return { assignmentId: r.id, role: r.role, scope: r.scopeType, id: r.scopeId }
+}
+
+function mapUser(u: ApiUser): User {
+  return {
+    id: u.id,
+    initials: u.initials,
+    name: u.name || u.email,
+    email: u.email,
+    avatarUrl: u.avatarUrl,
+    lastLoginAt: u.lastLoginAt,
+    roles: (u.roles ?? []).map(mapRoleAssignment),
+  }
+}
+
+export async function fetchAuthProvidersApi() {
+  return request<{ google: boolean }>('/api/v1/auth/providers')
+}
+
+export async function fetchAuthMeApi(): Promise<User | null> {
+  const res = await fetch(`${API_BASE}/api/v1/auth/me`, { credentials: 'include' })
+  if (res.status === 401) return null
+  if (!res.ok) {
+    throw new Error(`API error (${res.status})`)
+  }
+  const data = (await res.json()) as { user: ApiUser }
+  return mapUser(data.user)
+}
+
+export async function logoutApi() {
+  await request<{ ok: boolean }>('/api/v1/auth/logout', { method: 'POST' })
+}
+
+export async function fetchMembersApi(): Promise<User[]> {
+  const res = await request<{ members: ApiUser[] }>('/api/v1/members')
+  return res.members.map(mapUser)
+}
+
+export async function inviteMemberApi(input: {
+  email: string
+  name?: string
+  role: Role
+  scopeType: 'organization' | 'group' | 'project'
+  scopeId?: string
+}): Promise<User> {
+  const res = await request<{ member: ApiUser }>('/api/v1/members', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+  return mapUser(res.member)
+}
+
+export async function deleteMemberApi(id: string) {
+  return request<{ deleted: boolean }>(`/api/v1/members/${id}`, { method: 'DELETE' })
+}
+
+export async function upsertMemberRoleApi(
+  userId: string,
+  input: { role: Role; scopeType: 'organization' | 'group' | 'project'; scopeId?: string },
+) {
+  return request<{ role: ApiRoleAssignment }>(`/api/v1/members/${userId}/roles`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+export async function deleteMemberRoleApi(userId: string, roleId: string) {
+  return request<{ deleted: boolean }>(`/api/v1/members/${userId}/roles/${roleId}`, { method: 'DELETE' })
+}
+
+export async function fetchProjectMembersApi(projectId: string): Promise<ProjectMember[]> {
+  const res = await request<{ members: ProjectMember[] }>(`/api/v1/projects/${projectId}/members`)
+  return res.members
+}
+
+export async function addProjectMemberApi(projectId: string, input: { email: string; role: 'maintainer' | 'reader' }) {
+  return request<{ role: ApiRoleAssignment }>(`/api/v1/projects/${projectId}/members`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+export async function fetchMyTokensApi(): Promise<UserAPIToken[]> {
+  const res = await request<{ tokens: UserAPIToken[] }>('/api/v1/me/tokens')
+  return res.tokens
+}
+
+export async function createMyTokenApi(input: {
+  name: string
+  scopes: ('read' | 'write')[]
+  expiresInDays?: number
+}) {
+  return request<{ token: string; record: UserAPIToken }>('/api/v1/me/tokens', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+export async function revokeMyTokenApi(id: string) {
+  return request<{ revoked: boolean }>(`/api/v1/me/tokens/${id}`, { method: 'DELETE' })
 }

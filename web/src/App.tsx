@@ -1,5 +1,6 @@
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router'
 import { AppLayout } from '@/components/layout/app-layout'
+import { Spinner } from '@/components/ui/spinner'
 import { AlertsPage } from '@/pages/alerts-page'
 import { FindingPage } from '@/pages/finding/finding-page'
 import { LoginPage, type LoginRedirectState } from '@/pages/login-page'
@@ -7,15 +8,20 @@ import { MembersPage } from '@/pages/members-page'
 import { ProjectPage } from '@/pages/project/project-page'
 import { ProjectsPage } from '@/pages/projects-page'
 import { VulnerabilitiesPage } from '@/pages/vulnerabilities-page'
-import { ReportsPage } from '@/pages/reports-page'
-import { SecretsPage } from '@/pages/secrets-page'
 import { SettingsPage } from '@/pages/settings-page'
 import { SourcesPage } from '@/pages/sources-page'
 import { useAuth } from '@/providers/session'
 
 function RequireAuth() {
-  const { user } = useAuth()
+  const { user, authLoading } = useAuth()
   const { pathname, search } = useLocation()
+  if (authLoading) {
+    return (
+      <div className="flex min-h-full items-center justify-center p-8 text-muted-foreground">
+        <Spinner className="size-5" />
+      </div>
+    )
+  }
   if (!user) {
     const state: LoginRedirectState = { from: pathname + search }
     return <Navigate to="/login" replace state={state} />
@@ -34,8 +40,6 @@ export default function App() {
           <Route path="vulnerabilities/:id" element={<FindingPage />} />
           <Route path="projects" element={<ProjectsPage />} />
           <Route path="projects/:id/:tab?" element={<ProjectPage />} />
-          <Route path="reports" element={<ReportsPage />} />
-          <Route path="secrets" element={<SecretsPage />} />
           <Route path="alerts" element={<AlertsPage />} />
           <Route path="members" element={<MembersPage />} />
           <Route path="sources" element={<SourcesPage />} />

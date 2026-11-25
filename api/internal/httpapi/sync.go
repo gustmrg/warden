@@ -30,6 +30,10 @@ func (s *Server) handleListSources(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleTriggerSync(w http.ResponseWriter, r *http.Request) {
+	if p, ok := principalFromContext(r.Context()); ok && !p.IsMaintainerSomewhere() {
+		writeError(w, http.StatusForbidden, "Sem permissão para disparar sincronização")
+		return
+	}
 	results, err := s.evaluator.EvaluateAllProjects(r.Context(), nil)
 	if err != nil {
 		s.logger.Error("sincronização manual falhou", "error", err)

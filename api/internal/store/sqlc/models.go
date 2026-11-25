@@ -140,6 +140,49 @@ func (ns NullFindingStatus) Value() (driver.Value, error) {
 	return string(ns.FindingStatus), nil
 }
 
+type RoleScopeType string
+
+const (
+	RoleScopeTypeOrganization RoleScopeType = "organization"
+	RoleScopeTypeGroup        RoleScopeType = "group"
+	RoleScopeTypeProject      RoleScopeType = "project"
+)
+
+func (e *RoleScopeType) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = RoleScopeType(s)
+	case string:
+		*e = RoleScopeType(s)
+	default:
+		return fmt.Errorf("unsupported scan type for RoleScopeType: %T", src)
+	}
+	return nil
+}
+
+type NullRoleScopeType struct {
+	RoleScopeType RoleScopeType `json:"role_scope_type"`
+	Valid         bool          `json:"valid"` // Valid is true if RoleScopeType is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullRoleScopeType) Scan(value interface{}) error {
+	if value == nil {
+		ns.RoleScopeType, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.RoleScopeType.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullRoleScopeType) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.RoleScopeType), nil
+}
+
 type Severity string
 
 const (
@@ -185,6 +228,49 @@ func (ns NullSeverity) Value() (driver.Value, error) {
 	return string(ns.Severity), nil
 }
 
+type UserRole string
+
+const (
+	UserRoleAdmin      UserRole = "admin"
+	UserRoleMaintainer UserRole = "maintainer"
+	UserRoleReader     UserRole = "reader"
+)
+
+func (e *UserRole) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = UserRole(s)
+	case string:
+		*e = UserRole(s)
+	default:
+		return fmt.Errorf("unsupported scan type for UserRole: %T", src)
+	}
+	return nil
+}
+
+type NullUserRole struct {
+	UserRole UserRole `json:"user_role"`
+	Valid    bool     `json:"valid"` // Valid is true if UserRole is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullUserRole) Scan(value interface{}) error {
+	if value == nil {
+		ns.UserRole, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.UserRole.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullUserRole) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.UserRole), nil
+}
+
 type Advisory struct {
 	ID          uuid.UUID  `json:"id"`
 	CanonicalID string     `json:"canonical_id"`
@@ -226,6 +312,16 @@ type AlertRule struct {
 	CreatedAt        time.Time  `json:"created_at"`
 }
 
+type AppUser struct {
+	ID             uuid.UUID  `json:"id"`
+	OrganizationID uuid.UUID  `json:"organization_id"`
+	Email          string     `json:"email"`
+	Name           string     `json:"name"`
+	AvatarUrl      *string    `json:"avatar_url"`
+	CreatedAt      time.Time  `json:"created_at"`
+	LastLoginAt    *time.Time `json:"last_login_at"`
+}
+
 type ClientGroup struct {
 	ID                  uuid.UUID `json:"id"`
 	OrganizationID      uuid.UUID `json:"organization_id"`
@@ -261,6 +357,7 @@ type FindingEvent struct {
 	ToStatus       *FindingStatus `json:"to_status"`
 	Note           *string        `json:"note"`
 	CreatedAt      time.Time      `json:"created_at"`
+	ActorUserID    *uuid.UUID     `json:"actor_user_id"`
 }
 
 type IngestToken struct {
@@ -320,6 +417,16 @@ type Project struct {
 	CreatedAt              time.Time      `json:"created_at"`
 }
 
+type RoleAssignment struct {
+	ID             uuid.UUID     `json:"id"`
+	OrganizationID uuid.UUID     `json:"organization_id"`
+	UserID         uuid.UUID     `json:"user_id"`
+	Role           UserRole      `json:"role"`
+	ScopeType      RoleScopeType `json:"scope_type"`
+	ScopeID        uuid.UUID     `json:"scope_id"`
+	CreatedAt      time.Time     `json:"created_at"`
+}
+
 type Snapshot struct {
 	ID             uuid.UUID `json:"id"`
 	OrganizationID uuid.UUID `json:"organization_id"`
@@ -343,4 +450,35 @@ type SourceSync struct {
 	Source       string    `json:"source"`
 	LastSyncedAt time.Time `json:"last_synced_at"`
 	Cursor       *string   `json:"cursor"`
+}
+
+type UserApiToken struct {
+	ID          uuid.UUID  `json:"id"`
+	UserID      uuid.UUID  `json:"user_id"`
+	Name        string     `json:"name"`
+	TokenPrefix string     `json:"token_prefix"`
+	TokenHash   string     `json:"token_hash"`
+	Scopes      []string   `json:"scopes"`
+	ExpiresAt   *time.Time `json:"expires_at"`
+	RevokedAt   *time.Time `json:"revoked_at"`
+	LastUsedAt  *time.Time `json:"last_used_at"`
+	CreatedAt   time.Time  `json:"created_at"`
+}
+
+type UserIdentity struct {
+	ID              uuid.UUID `json:"id"`
+	UserID          uuid.UUID `json:"user_id"`
+	Provider        string    `json:"provider"`
+	ProviderSubject string    `json:"provider_subject"`
+	CreatedAt       time.Time `json:"created_at"`
+}
+
+type UserSession struct {
+	ID         uuid.UUID `json:"id"`
+	UserID     uuid.UUID `json:"user_id"`
+	TokenHash  string    `json:"token_hash"`
+	ExpiresAt  time.Time `json:"expires_at"`
+	CreatedAt  time.Time `json:"created_at"`
+	LastSeenAt time.Time `json:"last_seen_at"`
+	UserAgent  *string   `json:"user_agent"`
 }

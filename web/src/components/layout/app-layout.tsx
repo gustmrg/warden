@@ -2,16 +2,13 @@ import { useEffect, useRef, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import {
   BellIcon,
-  ChartColumnIcon,
   DatabaseIcon,
   FolderIcon,
-  LockIcon,
   ListOrderedIcon,
   UsersIcon,
   type LucideIcon,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { SoonTag } from '@/components/tags'
 import { UserMenu } from '@/components/layout/user-menu'
 import { WardenLogo } from '@/components/layout/warden-logo'
 import { isAdmin, isMaintainerSomewhere } from '@/lib/domain'
@@ -41,8 +38,6 @@ export function AppLayout() {
   const monitoring: NavItem[] = [
     { to: '/vulnerabilities', label: 'Vulnerabilities', icon: ListOrderedIcon, badge: openCount ? <NavCount value={openCount} /> : null, alsoActiveOn: '/vulnerabilities' },
     { to: '/projects', label: 'Projects', icon: FolderIcon },
-    { to: '/reports', label: 'Reports', icon: ChartColumnIcon },
-    { to: '/secrets', label: 'Secrets', icon: LockIcon, badge: <SoonTag className="ml-auto" /> },
   ]
   const config: NavItem[] = [
     ...(isMaintainerSomewhere(me) ? [{ to: '/alerts', label: 'Alerts', icon: BellIcon }] : []),

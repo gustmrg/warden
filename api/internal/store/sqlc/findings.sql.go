@@ -80,13 +80,14 @@ func (q *Queries) CreateFinding(ctx context.Context, arg CreateFindingParams) (u
 }
 
 const createFindingEvent = `-- name: CreateFindingEvent :exec
-INSERT INTO finding_event (organization_id, finding_id, event_type, from_status, to_status, note)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO finding_event (organization_id, finding_id, actor_user_id, event_type, from_status, to_status, note)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 `
 
 type CreateFindingEventParams struct {
 	OrganizationID uuid.UUID      `json:"organization_id"`
 	FindingID      uuid.UUID      `json:"finding_id"`
+	ActorUserID    *uuid.UUID     `json:"actor_user_id"`
 	EventType      string         `json:"event_type"`
 	FromStatus     *FindingStatus `json:"from_status"`
 	ToStatus       *FindingStatus `json:"to_status"`
@@ -97,6 +98,7 @@ func (q *Queries) CreateFindingEvent(ctx context.Context, arg CreateFindingEvent
 	_, err := q.db.Exec(ctx, createFindingEvent,
 		arg.OrganizationID,
 		arg.FindingID,
+		arg.ActorUserID,
 		arg.EventType,
 		arg.FromStatus,
 		arg.ToStatus,
@@ -274,25 +276,38 @@ func (q *Queries) ListActiveFindingPackageIDsByProject(ctx context.Context, proj
 }
 
 const listFindingEventsByFindingIDDesc = `-- name: ListFindingEventsByFindingIDDesc :many
-SELECT id, organization_id, finding_id, event_type, from_status, to_status, note, created_at
+SELECT id, organization_id, finding_id, actor_user_id, event_type, from_status, to_status, note, created_at
 FROM finding_event
 WHERE finding_id = $1
 ORDER BY created_at DESC
 `
 
-func (q *Queries) ListFindingEventsByFindingIDDesc(ctx context.Context, findingID uuid.UUID) ([]FindingEvent, error) {
+type ListFindingEventsByFindingIDDescRow struct {
+	ID             uuid.UUID      `json:"id"`
+	OrganizationID uuid.UUID      `json:"organization_id"`
+	FindingID      uuid.UUID      `json:"finding_id"`
+	ActorUserID    *uuid.UUID     `json:"actor_user_id"`
+	EventType      string         `json:"event_type"`
+	FromStatus     *FindingStatus `json:"from_status"`
+	ToStatus       *FindingStatus `json:"to_status"`
+	Note           *string        `json:"note"`
+	CreatedAt      time.Time      `json:"created_at"`
+}
+
+func (q *Queries) ListFindingEventsByFindingIDDesc(ctx context.Context, findingID uuid.UUID) ([]ListFindingEventsByFindingIDDescRow, error) {
 	rows, err := q.db.Query(ctx, listFindingEventsByFindingIDDesc, findingID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []FindingEvent{}
+	items := []ListFindingEventsByFindingIDDescRow{}
 	for rows.Next() {
-		var i FindingEvent
+		var i ListFindingEventsByFindingIDDescRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.OrganizationID,
 			&i.FindingID,
+			&i.ActorUserID,
 			&i.EventType,
 			&i.FromStatus,
 			&i.ToStatus,
@@ -310,25 +325,38 @@ func (q *Queries) ListFindingEventsByFindingIDDesc(ctx context.Context, findingI
 }
 
 const listFindingEventsByFindingIDs = `-- name: ListFindingEventsByFindingIDs :many
-SELECT id, organization_id, finding_id, event_type, from_status, to_status, note, created_at
+SELECT id, organization_id, finding_id, actor_user_id, event_type, from_status, to_status, note, created_at
 FROM finding_event
 WHERE finding_id = ANY($1::uuid[])
 ORDER BY created_at ASC
 `
 
-func (q *Queries) ListFindingEventsByFindingIDs(ctx context.Context, findingIds []uuid.UUID) ([]FindingEvent, error) {
+type ListFindingEventsByFindingIDsRow struct {
+	ID             uuid.UUID      `json:"id"`
+	OrganizationID uuid.UUID      `json:"organization_id"`
+	FindingID      uuid.UUID      `json:"finding_id"`
+	ActorUserID    *uuid.UUID     `json:"actor_user_id"`
+	EventType      string         `json:"event_type"`
+	FromStatus     *FindingStatus `json:"from_status"`
+	ToStatus       *FindingStatus `json:"to_status"`
+	Note           *string        `json:"note"`
+	CreatedAt      time.Time      `json:"created_at"`
+}
+
+func (q *Queries) ListFindingEventsByFindingIDs(ctx context.Context, findingIds []uuid.UUID) ([]ListFindingEventsByFindingIDsRow, error) {
 	rows, err := q.db.Query(ctx, listFindingEventsByFindingIDs, findingIds)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []FindingEvent{}
+	items := []ListFindingEventsByFindingIDsRow{}
 	for rows.Next() {
-		var i FindingEvent
+		var i ListFindingEventsByFindingIDsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.OrganizationID,
 			&i.FindingID,
+			&i.ActorUserID,
 			&i.EventType,
 			&i.FromStatus,
 			&i.ToStatus,

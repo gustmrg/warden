@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"warden/api/internal/alerts"
+	"warden/api/internal/auth"
 	"warden/api/internal/crypto"
 	"warden/api/internal/evaluator"
 	"warden/api/internal/ingest"
@@ -15,6 +16,7 @@ import (
 type Server struct {
 	store      *store.Store
 	secrets    *crypto.SecretBox
+	auth       *auth.Service
 	ingest     *ingest.Service
 	evaluator  *evaluator.Service
 	pull       *pull.Service
@@ -26,6 +28,7 @@ type Server struct {
 func NewServer(
 	st *store.Store,
 	secrets *crypto.SecretBox,
+	authSvc *auth.Service,
 	ing *ingest.Service,
 	eval *evaluator.Service,
 	pullSvc *pull.Service,
@@ -39,6 +42,7 @@ func NewServer(
 	return &Server{
 		store:      st,
 		secrets:    secrets,
+		auth:       authSvc,
 		ingest:     ing,
 		evaluator:  eval,
 		pull:       pullSvc,
@@ -51,38 +55,59 @@ func NewServer(
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 
+	// Público
 	mux.HandleFunc("GET /health", s.handleHealth)
+	mux.HandleFunc("GET /api/v1/auth/providers", s.handleAuthProviders)
+	mux.HandleFunc("GET /api/v1/auth/google/start", s.handleGoogleStart)
+	mux.HandleFunc("GET /api/v1/auth/google/callback", s.handleGoogleCallback)
+	mux.HandleFunc("POST /api/v1/auth/logout", s.handleAuthLogout)
 
-	// Projects
-	mux.HandleFunc("GET /api/v1/projects", s.handleListProjects)
-	mux.HandleFunc("POST /api/v1/projects", s.handleCreateProject)
-	mux.HandleFunc("GET /api/v1/projects/{id}", s.handleGetProject)
-	mux.HandleFunc("PATCH /api/v1/projects/{id}", s.handleUpdateProject)
-	mux.HandleFunc("POST /api/v1/projects/{id}/collect", s.handleCollectProject)
-	mux.HandleFunc("GET /api/v1/projects/{id}/dependencies", s.handleListProjectDependencies)
-	mux.HandleFunc("POST /api/v1/projects/{id}/tokens", s.handleCreateProjectToken)
-	mux.HandleFunc("DELETE /api/v1/projects/{id}/tokens/{tokenId}", s.handleRevokeProjectToken)
-
-	// Ingest
+	// Ingest CI (autenticado via ingest_token de projeto)
 	mux.HandleFunc("POST /api/v1/ingest", s.handleIngest)
 
+	// Sessão / Tokens pessoais
+	mux.HandleFunc("GET /api/v1/auth/me", s.requireAuth(s.handleAuthMe))
+	mux.HandleFunc("GET /api/v1/me/tokens", s.requireAuth(s.handleListMyTokens))
+	mux.HandleFunc("POST /api/v1/me/tokens", s.requireAuth(s.handleCreateMyToken))
+	mux.HandleFunc("DELETE /api/v1/me/tokens/{id}", s.requireAuth(s.handleRevokeMyToken))
+
+	// Grupos & Membros (RBAC)
+	mux.HandleFunc("GET /api/v1/groups", s.requireAuth(s.handleListGroups))
+	mux.HandleFunc("GET /api/v1/members", s.requireAuth(s.handleListMembers))
+	mux.HandleFunc("POST /api/v1/members", s.requireAuth(s.handleInviteMember))
+	mux.HandleFunc("DELETE /api/v1/members/{id}", s.requireAuth(s.handleDeleteMember))
+	mux.HandleFunc("POST /api/v1/members/{id}/roles", s.requireAuth(s.handleUpsertMemberRole))
+	mux.HandleFunc("DELETE /api/v1/members/{id}/roles/{roleId}", s.requireAuth(s.handleDeleteMemberRole))
+
+	// Projects
+	mux.HandleFunc("GET /api/v1/projects", s.requireAuth(s.handleListProjects))
+	mux.HandleFunc("POST /api/v1/projects", s.requireAuth(s.handleCreateProject))
+	mux.HandleFunc("GET /api/v1/projects/{id}", s.requireAuth(s.handleGetProject))
+	mux.HandleFunc("PATCH /api/v1/projects/{id}", s.requireAuth(s.handleUpdateProject))
+	mux.HandleFunc("POST /api/v1/projects/{id}/collect", s.requireAuth(s.handleCollectProject))
+	mux.HandleFunc("GET /api/v1/projects/{id}/dependencies", s.requireAuth(s.handleListProjectDependencies))
+	mux.HandleFunc("GET /api/v1/projects/{id}/members", s.requireAuth(s.handleListProjectMembers))
+	mux.HandleFunc("POST /api/v1/projects/{id}/members", s.requireAuth(s.handleAddProjectMember))
+	mux.HandleFunc("POST /api/v1/projects/{id}/tokens", s.requireAuth(s.handleCreateProjectToken))
+	mux.HandleFunc("DELETE /api/v1/projects/{id}/tokens/{tokenId}", s.requireAuth(s.handleRevokeProjectToken))
+
 	// Findings
-	mux.HandleFunc("GET /api/v1/findings", s.handleListFindings)
-	mux.HandleFunc("GET /api/v1/findings/{id}", s.handleGetFinding)
-	mux.HandleFunc("PATCH /api/v1/findings/{id}", s.handlePatchFinding)
+	mux.HandleFunc("GET /api/v1/findings", s.requireAuth(s.handleListFindings))
+	mux.HandleFunc("GET /api/v1/findings/{id}", s.requireAuth(s.handleGetFinding))
+	mux.HandleFunc("PATCH /api/v1/findings/{id}", s.requireAuth(s.handlePatchFinding))
 
 	// Sync / Sources
-	mux.HandleFunc("GET /api/v1/sources", s.handleListSources)
-	mux.HandleFunc("POST /api/v1/sync", s.handleTriggerSync)
+	mux.HandleFunc("GET /api/v1/sources", s.requireAuth(s.handleListSources))
+	mux.HandleFunc("POST /api/v1/sync", s.requireAuth(s.handleTriggerSync))
 
 	// Alerts
-	mux.HandleFunc("GET /api/v1/alert-channels", s.handleListAlertChannels)
-	mux.HandleFunc("POST /api/v1/alert-channels", s.handleCreateAlertChannel)
-	mux.HandleFunc("POST /api/v1/alert-channels/{id}/test", s.handleTestAlertChannel)
-	mux.HandleFunc("DELETE /api/v1/alert-channels/{id}", s.handleDeleteAlertChannel)
-	mux.HandleFunc("GET /api/v1/alert-rules", s.handleListAlertRules)
-	mux.HandleFunc("POST /api/v1/alert-rules", s.handleCreateAlertRule)
-	mux.HandleFunc("DELETE /api/v1/alert-rules/{id}", s.handleDeleteAlertRule)
+	mux.HandleFunc("GET /api/v1/alert-channels", s.requireAuth(s.handleListAlertChannels))
+	mux.HandleFunc("POST /api/v1/alert-channels", s.requireAuth(s.handleCreateAlertChannel))
+	mux.HandleFunc("POST /api/v1/alert-channels/{id}/test", s.requireAuth(s.handleTestAlertChannel))
+	mux.HandleFunc("DELETE /api/v1/alert-channels/{id}", s.requireAuth(s.handleDeleteAlertChannel))
+	mux.HandleFunc("GET /api/v1/alert-rules", s.requireAuth(s.handleListAlertRules))
+	mux.HandleFunc("POST /api/v1/alert-rules", s.requireAuth(s.handleCreateAlertRule))
+	mux.HandleFunc("DELETE /api/v1/alert-rules/{id}", s.requireAuth(s.handleDeleteAlertRule))
 
 	if s.webDistDir != "" {
 		mux.Handle("/", spaHandler(s.webDistDir))

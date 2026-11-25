@@ -40,3 +40,7 @@ sql:
             go_type:
               type: "string"
               slice: true
+          - column: "user_api_token.scopes"
+            go_type:
+              type: "string"
+              slice: true

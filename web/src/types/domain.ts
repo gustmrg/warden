@@ -30,15 +30,39 @@ export interface Project {
 }
 
 export type RoleAssignment =
-  | { role: Role; scope: 'org' }
-  | { role: Role; scope: 'group' | 'project'; id: string }
+  | { assignmentId?: string; role: Role; scope: 'org' }
+  | { assignmentId?: string; role: Role; scope: 'group' | 'project'; id: string }
 
 export interface User {
   id: string
   initials: string
   name: string
   email: string
+  avatarUrl?: string | null
+  lastLoginAt?: string | null
   roles: RoleAssignment[]
+}
+
+export interface ProjectMember {
+  userId: string
+  name: string
+  email: string
+  avatarUrl?: string | null
+  initials: string
+  role: Role
+  scopeType: 'organization' | 'group' | 'project'
+  roleId: string
+}
+
+export interface UserAPIToken {
+  id: string
+  name: string
+  tokenPrefix: string
+  scopes: ('read' | 'write')[]
+  expiresAt: string | null
+  revokedAt: string | null
+  lastUsedAt: string | null
+  createdAt: string
 }
 
 export interface Advisory {

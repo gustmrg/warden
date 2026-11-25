@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"warden/api/internal/alerts"
+	"warden/api/internal/auth"
 	"warden/api/internal/crypto"
 	"warden/api/internal/evaluator"
 	"warden/api/internal/ingest"
@@ -103,9 +104,39 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 	ingestSvc := ingest.NewService(st, evalSvc)
 	pullSvc := pull.NewService(st, ingestSvc, "")
 
-	srv := NewServer(st, secrets, ingestSvc, evalSvc, pullSvc, alertSvc, "", nil)
+	authSvc := auth.NewService(st, auth.Options{
+		BootstrapAdminEmail: "admin@test.local",
+		AllowedDomains:      []string{"test.local"},
+	})
+	adminUser, err := authSvc.CompleteOIDCLogin(ctx, auth.ProviderGoogle, auth.OIDCClaims{
+		Subject:       "google-sub-admin",
+		Email:         "admin@test.local",
+		EmailVerified: true,
+		Name:          "Admin Test",
+	})
+	if err != nil {
+		t.Fatalf("bootstrap admin login: %v", err)
+	}
+	sessionToken, _, err := authSvc.CreateSession(ctx, adminUser.ID, "test-agent")
+	if err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+	authedClient := &http.Client{}
+	doAuthed := func(req *http.Request) (*http.Response, error) {
+		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sessionToken})
+		return authedClient.Do(req)
+	}
+
+	srv := NewServer(st, secrets, authSvc, ingestSvc, evalSvc, pullSvc, alertSvc, "", nil)
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
+
+	// 0. Unauthenticated request to /api/v1/projects returns 401
+	unauthResp, err := http.Get(ts.URL + "/api/v1/projects")
+	if err != nil || unauthResp.StatusCode != 401 {
+		t.Fatalf("expected 401 for unauthenticated request, got %v %v", unauthResp, err)
+	}
+	unauthResp.Body.Close()
 
 	// 1. Health
 	resp, err := http.Get(ts.URL + "/health")
@@ -115,7 +146,9 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 	resp.Body.Close()
 
 	// 2. Create project
-	resp, err = http.Post(ts.URL+"/api/v1/projects", "application/json", strings.NewReader(`{"name":"payments-api","repoRef":"org/payments-api"}`))
+	createProjReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/projects", strings.NewReader(`{"name":"payments-api","repoRef":"org/payments-api"}`))
+	createProjReq.Header.Set("Content-Type", "application/json")
+	resp, err = doAuthed(createProjReq)
 	if err != nil || resp.StatusCode != 201 {
 		t.Fatalf("create project failed: %v %v", resp, err)
 	}
@@ -180,7 +213,8 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 	resp.Body.Close()
 
 	// 5. List findings -> 1 critical KEV finding
-	resp, err = http.Get(ts.URL + "/api/v1/findings")
+	listFindingsReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/findings", nil)
+	resp, err = doAuthed(listFindingsReq)
 	if err != nil || resp.StatusCode != 200 {
 		t.Fatalf("list findings failed: %v %v", resp, err)
 	}
@@ -212,21 +246,22 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 	// 6. Link ticket + triage finding
 	findingID := findingsResp.Findings[0].ID
 	patchTicket, _ := http.NewRequest(http.MethodPatch, ts.URL+"/api/v1/findings/"+findingID, bytes.NewBufferString(`{"externalIssueUrl":"https://linear.app/team/ENG-42","decidedBy":"dev"}`))
-	resp, err = http.DefaultClient.Do(patchTicket)
+	resp, err = doAuthed(patchTicket)
 	if err != nil || resp.StatusCode != 200 {
 		t.Fatalf("link ticket failed: %v %v", resp, err)
 	}
 	resp.Body.Close()
 
 	patchTriage, _ := http.NewRequest(http.MethodPatch, ts.URL+"/api/v1/findings/"+findingID, bytes.NewBufferString(`{"status":"accepted","justification":"Mitigado por WAF temporariamente","acceptedExpiresAt":"2027-01-01T00:00:00Z","decidedBy":"ana"}`))
-	resp, err = http.DefaultClient.Do(patchTriage)
+	resp, err = doAuthed(patchTriage)
 	if err != nil || resp.StatusCode != 200 {
 		t.Fatalf("triage failed: %v %v", resp, err)
 	}
 	resp.Body.Close()
 
 	// 7. Dependencies endpoint
-	resp, err = http.Get(ts.URL + "/api/v1/projects/" + createdProj.Project.ID + "/dependencies")
+	depsReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/projects/"+createdProj.Project.ID+"/dependencies", nil)
+	resp, err = doAuthed(depsReq)
 	if err != nil || resp.StatusCode != 200 {
 		t.Fatalf("dependencies failed: %v %v", resp, err)
 	}
@@ -246,7 +281,8 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 	}
 
 	// 8. List projects shows latest snapshot + primary ecosystem
-	resp, err = http.Get(ts.URL + "/api/v1/projects")
+	projsReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/projects", nil)
+	resp, err = doAuthed(projsReq)
 	if err != nil || resp.StatusCode != 200 {
 		t.Fatalf("list projects failed: %v %v", resp, err)
 	}
