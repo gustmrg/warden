@@ -1,0 +1,35 @@
+# Deploy de produção (Raspberry Pi): docker compose -f compose.prod.yml up -d --build
+# O Postgres não publica porta; a API só escuta em loopback e é exposta na tailnet via `tailscale serve`.
+name: warden
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: warden
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
+      POSTGRES_DB: warden
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U warden -d warden"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: .
+    image: warden:local
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://warden:${POSTGRES_PASSWORD}@postgres:5432/warden
+    ports:
+      - "127.0.0.1:${WARDEN_PORT:-3001}:3001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata:
