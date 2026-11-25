@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { useLocation, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
+import { CircleCheckIcon, ShieldAlertIcon, ShieldCheckIcon, TimerIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -59,10 +60,15 @@ export function ReportsPage() {
       />
 
       <Stats>
-        <Stat value={openProd.length} label="Open in production" />
-        <Stat value={`${slaPct}%`} label="Within SLA" tone={slaPct < 80 ? 'danger' : 'ok'} />
-        <Stat value="11 days" label="Mean time to remediate" />
-        <Stat value={accepted.length} label={`Accepted risks (${expiringSoon} expiring)`} tone={expiringSoon ? 'warn' : 'default'} />
+        <Stat value={openProd.length} label="Open in production" icon={<ShieldAlertIcon />} />
+        <Stat value={`${slaPct}%`} label="Within SLA" icon={<CircleCheckIcon />} tone={slaPct < 80 ? 'danger' : 'ok'} />
+        <Stat value="11 days" label="Mean time to remediate" icon={<TimerIcon />} />
+        <Stat
+          value={accepted.length}
+          label={`Accepted risks (${expiringSoon} expiring)`}
+          icon={<ShieldCheckIcon />}
+          tone={expiringSoon ? 'warn' : 'default'}
+        />
       </Stats>
 
       <SectionTitle>Summary by client</SectionTitle>

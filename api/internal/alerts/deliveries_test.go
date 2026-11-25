@@ -104,6 +104,7 @@ func TestAlertDeliveriesIntegration(t *testing.T) {
 		ScanIntervalHours:      12,
 		StaleAfterDays:         &stale,
 		PrivatePackagePatterns: []string{},
+		CollectionMode:         sqlc.CollectionModePush,
 	})
 	if err != nil {
 		t.Fatal(err)

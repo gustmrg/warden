@@ -63,17 +63,35 @@ export function Stats({ children }: { children: ReactNode }) {
 }
 
 const STAT_TONES = {
-  default: '',
-  danger: 'border-danger-border [&_b]:text-danger-text',
-  warn: 'border-warn-border [&_b]:text-warn-text',
-  ok: '[&_b]:text-ok-text',
+  default: { card: 'bg-card', icon: 'bg-subtle text-muted-foreground' },
+  info: { card: 'border-info-border bg-info-soft [&_b]:text-info-text', icon: 'bg-info-text/10 text-info-text' },
+  danger: { card: 'border-danger-border bg-danger-soft [&_b]:text-danger-text', icon: 'bg-danger-text/10 text-danger-text' },
+  warn: { card: 'border-warn-border bg-warn-soft [&_b]:text-warn-text', icon: 'bg-warn-text/10 text-warn-text' },
+  ok: { card: 'border-ok-border bg-ok-soft [&_b]:text-ok-text', icon: 'bg-ok-text/10 text-ok-text' },
 }
 
-export function Stat({ value, label, tone = 'default' }: { value: ReactNode; label: ReactNode; tone?: keyof typeof STAT_TONES }) {
+export function Stat({
+  value,
+  label,
+  icon,
+  tone = 'default',
+}: {
+  value: ReactNode
+  label: ReactNode
+  icon?: ReactNode
+  tone?: keyof typeof STAT_TONES
+}) {
   return (
-    <div className={cn('rounded-lg border bg-card px-3.5 py-3 shadow-xs', STAT_TONES[tone])}>
-      <b className="mb-0.5 block text-2xl leading-tight font-bold tracking-tight">{value}</b>
-      <span className="text-xs text-muted-foreground">{label}</span>
+    <div className={cn('flex items-start gap-3 rounded-lg border px-3.5 py-3 shadow-xs', STAT_TONES[tone].card)}>
+      <div className="min-w-0 flex-1">
+        <b className="mb-0.5 block text-2xl leading-tight font-bold tracking-tight">{value}</b>
+        <span className="text-xs text-muted-foreground">{label}</span>
+      </div>
+      {icon && (
+        <div className={cn('flex size-8 shrink-0 items-center justify-center rounded-md [&_svg]:size-4', STAT_TONES[tone].icon)}>
+          {icon}
+        </div>
+      )}
     </div>
   )
 }
@@ -139,6 +157,17 @@ export function Mono({ className, ...props }: ComponentProps<'span'>) {
 
 export function Empty({ children }: { children: ReactNode }) {
   return <div className="px-5 py-8.5 text-center text-muted-foreground">{children}</div>
+}
+
+export function EmptyState({ icon, title, children, action }: { icon: ReactNode; title: ReactNode; children?: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center px-6 py-11 text-center">
+      <div className="mb-3.5 flex size-11 items-center justify-center rounded-full bg-brand-soft text-primary [&_svg]:size-5">{icon}</div>
+      <h2 className="mb-1 text-[15px] font-semibold">{title}</h2>
+      {children && <div className="max-w-xl text-[13px] text-muted-foreground">{children}</div>}
+      {action && <div className="mt-4.5">{action}</div>}
+    </div>
+  )
 }
 
 export function Chips({ className, ...props }: ComponentProps<'div'>) {

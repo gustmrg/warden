@@ -15,9 +15,9 @@ import (
 const createProject = `-- name: CreateProject :one
 INSERT INTO project (
     organization_id, group_id, name, repo_ref,
-    scan_interval_hours, stale_after_days, private_package_patterns
+    scan_interval_hours, stale_after_days, private_package_patterns, collection_mode
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 RETURNING
     id, organization_id, group_id, name, collection_mode,
     scan_interval_hours, stale_after_days, private_package_patterns,
@@ -25,13 +25,14 @@ RETURNING
 `
 
 type CreateProjectParams struct {
-	OrganizationID         uuid.UUID `json:"organization_id"`
-	GroupID                uuid.UUID `json:"group_id"`
-	Name                   string    `json:"name"`
-	RepoRef                *string   `json:"repo_ref"`
-	ScanIntervalHours      int32     `json:"scan_interval_hours"`
-	StaleAfterDays         *int32    `json:"stale_after_days"`
-	PrivatePackagePatterns []string  `json:"private_package_patterns"`
+	OrganizationID         uuid.UUID      `json:"organization_id"`
+	GroupID                uuid.UUID      `json:"group_id"`
+	Name                   string         `json:"name"`
+	RepoRef                *string        `json:"repo_ref"`
+	ScanIntervalHours      int32          `json:"scan_interval_hours"`
+	StaleAfterDays         *int32         `json:"stale_after_days"`
+	PrivatePackagePatterns []string       `json:"private_package_patterns"`
+	CollectionMode         CollectionMode `json:"collection_mode"`
 }
 
 func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (Project, error) {
@@ -43,6 +44,7 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		arg.ScanIntervalHours,
 		arg.StaleAfterDays,
 		arg.PrivatePackagePatterns,
+		arg.CollectionMode,
 	)
 	var i Project
 	err := row.Scan(
