@@ -69,7 +69,7 @@ func run(logger *slog.Logger) error {
 		sources.NewNVDClient(httpClient, cfg.NVDAPIKey),
 		alertSvc,
 	)
-	ingestSvc := ingest.NewService(st, evalSvc)
+	ingestSvc := ingest.NewService(st, evalSvc, alertSvc)
 	pullSvc := pull.NewService(st, ingestSvc, secrets, cfg.GitHubToken)
 
 	authSvc := auth.NewService(st, auth.Options{

@@ -29,6 +29,13 @@ type ProjectAlertInput struct {
 	NewFindings    []AlertFinding
 }
 
+type SecretAlertInput struct {
+	ProjectID      uuid.UUID
+	OrganizationID uuid.UUID
+	ProjectName    string
+	Secrets        []AlertSecret
+}
+
 type Service struct {
 	store        *store.Store
 	secrets      *crypto.SecretBox
@@ -144,19 +151,76 @@ func (s *Service) buildMessage(input ProjectAlertInput, rules []sqlc.ListAlertRu
 
 // EnqueueProjectAlerts grava entregas pendentes dentro da mesma transação da avaliação.
 func (s *Service) EnqueueProjectAlerts(ctx context.Context, q *sqlc.Queries, input ProjectAlertInput) error {
-	pid := input.ProjectID
-	rows, err := q.ListAlertRulesForProjectOrOrg(ctx, sqlc.ListAlertRulesForProjectOrOrgParams{
-		OrganizationID: input.OrganizationID,
-		ProjectID:      &pid,
-	})
+	channelOrder, byChannel, err := activeRulesByChannel(ctx, q, input.OrganizationID, input.ProjectID)
+	if err != nil {
+		return err
+	}
+	for _, chID := range channelOrder {
+		if err := insertDelivery(ctx, q, chID, input.ProjectID, s.buildMessage(input, byChannel[chID])); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// EnqueueSecretAlerts notifies every channel with an active rule for the
+// project. Exposed secrets skip severity filters: they always alert immediately.
+func (s *Service) EnqueueSecretAlerts(ctx context.Context, q *sqlc.Queries, input SecretAlertInput) error {
+	if len(input.Secrets) == 0 {
+		return nil
+	}
+	channelOrder, _, err := activeRulesByChannel(ctx, q, input.OrganizationID, input.ProjectID)
 	if err != nil {
 		return err
 	}
 
-	// Regras do projeto sobrescrevem as da organização.
+	secrets := slices.Clone(input.Secrets)
+	slices.SortStableFunc(secrets, func(a, b AlertSecret) int {
+		return verifiedRank(b.Verified) - verifiedRank(a.Verified)
+	})
+	msg := &AlertMessage{
+		Kind: "new_secrets",
+		Project: &AlertProject{
+			Name: input.ProjectName,
+			URL:  s.webURL("/secrets?projectId=" + input.ProjectID.String()),
+		},
+		Secrets: secrets,
+	}
+	for _, chID := range channelOrder {
+		if err := insertDelivery(ctx, q, chID, input.ProjectID, msg); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// verifiedRank orders live credentials first, then unverified, then inactive.
+func verifiedRank(v *bool) int {
+	switch {
+	case v == nil:
+		return 1
+	case *v:
+		return 2
+	default:
+		return 0
+	}
+}
+
+// activeRulesByChannel groups the rules that apply to a project by channel,
+// in a stable order. Project rules override the organization defaults.
+func activeRulesByChannel(ctx context.Context, q *sqlc.Queries, orgID, projectID uuid.UUID) ([]uuid.UUID, map[uuid.UUID][]sqlc.ListAlertRulesForProjectOrOrgRow, error) {
+	pid := projectID
+	rows, err := q.ListAlertRulesForProjectOrOrg(ctx, sqlc.ListAlertRulesForProjectOrOrgParams{
+		OrganizationID: orgID,
+		ProjectID:      &pid,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+
 	projectRows := make([]sqlc.ListAlertRulesForProjectOrOrgRow, 0)
 	for _, r := range rows {
-		if r.RuleProjectID != nil && *r.RuleProjectID == input.ProjectID {
+		if r.RuleProjectID != nil && *r.RuleProjectID == projectID {
 			projectRows = append(projectRows, r)
 		}
 	}
@@ -165,7 +229,6 @@ func (s *Service) EnqueueProjectAlerts(ctx context.Context, q *sqlc.Queries, inp
 		activeRows = projectRows
 	}
 
-	// Agrupa por canal mantendo ordem estável.
 	byChannel := make(map[uuid.UUID][]sqlc.ListAlertRulesForProjectOrOrgRow)
 	channelOrder := make([]uuid.UUID, 0)
 	for _, r := range activeRows {
@@ -174,25 +237,22 @@ func (s *Service) EnqueueProjectAlerts(ctx context.Context, q *sqlc.Queries, inp
 		}
 		byChannel[r.ChannelID] = append(byChannel[r.ChannelID], r)
 	}
+	return channelOrder, byChannel, nil
+}
 
-	for _, chID := range channelOrder {
-		msg := s.buildMessage(input, byChannel[chID])
-		if msg == nil {
-			continue
-		}
-		raw, err := json.Marshal(msg)
-		if err != nil {
-			return err
-		}
-		if err := q.InsertAlertDelivery(ctx, sqlc.InsertAlertDeliveryParams{
-			ChannelID: chID,
-			ProjectID: input.ProjectID,
-			Message:   raw,
-		}); err != nil {
-			return err
-		}
+func insertDelivery(ctx context.Context, q *sqlc.Queries, channelID, projectID uuid.UUID, msg *AlertMessage) error {
+	if msg == nil {
+		return nil
 	}
-	return nil
+	raw, err := json.Marshal(msg)
+	if err != nil {
+		return err
+	}
+	return q.InsertAlertDelivery(ctx, sqlc.InsertAlertDeliveryParams{
+		ChannelID: channelID,
+		ProjectID: projectID,
+		Message:   raw,
+	})
 }
 
 func (s *Service) SendToChannel(ctx context.Context, channelType sqlc.ChannelType, encryptedWebhook string, msg AlertMessage) error {

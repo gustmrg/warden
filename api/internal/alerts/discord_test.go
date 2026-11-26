@@ -113,3 +113,42 @@ func TestDiscordPayloadMaxFifteenFindings(t *testing.T) {
 		t.Fatalf("unexpected footer: %+v", embed.Footer)
 	}
 }
+
+func TestDiscordPayloadSecrets(t *testing.T) {
+	live, inactive := true, false
+	render := func(secrets []AlertSecret) DiscordEmbed {
+		return ToDiscordPayload(AlertMessage{
+			Kind:    "new_secrets",
+			Project: &AlertProject{Name: "api"},
+			Secrets: secrets,
+		}).Embeds[0]
+	}
+
+	embed := render([]AlertSecret{
+		{RuleID: "aws-access-key", File: "deploy.sh", Line: 8, Verified: &live},
+		{RuleID: "generic-api-key", File: "src/a.ts", Verified: &inactive},
+		{RuleID: "slack-token", File: strings.Repeat("d/", 100) + "conf.yml", Line: 3},
+	})
+	lines := strings.Split(embed.Description, "\n")
+	if len(lines) != 4 || lines[0] != "**[ATIVO]** `aws-access-key` em `deploy.sh:8`" ||
+		lines[1] != "**[INATIVO]** `generic-api-key` em `src/a.ts`" ||
+		!strings.HasPrefix(lines[2], "**[NÃO VERIFICADO]** `slack-token` em `…") || !strings.HasSuffix(lines[2], "/conf.yml:3`") ||
+		!strings.HasPrefix(lines[3], "Rotacione") {
+		t.Fatalf("unexpected description:\n%s", embed.Description)
+	}
+	if embed.Color != colorCritical || embed.Footer != nil {
+		t.Fatalf("unexpected color/footer: %x %+v", embed.Color, embed.Footer)
+	}
+
+	many := make([]AlertSecret, 17)
+	for i := range many {
+		many[i] = AlertSecret{RuleID: "rule", File: "f"}
+	}
+	embed = render(many)
+	if n := len(strings.Split(embed.Description, "\n")); n != 16 {
+		t.Fatalf("got %d lines, want 15 secrets + hint", n)
+	}
+	if embed.Color != colorHigh || embed.Footer == nil || embed.Footer.Text != "+2 outros no painel" {
+		t.Fatalf("unexpected color/footer: %x %+v", embed.Color, embed.Footer)
+	}
+}

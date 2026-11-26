@@ -261,7 +261,7 @@ docker compose -f compose.prod.yml up -d
 
 ## API Reference
 
-Except for `/health`, `/api/v1/auth/*` and `/api/v1/ingest`, every endpoint requires a session cookie or a personal API token (`Authorization: Bearer wdn_u_…`), and results are limited by the caller's roles.
+Except for `/health`, `/api/v1/auth/*` and `/api/v1/ingest*`, every endpoint requires a session cookie or a personal API token (`Authorization: Bearer wdn_u_…`), and results are limited by the caller's roles.
 
 | Method | Endpoint | Description |
 | --- | --- | --- |
@@ -287,6 +287,12 @@ Except for `/health`, `/api/v1/auth/*` and `/api/v1/ingest`, every endpoint requ
 | `GET` | `/api/v1/findings` | List prioritized findings (filter by `projectId`, `status`, `severity`, `isDev`, `inKev`, `search`) |
 | `GET` | `/api/v1/findings/:id` | Get finding details and audit trail |
 | `PATCH` | `/api/v1/findings/:id` | Triage a finding (`accepted`, `not_applicable`, or reopen to `open`) |
+| `POST` | `/api/v1/ingest/secrets` | Upload a sanitized secret scan report: findings with HMAC fingerprints, never secret values (project token as Bearer) |
+| `GET` `POST` | `/api/v1/secret-key` | Show the organization's fingerprint key version, or generate a new key that is returned once (admin) |
+| `GET` | `/api/v1/secret-findings` | List leaked secrets, live credentials first (filter by `projectId`, `status` = `open`, `rotated`, `false_positive` or `all`) |
+| `GET` | `/api/v1/secret-findings/:id` | Get a leaked secret, its audit trail, and the other projects where the same credential appears |
+| `PATCH` | `/api/v1/secret-findings/:id` | Mark a secret `rotated` (also closes it in related projects), `false_positive` (optionally adding an exception), or reopen it |
+| `GET` `POST` `DELETE` | `/api/v1/projects/:id/secret-exceptions` | Manage per-project secret exceptions (`path` glob, `rule` ID or `fingerprint`) |
 | `GET` | `/api/v1/reports/summary` | Executive report for the projects you maintain (optional `groupId` for one client); requires `maintainer` or `admin` |
 | `GET` | `/api/v1/reports/export` | Download the executive report (`format=csv` or `pdf`, optional `groupId`) |
 | `GET` | `/api/v1/events` | Server-Sent Events stream for live dashboard updates |

@@ -102,7 +102,7 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 	nvdClient := sources.NewNVDClient(httpClient, "")
 	alertSvc := alerts.NewService(st, secrets, "https://warden.local", alerts.NewDiscordProvider(httpClient), nil)
 	evalSvc := evaluator.NewService(st, osvClient, kevClient, epssClient, nvdClient, alertSvc)
-	ingestSvc := ingest.NewService(st, evalSvc)
+	ingestSvc := ingest.NewService(st, evalSvc, alertSvc)
 	pullSvc := pull.NewService(st, ingestSvc, secrets, "")
 
 	authSvc := auth.NewService(st, auth.Options{
@@ -587,4 +587,7 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 		t.Fatalf("delete unused git credential failed: %v %v", resp, err)
 	}
 	resp.Body.Close()
+
+	// 10. Leaked secrets reported by CI scanners
+	testSecretFindings(t, ts.URL, st, doAuthed, readerSession, createdProj.IngestToken.Token)
 }

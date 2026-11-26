@@ -236,9 +236,65 @@ func ToDiscordPayload(message AlertMessage) DiscordPayload {
 		}
 		payload.Embeds = []DiscordEmbed{embed}
 		return payload
+
+	case "new_secrets":
+		const rotateHint = "Rotacione as credenciais: apagar o commit não basta."
+		shown := make([]string, 0, min(len(message.Secrets), discordMaxLines)+1)
+		length := utf8.RuneCountInString(rotateHint)
+		color := colorHigh
+		for _, sec := range message.Secrets {
+			if sec.Verified != nil && *sec.Verified {
+				color = colorCritical
+			}
+			if len(shown) == discordMaxLines {
+				continue
+			}
+			line := secretLine(sec)
+			added := utf8.RuneCountInString(line) + 1
+			if length+added > discordMaxDescription {
+				continue
+			}
+			shown = append(shown, line)
+			length += added
+		}
+		hidden := len(message.Secrets) - len(shown)
+		embed := DiscordEmbed{
+			Title:       fmt.Sprintf("Segredos expostos em %s", message.Project.Name),
+			Description: strings.Join(append(shown, rotateHint), "\n"),
+			Color:       color,
+		}
+		if message.Project.URL != nil {
+			embed.URL = *message.Project.URL
+		}
+		if hidden > 0 {
+			embed.Footer = &DiscordEmbedFooter{Text: fmt.Sprintf("+%d outros no painel", hidden)}
+		}
+		payload.Embeds = []DiscordEmbed{embed}
+		return payload
 	}
 
 	return payload
+}
+
+const discordMaxSecretPath = 120
+
+func secretLine(s AlertSecret) string {
+	tag := "NÃO VERIFICADO"
+	if s.Verified != nil {
+		tag = "INATIVO"
+		if *s.Verified {
+			tag = "ATIVO"
+		}
+	}
+	// Keep the end of long paths: the file name is the useful part.
+	location := s.File
+	if runes := []rune(location); len(runes) > discordMaxSecretPath {
+		location = "…" + string(runes[len(runes)-discordMaxSecretPath+1:])
+	}
+	if s.Line > 0 {
+		location = fmt.Sprintf("%s:%d", location, s.Line)
+	}
+	return fmt.Sprintf("**[%s]** `%s` em `%s`", tag, s.RuleID, location)
 }
 
 func (p *DiscordProvider) Send(ctx context.Context, targetURL string, message AlertMessage) error {

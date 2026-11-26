@@ -1,15 +1,15 @@
 -- name: GetFirstOrganization :one
-SELECT id, name, default_sla_days_json, created_at
+SELECT id, name, default_sla_days_json, created_at, secret_key_version, secret_key_created_at
 FROM organization
 LIMIT 1;
 
 -- name: CreateOrganization :one
 INSERT INTO organization (name)
 VALUES ($1)
-RETURNING id, name, default_sla_days_json, created_at;
+RETURNING id, name, default_sla_days_json, created_at, secret_key_version, secret_key_created_at;
 
 -- name: GetOrganizationByID :one
-SELECT id, name, default_sla_days_json, created_at
+SELECT id, name, default_sla_days_json, created_at, secret_key_version, secret_key_created_at
 FROM organization
 WHERE id = $1
 LIMIT 1;
