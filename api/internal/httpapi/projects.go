@@ -26,6 +26,7 @@ type projectDTO struct {
 	StaleAfterDays         *int32              `json:"staleAfterDays"`
 	PrivatePackagePatterns []string            `json:"privatePackagePatterns"`
 	RepoRef                *string             `json:"repoRef"`
+	GitCredentialID        *uuid.UUID          `json:"gitCredentialId"`
 	LastEvaluatedAt        *time.Time          `json:"lastEvaluatedAt"`
 	CreatedAt              time.Time           `json:"createdAt"`
 	GroupName              string              `json:"groupName,omitempty"`
@@ -79,6 +80,7 @@ func toProjectDTO(p sqlc.Project, groupName string) projectDTO {
 		StaleAfterDays:         p.StaleAfterDays,
 		PrivatePackagePatterns: patterns,
 		RepoRef:                p.RepoRef,
+		GitCredentialID:        p.GitCredentialID,
 		LastEvaluatedAt:        p.LastEvaluatedAt,
 		CreatedAt:              p.CreatedAt,
 		GroupName:              groupName,
@@ -125,6 +127,7 @@ func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
 			StaleAfterDays:         row.StaleAfterDays,
 			PrivatePackagePatterns: patterns,
 			RepoRef:                row.RepoRef,
+			GitCredentialID:        row.GitCredentialID,
 			LastEvaluatedAt:        row.LastEvaluatedAt,
 			CreatedAt:              row.CreatedAt,
 			GroupName:              row.GroupName,
@@ -180,6 +183,7 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Name                   string   `json:"name"`
 		RepoRef                *string  `json:"repoRef"`
+		GitCredentialID        *string  `json:"gitCredentialId"`
 		CollectionMode         *string  `json:"collectionMode"`
 		ScanIntervalHours      *int32   `json:"scanIntervalHours"`
 		StaleAfterDays         *int32   `json:"staleAfterDays"`
@@ -245,11 +249,33 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var gitCredentialID *uuid.UUID
+	if body.GitCredentialID != nil && strings.TrimSpace(*body.GitCredentialID) != "" {
+		cid, err := uuid.Parse(strings.TrimSpace(*body.GitCredentialID))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "Credencial Git inválida")
+			return
+		}
+		if _, err := s.store.Queries.GetGitCredentialByIDAndOrg(ctx, sqlc.GetGitCredentialByIDAndOrgParams{
+			ID:             cid,
+			OrganizationID: tenant.Organization.ID,
+		}); errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusBadRequest, "Credencial Git não encontrada")
+			return
+		} else if err != nil {
+			s.logger.Error("buscar credencial git", "error", err)
+			writeError(w, http.StatusInternalServerError, "Falha ao criar projeto")
+			return
+		}
+		gitCredentialID = &cid
+	}
+
 	created, err := s.store.Queries.CreateProject(ctx, sqlc.CreateProjectParams{
 		OrganizationID:         tenant.Organization.ID,
 		GroupID:                tenant.Group.ID,
 		Name:                   body.Name,
 		RepoRef:                body.RepoRef,
+		GitCredentialID:        gitCredentialID,
 		ScanIntervalHours:      interval,
 		StaleAfterDays:         &stale,
 		PrivatePackagePatterns: patterns,
@@ -389,6 +415,7 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Name                   *string                `json:"name"`
 		RepoRef                optionalNullableString `json:"repoRef"`
+		GitCredentialID        optionalNullableString `json:"gitCredentialId"`
 		CollectionMode         *string                `json:"collectionMode"`
 		ScanIntervalHours      *int32                 `json:"scanIntervalHours"`
 		StaleAfterDays         *int32                 `json:"staleAfterDays"`
@@ -431,6 +458,31 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		repoRef = body.RepoRef.Value
+	}
+
+	gitCredentialID := current.GitCredentialID
+	if body.GitCredentialID.Set {
+		if body.GitCredentialID.Value == nil || strings.TrimSpace(*body.GitCredentialID.Value) == "" {
+			gitCredentialID = nil
+		} else {
+			cid, err := uuid.Parse(strings.TrimSpace(*body.GitCredentialID.Value))
+			if err != nil {
+				writeError(w, http.StatusBadRequest, "Credencial Git inválida")
+				return
+			}
+			if _, err := s.store.Queries.GetGitCredentialByIDAndOrg(ctx, sqlc.GetGitCredentialByIDAndOrgParams{
+				ID:             cid,
+				OrganizationID: current.OrganizationID,
+			}); errors.Is(err, pgx.ErrNoRows) {
+				writeError(w, http.StatusBadRequest, "Credencial Git não encontrada")
+				return
+			} else if err != nil {
+				s.logger.Error("buscar credencial git", "error", err)
+				writeError(w, http.StatusInternalServerError, "Erro ao atualizar projeto")
+				return
+			}
+			gitCredentialID = &cid
+		}
 	}
 
 	mode := current.CollectionMode
@@ -480,6 +532,7 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 		ID:                     id,
 		Name:                   name,
 		RepoRef:                repoRef,
+		GitCredentialID:        gitCredentialID,
 		CollectionMode:         mode,
 		ScanIntervalHours:      interval,
 		StaleAfterDays:         stale,

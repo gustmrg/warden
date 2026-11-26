@@ -70,7 +70,7 @@ func run(logger *slog.Logger) error {
 		alertSvc,
 	)
 	ingestSvc := ingest.NewService(st, evalSvc)
-	pullSvc := pull.NewService(st, ingestSvc, cfg.GitHubToken)
+	pullSvc := pull.NewService(st, ingestSvc, secrets, cfg.GitHubToken)
 
 	// Scheduler periódico (coleta pull + reavaliação de todos os projetos)
 	schedulerDone := make(chan struct{})

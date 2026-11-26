@@ -19,6 +19,7 @@ import {
   RowTitle,
   SectionTitle,
 } from '@/components/page'
+import { GitCredentialsSection } from '@/components/git-credentials-section'
 import { Segmented } from '@/components/segmented'
 import { Tag } from '@/components/tags'
 import { createMyTokenApi, fetchMyTokensApi, revokeMyTokenApi } from '@/lib/api'
@@ -191,6 +192,8 @@ export function SettingsPage() {
           <Empty>No personal API tokens yet.</Empty>
         )}
       </ListCard>
+
+      <GitCredentialsSection />
 
       <SectionTitle>Appearance</SectionTitle>
       <PaddedCard>

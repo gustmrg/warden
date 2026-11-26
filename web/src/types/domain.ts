@@ -25,8 +25,19 @@ export interface Project {
   privatePatterns: string
   staleDays: number
   repoRef?: string | null
+  gitCredentialId?: string | null
   lastEvaluatedAt?: string | null
   componentsCount?: number
+}
+
+export interface GitCredential {
+  id: string
+  provider: 'github'
+  name: string
+  tokenHint: string
+  projectCount: number
+  createdAt: string
+  updatedAt: string
 }
 
 export type RoleAssignment =

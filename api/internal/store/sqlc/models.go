@@ -360,6 +360,17 @@ type FindingEvent struct {
 	ActorUserID    *uuid.UUID     `json:"actor_user_id"`
 }
 
+type GitCredential struct {
+	ID             uuid.UUID `json:"id"`
+	OrganizationID uuid.UUID `json:"organization_id"`
+	Provider       string    `json:"provider"`
+	Name           string    `json:"name"`
+	TokenEncrypted string    `json:"token_encrypted"`
+	TokenHint      string    `json:"token_hint"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+
 type IngestToken struct {
 	ID          uuid.UUID  `json:"id"`
 	ProjectID   uuid.UUID  `json:"project_id"`
@@ -415,6 +426,7 @@ type Project struct {
 	RepoRef                *string        `json:"repo_ref"`
 	LastEvaluatedAt        *time.Time     `json:"last_evaluated_at"`
 	CreatedAt              time.Time      `json:"created_at"`
+	GitCredentialID        *uuid.UUID     `json:"git_credential_id"`
 }
 
 type RoleAssignment struct {

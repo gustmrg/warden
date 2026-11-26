@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -12,8 +13,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"golang.org/x/sync/errgroup"
 
+	"warden/api/internal/crypto"
 	"warden/api/internal/ingest"
 	"warden/api/internal/sbom"
 	"warden/api/internal/store"
@@ -31,11 +34,52 @@ type CollectResult struct {
 type Service struct {
 	store       *store.Store
 	ingest      *ingest.Service
+	secrets     *crypto.SecretBox
 	githubToken string
 }
 
-func NewService(st *store.Store, ing *ingest.Service, githubToken string) *Service {
-	return &Service{store: st, ingest: ing, githubToken: githubToken}
+func NewService(st *store.Store, ing *ingest.Service, secrets *crypto.SecretBox, githubToken string) *Service {
+	return &Service{
+		store:       st,
+		ingest:      ing,
+		secrets:     secrets,
+		githubToken: githubToken,
+	}
+}
+
+func (s *Service) HasDefaultToken() bool {
+	return s.githubToken != ""
+}
+
+func (s *Service) resolveToken(ctx context.Context, proj sqlc.Project) (string, error) {
+	if proj.GitCredentialID == nil {
+		return s.githubToken, nil
+	}
+	cred, err := s.store.Queries.GetGitCredentialByID(ctx, *proj.GitCredentialID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", errors.New("Configured Git credential not found")
+	}
+	if err != nil {
+		return "", fmt.Errorf("failed to load Git credential: %w", err)
+	}
+	if s.secrets == nil || !s.secrets.Configured() {
+		return "", errors.New("ENCRYPTION_KEY is not configured; cannot decrypt Git credential")
+	}
+	tok, err := s.secrets.Decrypt(cred.TokenEncrypted)
+	if err != nil {
+		return "", errors.New("failed to decrypt Git credential")
+	}
+	return tok, nil
+}
+
+// sanitizeToken strips the raw token and its Basic Auth base64 encoding from command error messages.
+func sanitizeToken(msg, token string) string {
+	if token == "" || msg == "" {
+		return msg
+	}
+	out := strings.ReplaceAll(msg, token, "[REDACTED]")
+	basic := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token))
+	return strings.ReplaceAll(out, basic, "[REDACTED]")
 }
 
 func filteredEnvWithout(key string) []string {
@@ -51,13 +95,14 @@ func filteredEnvWithout(key string) []string {
 	return out
 }
 
-func (s *Service) resolveHeadSHA(ctx context.Context, repoURL string) (string, error) {
+func (s *Service) resolveHeadSHA(ctx context.Context, repoURL, token string) (string, error) {
 	cmdCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 
 	cmd := exec.CommandContext(cmdCtx, "git", "ls-remote", repoURL, "HEAD")
 	env := append(filteredEnvWithout("GITHUB_TOKEN"), "GIT_TERMINAL_PROMPT=0")
-	if tok := githubTokenForURL(repoURL, s.githubToken); tok != "" {
+	tok := githubTokenForURL(repoURL, token)
+	if tok != "" {
 		basic := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + tok))
 		env = append(env,
 			"GIT_CONFIG_COUNT=1",
@@ -75,7 +120,7 @@ func (s *Service) resolveHeadSHA(ctx context.Context, repoURL string) (string, e
 		if msg == "" {
 			msg = err.Error()
 		}
-		return "", fmt.Errorf("%s", msg)
+		return "", fmt.Errorf("%s", sanitizeToken(msg, tok))
 	}
 	line := strings.TrimSpace(stdout.String())
 	if sha, _, ok := strings.Cut(line, "\t"); ok && strings.TrimSpace(sha) != "" {
@@ -84,7 +129,7 @@ func (s *Service) resolveHeadSHA(ctx context.Context, repoURL string) (string, e
 	return "unknown", nil
 }
 
-func (s *Service) generateInventory(ctx context.Context, repoURL string) (sbom.TrivyReport, error) {
+func (s *Service) generateInventory(ctx context.Context, repoURL, token string) (sbom.TrivyReport, error) {
 	cmdCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 
@@ -94,7 +139,8 @@ func (s *Service) generateInventory(ctx context.Context, repoURL string) (sbom.T
 		"repo", "--quiet", "--scanners", "", "--include-dev-deps", "--list-all-pkgs", "--format", "json", repoURL,
 	)
 	env := filteredEnvWithout("GITHUB_TOKEN")
-	if tok := githubTokenForURL(repoURL, s.githubToken); tok != "" {
+	tok := githubTokenForURL(repoURL, token)
+	if tok != "" {
 		env = append(env, "GITHUB_TOKEN="+tok)
 	}
 	cmd.Env = env
@@ -119,7 +165,7 @@ func (s *Service) generateInventory(ctx context.Context, repoURL string) (sbom.T
 		if msg == "" {
 			msg = waitErr.Error()
 		}
-		return sbom.TrivyReport{}, fmt.Errorf("%s", msg)
+		return sbom.TrivyReport{}, fmt.Errorf("%s", sanitizeToken(msg, tok))
 	}
 	if decErr != nil {
 		return sbom.TrivyReport{}, fmt.Errorf("Relatório JSON do Trivy inválido: %w", decErr)
@@ -137,13 +183,22 @@ func (s *Service) CollectProject(ctx context.Context, proj sqlc.Project) Collect
 		}
 	}
 
+	token, err := s.resolveToken(ctx, proj)
+	if err != nil {
+		return CollectResult{
+			OK:        false,
+			ProjectID: proj.ID,
+			Error:     err.Error(),
+		}
+	}
+
 	var (
 		commitSHA string
 		report    sbom.TrivyReport
 	)
 	g, gctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
-		sha, err := s.resolveHeadSHA(gctx, repoURL)
+		sha, err := s.resolveHeadSHA(gctx, repoURL, token)
 		if err != nil {
 			return err
 		}
@@ -151,7 +206,7 @@ func (s *Service) CollectProject(ctx context.Context, proj sqlc.Project) Collect
 		return nil
 	})
 	g.Go(func() error {
-		rep, err := s.generateInventory(gctx, repoURL)
+		rep, err := s.generateInventory(gctx, repoURL, token)
 		if err != nil {
 			return err
 		}
