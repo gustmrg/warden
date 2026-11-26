@@ -11,6 +11,7 @@ import type {
   ProjectDependency,
   ProjectMember,
   ProjectToken,
+  ReportSummary,
   Role,
   RoleAssignment,
   Severity,
@@ -31,19 +32,23 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       ...init?.headers,
     },
   })
-  if (!res.ok) {
-    const text = await res.text().catch(() => '')
-    let detail = text || res.statusText
-    try {
-      const body = JSON.parse(text) as { error?: unknown }
-      if (typeof body.error === 'string') detail = body.error
-    } catch {
-      // corpo não-JSON: mantém o texto bruto
-    }
-    throw new Error(`API error (${res.status}): ${detail}`)
-  }
+  if (!res.ok) throw await apiError(res)
   return (await res.json()) as T
 }
+
+async function apiError(res: Response): Promise<Error> {
+  const text = await res.text().catch(() => '')
+  let detail = text || res.statusText
+  try {
+    const body = JSON.parse(text) as { error?: unknown }
+    if (typeof body.error === 'string') detail = body.error
+  } catch {
+    // corpo não-JSON: mantém o texto bruto
+  }
+  return new Error(`API error (${res.status}): ${detail}`)
+}
+
+const groupLabel = (name: string | undefined) => (!name || name === 'Pessoal' ? 'Personal' : name)
 
 // --- DTOs retornados pela API ---
 
@@ -143,7 +148,7 @@ export async function fetchDashboardData(): Promise<{
   for (const g of groupRes.groups) {
     groupMap.set(g.id, {
       id: g.id,
-      name: g.name === 'Pessoal' ? 'Personal' : g.name,
+      name: groupLabel(g.name),
       compliance: '',
     })
   }
@@ -151,7 +156,7 @@ export async function fetchDashboardData(): Promise<{
     if (!groupMap.has(p.groupId)) {
       groupMap.set(p.groupId, {
         id: p.groupId,
-        name: p.groupName === 'Pessoal' ? 'Personal' : (p.groupName ?? 'Personal'),
+        name: groupLabel(p.groupName),
         compliance: '',
       })
     }
@@ -572,4 +577,26 @@ export async function deleteGitCredentialApi(id: string) {
   return request<{ deleted: boolean; id: string }>(`/api/v1/git-credentials/${id}`, {
     method: 'DELETE',
   })
+}
+
+// --- Reports ---
+
+export async function fetchReportSummaryApi(groupId?: string): Promise<ReportSummary> {
+  const query = groupId ? `?groupId=${encodeURIComponent(groupId)}` : ''
+  const report = await request<ReportSummary>(`/api/v1/reports/summary${query}`)
+  return {
+    ...report,
+    scope: groupId ? groupLabel(report.scope) : report.scope,
+    clients: report.clients.map((c) => ({ ...c, name: groupLabel(c.name) })),
+    acceptedRisks: report.acceptedRisks.map((a) => ({ ...a, clientName: groupLabel(a.clientName) })),
+  }
+}
+
+export async function downloadReportApi(format: 'csv' | 'pdf', groupId?: string): Promise<{ blob: Blob; filename: string }> {
+  const params = new URLSearchParams({ format })
+  if (groupId) params.set('groupId', groupId)
+  const res = await fetch(`${API_BASE}/api/v1/reports/export?${params}`, { credentials: 'include' })
+  if (!res.ok) throw await apiError(res)
+  const filename = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? `warden-report.${format}`
+  return { blob: await res.blob(), filename }
 }

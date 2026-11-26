@@ -183,3 +183,59 @@ export interface LeakedSecret {
   active: 'Active' | 'Unverified'
   seen: string
 }
+
+export interface ReportMetrics {
+  projects: number
+  openProduction: number
+  kev: number
+  critical: number
+  high: number
+  medium: number
+  low: number
+  slaTracked: number
+  slaOverdue: number
+  withinSlaPct: number
+  mttrDays: number | null
+  resolvedInWindow: number
+  acceptedRisks: number
+  acceptedExpiringSoon: number
+  acceptedExpired: number
+}
+
+export interface ReportClient extends ReportMetrics {
+  id: string
+  name: string
+}
+
+export interface ReportAcceptedRisk {
+  findingId: string
+  clientId: string
+  clientName: string
+  projectId: string
+  projectName: string
+  package: string
+  version: string
+  advisoryId: string
+  severity: Severity
+  inKev: boolean
+  justification: string
+  decidedBy: string
+  expiresAt: string | null
+}
+
+export interface ReportTrendWeek {
+  weekStart: string
+  opened: number
+  resolved: number
+}
+
+export interface ReportSummary {
+  generatedAt: string
+  scope: string
+  mttrWindowDays: number
+  expiringSoonDays: number
+  totals: ReportMetrics
+  clients: ReportClient[]
+  acceptedRisks: ReportAcceptedRisk[]
+  trend: ReportTrendWeek[]
+}
