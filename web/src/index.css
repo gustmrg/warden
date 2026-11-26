@@ -60,6 +60,10 @@
   --info-text: #1d4ed8;
   --info-border: #bfdbfe;
 
+  /* Categorical chart series, validated for CVD separation on each surface. */
+  --chart-1: #257de0;
+  --chart-2: #f47230;
+
   --shadow-pop: 0 12px 32px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
 
   --background: var(--bg-canvas);
@@ -132,6 +136,9 @@
   --info-text: #a5b4fc;
   --info-border: rgba(99, 102, 241, 0.34);
 
+  --chart-1: #338ced;
+  --chart-2: #e76624;
+
   --shadow-pop: 0 16px 38px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.04);
 }
 
@@ -168,6 +175,9 @@
   --color-brand-hover: var(--brand-hover);
   --color-brand-soft: var(--brand-soft);
   --color-brand-border: var(--brand-border);
+
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
 
   --color-sev-crit: var(--sev-crit-bg);
   --color-sev-crit-fg: var(--sev-crit-fg);

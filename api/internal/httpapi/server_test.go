@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -256,6 +257,97 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 	resp, err = doAuthed(patchTriage)
 	if err != nil || resp.StatusCode != 200 {
 		t.Fatalf("triage failed: %v %v", resp, err)
+	}
+	resp.Body.Close()
+
+	// 6b. Executive report reflects the accepted risk and exports CSV/PDF
+	summaryReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/reports/summary", nil)
+	resp, err = doAuthed(summaryReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("report summary failed: %v %v", resp, err)
+	}
+	var summary struct {
+		Totals struct {
+			Projects       int `json:"projects"`
+			OpenProduction int `json:"openProduction"`
+			AcceptedRisks  int `json:"acceptedRisks"`
+		} `json:"totals"`
+		Clients       []struct{ ID string } `json:"clients"`
+		AcceptedRisks []struct {
+			AdvisoryID    string `json:"advisoryId"`
+			Justification string `json:"justification"`
+			ExpiresAt     string `json:"expiresAt"`
+		} `json:"acceptedRisks"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&summary); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if summary.Totals.Projects != 1 || summary.Totals.OpenProduction != 0 || summary.Totals.AcceptedRisks != 1 || len(summary.Clients) != 1 ||
+		len(summary.AcceptedRisks) != 1 || summary.AcceptedRisks[0].AdvisoryID != "CVE-2026-9999" ||
+		summary.AcceptedRisks[0].Justification != "Mitigado por WAF temporariamente" {
+		t.Fatalf("unexpected report summary: %+v", summary)
+	}
+
+	for query, wantStatus := range map[string]int{
+		"?groupId=" + summary.Clients[0].ID: http.StatusOK,
+		"?groupId=" + uuid.NewString():      http.StatusNotFound,
+		"?groupId=not-a-uuid":               http.StatusBadRequest,
+	} {
+		req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/reports/summary"+query, nil)
+		resp, err = doAuthed(req)
+		if err != nil || resp.StatusCode != wantStatus {
+			t.Fatalf("report summary%s: expected %d, got %v %v", query, wantStatus, resp, err)
+		}
+		resp.Body.Close()
+	}
+
+	for format, want := range map[string]struct {
+		contentType string
+		marker      string
+	}{
+		"csv": {"text/csv; charset=utf-8", "CVE-2026-9999"},
+		"pdf": {"application/pdf", "%PDF-"},
+	} {
+		req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/reports/export?format="+format, nil)
+		resp, err = doAuthed(req)
+		if err != nil || resp.StatusCode != 200 {
+			t.Fatalf("export %s failed: %v %v", format, resp, err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.Header.Get("Content-Type") != want.contentType || !strings.HasPrefix(resp.Header.Get("Content-Disposition"), "attachment;") ||
+			!bytes.Contains(body, []byte(want.marker)) {
+			t.Fatalf("unexpected %s export: headers=%v", format, resp.Header)
+		}
+	}
+
+	badFormatReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/reports/export?format=xlsx", nil)
+	resp, err = doAuthed(badFormatReq)
+	if err != nil || resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for unsupported export format, got %v %v", resp, err)
+	}
+	resp.Body.Close()
+
+	// Readers cannot access executive reports
+	readerUser, err := authSvc.CompleteOIDCLogin(ctx, auth.ProviderGoogle, auth.OIDCClaims{
+		Subject:       "google-sub-reader",
+		Email:         "reader@test.local",
+		EmailVerified: true,
+		Name:          "Reader Test",
+	})
+	if err != nil {
+		t.Fatalf("reader login: %v", err)
+	}
+	readerSession, _, err := authSvc.CreateSession(ctx, readerUser.ID, "test-agent")
+	if err != nil {
+		t.Fatalf("create reader session: %v", err)
+	}
+	readerReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/reports/export?format=csv", nil)
+	readerReq.AddCookie(&http.Cookie{Name: sessionCookieName, Value: readerSession})
+	resp, err = http.DefaultClient.Do(readerReq)
+	if err != nil || resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for reader report export, got %v %v", resp, err)
 	}
 	resp.Body.Close()
 

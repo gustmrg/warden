@@ -7,6 +7,7 @@ import { LoginPage, type LoginRedirectState } from '@/pages/login-page'
 import { MembersPage } from '@/pages/members-page'
 import { ProjectPage } from '@/pages/project/project-page'
 import { ProjectsPage } from '@/pages/projects-page'
+import { ReportsPage } from '@/pages/reports-page'
 import { VulnerabilitiesPage } from '@/pages/vulnerabilities-page'
 import { SettingsPage } from '@/pages/settings-page'
 import { IntegrationsPage } from '@/pages/integrations-page'
@@ -41,6 +42,7 @@ export default function App() {
           <Route path="vulnerabilities/:id" element={<FindingPage />} />
           <Route path="projects" element={<ProjectsPage />} />
           <Route path="projects/:id/:tab?" element={<ProjectPage />} />
+          <Route path="reports" element={<ReportsPage />} />
           <Route path="alerts" element={<AlertsPage />} />
           <Route path="members" element={<MembersPage />} />
           <Route path="sources" element={<SourcesPage />} />

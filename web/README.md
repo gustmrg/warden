@@ -20,7 +20,8 @@ The dashboard connects to the local Warden API ([src/lib/api.ts](src/lib/api.ts)
 
 - **Live API data**: projects, dependency inventories, ingest token management, prioritized vulnerability queue, finding triage (`accepted`, `not_applicable`, reopen) with audit history, and vulnerability source sync status.
 - **Authentication**: `/login` offers Google SSO and, when the API runs with `AUTH_DEV_LOGIN=true` (the default in `api/.env.example`), an email-only **Dev login**. The session lives in an HttpOnly cookie; [src/providers/session.tsx](src/providers/session.tsx) loads the user from `/api/v1/auth/me`. Role checks in [src/lib/domain.ts](src/lib/domain.ts) only shape the UI; the API enforces RBAC.
-- **Unrouted pages**: the reports and secrets pages have no backend yet. They stay in `src/pages/` (secrets uses mock data from `src/mocks/data.ts` and `simulateAction()` from [src/lib/simulate.ts](src/lib/simulate.ts)) but are not routed.
+- **Reports**: **Reports** (maintainers and admins) reads `/api/v1/reports/summary` and downloads CSV/PDF from `/api/v1/reports/export`. The API computes every metric, so the page and the exports always match.
+- **Unrouted pages**: the secrets page has no backend yet. It stays in `src/pages/` with mock data from `src/mocks/data.ts` and `simulateAction()` from [src/lib/simulate.ts](src/lib/simulate.ts), but is not routed.
 
 ## Structure
 
