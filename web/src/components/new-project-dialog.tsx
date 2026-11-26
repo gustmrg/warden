@@ -403,7 +403,7 @@ function PullStep({ project, onClose }: { project: Extract<CreatedProject, { mod
       />
 
       <p className="text-[12px] text-muted-foreground">
-        Private GitHub repositories need a reusable GitHub credential in <b>Settings → Git credentials</b> or a global{' '}
+        Private GitHub repositories need a reusable GitHub credential in <b>Integrations → Git credentials</b> or a global{' '}
         <Mono className="text-[12px]">GITHUB_TOKEN</Mono> on the Warden server. Repositories on other hosts must be
         public.
       </p>

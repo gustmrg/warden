@@ -9,6 +9,7 @@ import { ProjectPage } from '@/pages/project/project-page'
 import { ProjectsPage } from '@/pages/projects-page'
 import { VulnerabilitiesPage } from '@/pages/vulnerabilities-page'
 import { SettingsPage } from '@/pages/settings-page'
+import { IntegrationsPage } from '@/pages/integrations-page'
 import { SourcesPage } from '@/pages/sources-page'
 import { useAuth } from '@/providers/session'
 
@@ -43,6 +44,7 @@ export default function App() {
           <Route path="alerts" element={<AlertsPage />} />
           <Route path="members" element={<MembersPage />} />
           <Route path="sources" element={<SourcesPage />} />
+          <Route path="integrations" element={<IntegrationsPage />} />
           <Route path="settings" element={<SettingsPage />} />
           <Route path="*" element={<Navigate to="/vulnerabilities" replace />} />
         </Route>

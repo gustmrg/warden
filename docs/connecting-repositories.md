@@ -53,7 +53,7 @@ Pull mode supports reusable GitHub credentials stored encrypted in Warden (recom
 3. Under **Repository permissions**, set **Contents** to **Read-only**. *Metadata: Read-only* is added automatically. Grant nothing else.
 4. Choose an expiration and note the date. When the token expires, collections fail until you replace it.
 5. Configure the token in Warden in either of two ways:
-   - **Reusable credential (recommended):** make sure `ENCRYPTION_KEY` is set on the server, open **Settings → Git credentials**, add the token once per organization, and select it under **Projects → New project** or **Project → Settings → GitHub credential**. To rotate an expiring token, edit the credential once in **Settings → Git credentials** to update every linked project.
+   - **Reusable credential (recommended):** make sure `ENCRYPTION_KEY` is set on the server, open **Integrations → Git credentials**, add the token once per organization, and select it under **Projects → New project** or **Project → Settings → GitHub credential**. To rotate an expiring token, edit the credential once in **Integrations → Git credentials** to update every linked project.
    - **Global fallback:** set `GITHUB_TOKEN=<token>` in `.env` on the Warden host and recreate the API container:
 
      ```bash

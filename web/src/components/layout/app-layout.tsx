@@ -4,6 +4,7 @@ import {
   BellIcon,
   DatabaseIcon,
   FolderIcon,
+  KeyRoundIcon,
   ListOrderedIcon,
   UsersIcon,
   type LucideIcon,
@@ -49,7 +50,12 @@ export function AppLayout() {
   ]
   const config: NavItem[] = [
     ...(isMaintainerSomewhere(me) ? [{ to: '/alerts', label: 'Alerts', icon: BellIcon }] : []),
-    ...(isAdmin(me) ? [{ to: '/members', label: 'Members', icon: UsersIcon }] : []),
+    ...(isAdmin(me)
+      ? [
+          { to: '/members', label: 'Members', icon: UsersIcon },
+          { to: '/integrations', label: 'Integrations', icon: KeyRoundIcon },
+        ]
+      : []),
     { to: '/sources', label: 'Sources', icon: DatabaseIcon },
   ]
 
