@@ -100,6 +100,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PATCH /api/v1/findings/{id}", s.requireAuth(s.handlePatchFinding))
 
 	// Sync / Sources / Live events
+	mux.HandleFunc("GET /api/v1/reports/summary", s.requireAuth(s.handleReportSummary))
+	mux.HandleFunc("GET /api/v1/reports/export", s.requireAuth(s.handleReportExport))
+
 	mux.HandleFunc("GET /api/v1/events", s.requireAuth(s.handleEvents))
 	mux.HandleFunc("GET /api/v1/sources", s.requireAuth(s.handleListSources))
 	mux.HandleFunc("POST /api/v1/sync", s.requireAuth(s.handleTriggerSync))
