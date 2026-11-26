@@ -18,6 +18,13 @@ type AlertFinding struct {
 	URL          *string          `json:"url"`
 }
 
+type AlertSecret struct {
+	RuleID   string `json:"ruleId"`
+	File     string `json:"file"`
+	Line     int32  `json:"line,omitempty"`
+	Verified *bool  `json:"verified"`
+}
+
 type AlertProject struct {
 	Name string  `json:"name"`
 	URL  *string `json:"url"`
@@ -32,10 +39,11 @@ type SeverityCounts struct {
 }
 
 type AlertMessage struct {
-	Kind        string          `json:"kind"` // "onboarding" | "new_findings" | "test"
+	Kind        string          `json:"kind"` // "onboarding" | "new_findings" | "new_secrets" | "test"
 	Project     *AlertProject   `json:"project,omitempty"`
 	Counts      *SeverityCounts `json:"counts,omitempty"`
 	Findings    []AlertFinding  `json:"findings,omitempty"`
+	Secrets     []AlertSecret   `json:"secrets,omitempty"`
 	ChannelName string          `json:"channelName,omitempty"`
 }
 

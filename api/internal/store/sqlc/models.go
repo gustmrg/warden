@@ -183,6 +183,49 @@ func (ns NullRoleScopeType) Value() (driver.Value, error) {
 	return string(ns.RoleScopeType), nil
 }
 
+type SecretStatus string
+
+const (
+	SecretStatusOpen          SecretStatus = "open"
+	SecretStatusRotated       SecretStatus = "rotated"
+	SecretStatusFalsePositive SecretStatus = "false_positive"
+)
+
+func (e *SecretStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = SecretStatus(s)
+	case string:
+		*e = SecretStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for SecretStatus: %T", src)
+	}
+	return nil
+}
+
+type NullSecretStatus struct {
+	SecretStatus SecretStatus `json:"secret_status"`
+	Valid        bool         `json:"valid"` // Valid is true if SecretStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullSecretStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.SecretStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.SecretStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullSecretStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.SecretStatus), nil
+}
+
 type Severity string
 
 const (
@@ -394,10 +437,12 @@ type NotificationChannel struct {
 }
 
 type Organization struct {
-	ID                 uuid.UUID `json:"id"`
-	Name               string    `json:"name"`
-	DefaultSlaDaysJson []byte    `json:"default_sla_days_json"`
-	CreatedAt          time.Time `json:"created_at"`
+	ID                 uuid.UUID  `json:"id"`
+	Name               string     `json:"name"`
+	DefaultSlaDaysJson []byte     `json:"default_sla_days_json"`
+	CreatedAt          time.Time  `json:"created_at"`
+	SecretKeyVersion   int32      `json:"secret_key_version"`
+	SecretKeyCreatedAt *time.Time `json:"secret_key_created_at"`
 }
 
 type PackageAdvisory struct {
@@ -437,6 +482,51 @@ type RoleAssignment struct {
 	ScopeType      RoleScopeType `json:"scope_type"`
 	ScopeID        uuid.UUID     `json:"scope_id"`
 	CreatedAt      time.Time     `json:"created_at"`
+}
+
+type SecretException struct {
+	ID             uuid.UUID `json:"id"`
+	OrganizationID uuid.UUID `json:"organization_id"`
+	ProjectID      uuid.UUID `json:"project_id"`
+	Kind           string    `json:"kind"`
+	Value          string    `json:"value"`
+	Note           *string   `json:"note"`
+	CreatedBy      *string   `json:"created_by"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
+type SecretFinding struct {
+	ID             uuid.UUID    `json:"id"`
+	OrganizationID uuid.UUID    `json:"organization_id"`
+	ProjectID      uuid.UUID    `json:"project_id"`
+	Fingerprint    string       `json:"fingerprint"`
+	KeyVersion     int32        `json:"key_version"`
+	Scanner        string       `json:"scanner"`
+	RuleID         string       `json:"rule_id"`
+	Description    *string      `json:"description"`
+	FilePath       string       `json:"file_path"`
+	Line           *int32       `json:"line"`
+	CommitSha      string       `json:"commit_sha"`
+	Branch         *string      `json:"branch"`
+	Verified       *bool        `json:"verified"`
+	Status         SecretStatus `json:"status"`
+	FirstSeenAt    time.Time    `json:"first_seen_at"`
+	LastSeenAt     time.Time    `json:"last_seen_at"`
+	DecidedBy      *string      `json:"decided_by"`
+	Justification  *string      `json:"justification"`
+	DecidedAt      *time.Time   `json:"decided_at"`
+}
+
+type SecretFindingEvent struct {
+	ID              uuid.UUID     `json:"id"`
+	OrganizationID  uuid.UUID     `json:"organization_id"`
+	SecretFindingID uuid.UUID     `json:"secret_finding_id"`
+	ActorUserID     *uuid.UUID    `json:"actor_user_id"`
+	EventType       string        `json:"event_type"`
+	FromStatus      *SecretStatus `json:"from_status"`
+	ToStatus        *SecretStatus `json:"to_status"`
+	Note            *string       `json:"note"`
+	CreatedAt       time.Time     `json:"created_at"`
 }
 
 type Snapshot struct {

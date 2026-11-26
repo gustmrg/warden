@@ -16,41 +16,52 @@ import (
 
 const maxIngestBodyBytes = 25 * 1024 * 1024
 
-func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
+// authenticateIngestToken resolves the project ingest token sent by CI. On
+// failure it writes the error response and returns false.
+func (s *Server) authenticateIngestToken(w http.ResponseWriter, r *http.Request) (sqlc.GetActiveTokenWithProjectRow, bool) {
 	authHeader := r.Header.Get("Authorization")
 	if !strings.HasPrefix(authHeader, "Bearer ") {
 		writeError(w, http.StatusUnauthorized, "Header Authorization: Bearer <token> obrigatório")
-		return
+		return sqlc.GetActiveTokenWithProjectRow{}, false
 	}
 
 	rawToken := strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
 	if rawToken == "" {
 		writeError(w, http.StatusUnauthorized, "Token inválido, expirado ou revogado")
-		return
+		return sqlc.GetActiveTokenWithProjectRow{}, false
 	}
 
 	ctx := r.Context()
 	tokenRow, err := s.store.Queries.GetActiveTokenWithProject(ctx, crypto.HashToken(rawToken))
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusUnauthorized, "Token inválido, expirado ou revogado")
-		return
+		return sqlc.GetActiveTokenWithProjectRow{}, false
 	}
 	if err != nil {
 		s.logger.Error("autenticar token de ingestão", "error", err)
 		writeError(w, http.StatusInternalServerError, "Erro ao autenticar token")
-		return
+		return sqlc.GetActiveTokenWithProjectRow{}, false
 	}
 
 	now := time.Now().UTC()
 	if tokenRow.ExpiresAt != nil && tokenRow.ExpiresAt.Before(now) {
 		writeError(w, http.StatusUnauthorized, "Token inválido, expirado ou revogado")
-		return
+		return sqlc.GetActiveTokenWithProjectRow{}, false
 	}
 
 	_ = s.store.Queries.TouchIngestTokenUsed(ctx, sqlc.TouchIngestTokenUsedParams{
 		ID:         tokenRow.TokenID,
 		LastUsedAt: &now,
 	})
+	return tokenRow, true
+}
+
+func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
+	tokenRow, ok := s.authenticateIngestToken(w, r)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
 
 	defer r.Body.Close()
 	limited := http.MaxBytesReader(w, r.Body, maxIngestBodyBytes)

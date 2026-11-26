@@ -67,6 +67,7 @@ func (s *Server) Handler() http.Handler {
 
 	// Ingest CI (autenticado via ingest_token de projeto)
 	mux.HandleFunc("POST /api/v1/ingest", s.handleIngest)
+	mux.HandleFunc("POST /api/v1/ingest/secrets", s.handleIngestSecrets)
 
 	// Sessão / Tokens pessoais
 	mux.HandleFunc("GET /api/v1/auth/me", s.requireAuth(s.handleAuthMe))
@@ -98,6 +99,16 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/findings", s.requireAuth(s.handleListFindings))
 	mux.HandleFunc("GET /api/v1/findings/{id}", s.requireAuth(s.handleGetFinding))
 	mux.HandleFunc("PATCH /api/v1/findings/{id}", s.requireAuth(s.handlePatchFinding))
+
+	// Leaked secrets
+	mux.HandleFunc("GET /api/v1/secret-key", s.requireAuth(s.handleGetSecretKey))
+	mux.HandleFunc("POST /api/v1/secret-key", s.requireAuth(s.handleRotateSecretKey))
+	mux.HandleFunc("GET /api/v1/secret-findings", s.requireAuth(s.handleListSecretFindings))
+	mux.HandleFunc("GET /api/v1/secret-findings/{id}", s.requireAuth(s.handleGetSecretFinding))
+	mux.HandleFunc("PATCH /api/v1/secret-findings/{id}", s.requireAuth(s.handlePatchSecretFinding))
+	mux.HandleFunc("GET /api/v1/projects/{id}/secret-exceptions", s.requireAuth(s.handleListSecretExceptions))
+	mux.HandleFunc("POST /api/v1/projects/{id}/secret-exceptions", s.requireAuth(s.handleCreateSecretException))
+	mux.HandleFunc("DELETE /api/v1/projects/{id}/secret-exceptions/{exceptionId}", s.requireAuth(s.handleDeleteSecretException))
 
 	// Sync / Sources / Live events
 	mux.HandleFunc("GET /api/v1/reports/summary", s.requireAuth(s.handleReportSummary))

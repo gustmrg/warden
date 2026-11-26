@@ -38,7 +38,7 @@ func (q *Queries) CreateClientGroup(ctx context.Context, arg CreateClientGroupPa
 const createOrganization = `-- name: CreateOrganization :one
 INSERT INTO organization (name)
 VALUES ($1)
-RETURNING id, name, default_sla_days_json, created_at
+RETURNING id, name, default_sla_days_json, created_at, secret_key_version, secret_key_created_at
 `
 
 func (q *Queries) CreateOrganization(ctx context.Context, name string) (Organization, error) {
@@ -49,6 +49,8 @@ func (q *Queries) CreateOrganization(ctx context.Context, name string) (Organiza
 		&i.Name,
 		&i.DefaultSlaDaysJson,
 		&i.CreatedAt,
+		&i.SecretKeyVersion,
+		&i.SecretKeyCreatedAt,
 	)
 	return i, err
 }
@@ -73,7 +75,7 @@ func (q *Queries) GetFirstClientGroup(ctx context.Context) (ClientGroup, error) 
 }
 
 const getFirstOrganization = `-- name: GetFirstOrganization :one
-SELECT id, name, default_sla_days_json, created_at
+SELECT id, name, default_sla_days_json, created_at, secret_key_version, secret_key_created_at
 FROM organization
 LIMIT 1
 `
@@ -86,12 +88,14 @@ func (q *Queries) GetFirstOrganization(ctx context.Context) (Organization, error
 		&i.Name,
 		&i.DefaultSlaDaysJson,
 		&i.CreatedAt,
+		&i.SecretKeyVersion,
+		&i.SecretKeyCreatedAt,
 	)
 	return i, err
 }
 
 const getOrganizationByID = `-- name: GetOrganizationByID :one
-SELECT id, name, default_sla_days_json, created_at
+SELECT id, name, default_sla_days_json, created_at, secret_key_version, secret_key_created_at
 FROM organization
 WHERE id = $1
 LIMIT 1
@@ -105,6 +109,8 @@ func (q *Queries) GetOrganizationByID(ctx context.Context, id uuid.UUID) (Organi
 		&i.Name,
 		&i.DefaultSlaDaysJson,
 		&i.CreatedAt,
+		&i.SecretKeyVersion,
+		&i.SecretKeyCreatedAt,
 	)
 	return i, err
 }

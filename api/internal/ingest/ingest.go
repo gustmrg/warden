@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"warden/api/internal/alerts"
 	"warden/api/internal/evaluator"
 	"warden/api/internal/sbom"
 	"warden/api/internal/store"
@@ -24,10 +25,11 @@ type StoreResult struct {
 type Service struct {
 	store     *store.Store
 	evaluator *evaluator.Service
+	alerts    *alerts.Service
 }
 
-func NewService(st *store.Store, eval *evaluator.Service) *Service {
-	return &Service{store: st, evaluator: eval}
+func NewService(st *store.Store, eval *evaluator.Service, alertSvc *alerts.Service) *Service {
+	return &Service{store: st, evaluator: eval, alerts: alertSvc}
 }
 
 func (s *Service) StoreInventory(
