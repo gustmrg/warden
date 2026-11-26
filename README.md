@@ -37,6 +37,7 @@ Instead of flooding teams with unranked alerts, Warden separates inventory colle
   4. Severity descending
   5. EPSS descending
 - **Triage, remediation & audit trail**: mark findings as **Risk Accepted** (with mandatory justification and expiration date) or **Not Applicable**, reopen anytime, copy remediation guidance, link external tickets, and inspect every status transition in the audit log.
+- **Executive reports by client**: **Reports** gives maintainers and admins per-client open production findings by severity and KEV, SLA compliance against each finding's deadline, mean time to remediate (last 90 days), a weekly new-vs-resolved trend, and the accepted-risk register with justification, owner, and expiration. Download the same report as **CSV** or **PDF** for clients and auditors.
 - **Live dashboard updates**: streams real-time Server-Sent Events (`/api/v1/events`) when snapshots are ingested, projects are collected, or sources sync, with paginated vulnerability and project tables.
 - **Authentication & RBAC**: Google SSO (OIDC) with organization, group, and project roles (`admin`, `maintainer`, `reader`), email invites, and personal API tokens. An optional email-only dev login covers local development and evaluation.
 - **Private package protection**: configure per-project prefix patterns (e.g., `@company/*`) so internal package names are never sent to external vulnerability APIs.
@@ -286,6 +287,8 @@ Except for `/health`, `/api/v1/auth/*` and `/api/v1/ingest`, every endpoint requ
 | `GET` | `/api/v1/findings` | List prioritized findings (filter by `projectId`, `status`, `severity`, `isDev`, `inKev`, `search`) |
 | `GET` | `/api/v1/findings/:id` | Get finding details and audit trail |
 | `PATCH` | `/api/v1/findings/:id` | Triage a finding (`accepted`, `not_applicable`, or reopen to `open`) |
+| `GET` | `/api/v1/reports/summary` | Executive report for the projects you maintain (optional `groupId` for one client); requires `maintainer` or `admin` |
+| `GET` | `/api/v1/reports/export` | Download the executive report (`format=csv` or `pdf`, optional `groupId`) |
 | `GET` | `/api/v1/events` | Server-Sent Events stream for live dashboard updates |
 | `GET` | `/api/v1/sources` | View last sync timestamp for each vulnerability source |
 | `POST` | `/api/v1/sync` | Trigger an immediate re-evaluation across all projects |
@@ -323,7 +326,7 @@ Except for `/health`, `/api/v1/auth/*` and `/api/v1/ingest`, every endpoint requ
 
 - [x] **Core monitoring & triage**: Push SBOM ingestion (CycloneDX & Trivy JSON), OSV + KEV + EPSS + NVD enrichment, alias deduplication, deterministic priority queue, triage with audit trail, remediation guidance, and private package filtering
 - [x] **Pull mode & team deployment**: Per-project pull collection via `trivy repo`, reusable encrypted GitHub credentials, Google SSO (OIDC), hierarchical RBAC (Organization / Client Group / Project), personal API tokens, Discord alerts with persisted delivery retries, live SSE updates, and multi-arch GHCR releases
-- [ ] **Reporting & alert digests**: Daily/weekly digests, stale inventory alerts, and exportable compliance reports (PDF/CSV)
+- [ ] **Reporting & alert digests**: Daily/weekly digests and stale inventory alerts (executive reports with PDF/CSV export are available under **Reports**)
 - [ ] **Expanded repository & offline collection**: GitHub App / GitLab private repository support in pull mode, and `osv-scanner --offline` support
 - [ ] **Multi-tenant & workflow integrations**: Row-Level Security (RLS), native issue tracker integrations (Jira, Linear, GitHub/GitLab Issues), and CI OIDC authentication
 - [ ] **Secret scanning**: Leaked credential ingestion from CI scanners (Gitleaks / TruffleHog)
