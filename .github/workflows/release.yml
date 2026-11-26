@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   # Resolves the next version from existing tags on top of the chosen branch.
-  # All verification jobs run in parallel; nothing is tagged or published until
+  # Verification runs after it; nothing is tagged or published until
   # every check passes, so a failed run leaves the repository untouched.
   version:
     runs-on: ubuntu-latest
@@ -31,8 +31,8 @@ jobs:
       version: ${{ steps.resolve.outputs.version }}
       previous: ${{ steps.resolve.outputs.previous }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       - name: Test release version script
@@ -63,92 +63,20 @@ jobs:
           echo "previous=$PREVIOUS" >> "$GITHUB_OUTPUT"
           echo "Releasing v$VERSION from $GITHUB_REF_NAME at $GITHUB_SHA, with notes since ${PREVIOUS:-the first commit}."
 
-  # Runs Go vet, unit tests, PostgreSQL integration tests, and static build.
-  verify-api:
+  # Same checks as pull requests (api, web, docker), always including the image.
+  verify:
     needs: version
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_USER: warden
-          POSTGRES_PASSWORD: warden
-          POSTGRES_DB: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U warden -d postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    defaults:
-      run:
-        working-directory: api
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: api/go.mod
-          cache-dependency-path: api/go.sum
-      - name: Vet
-        run: go vet ./...
-      - name: Test (unit + Postgres integration)
-        env:
-          TEST_POSTGRES_URL: postgresql://warden:warden@127.0.0.1:5432/postgres
-        run: go test -v ./...
-      - name: Build binary
-        run: CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /tmp/warden ./cmd/warden
-
-  # Runs frontend lint, TypeScript typecheck, and Vite production build.
-  verify-web:
-    needs: version
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: web
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: web/pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile
-      - name: Lint
-        run: pnpm lint
-      - name: Typecheck & build
-        run: pnpm build
-
-  # Verifies the production multi-stage Dockerfile builds and includes runtime tools.
-  verify-docker:
-    needs: version
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build production image
-        run: docker build --tag warden:verify .
-      - name: Smoke-test production image
-        run: |
-          docker run --rm warden:verify sh -c '
-            test -x /app/warden
-            test -f /app/web/index.html
-            test -w "$HOME"
-            git --version
-            trivy --version
-          '
+    uses: ./.github/workflows/verify.yml
 
   # Tags the verified commit and publishes the GitHub release only after all
   # checks pass.
   release:
-    needs: [version, verify-api, verify-web, verify-docker]
+    needs: [version, verify]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Create and push tag
         env:
           VERSION: ${{ needs.version.outputs.version }}
@@ -186,16 +114,16 @@ jobs:
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
       - id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
         with:
           images: ghcr.io/${{ github.repository }}
           flavor: latest=false
@@ -204,12 +132,15 @@ jobs:
             type=semver,pattern={{version}},value=v${{ env.VERSION }}
             type=semver,pattern={{major}}.{{minor}},value=v${{ env.VERSION }},enable=${{ !contains(env.VERSION, '-') }}
             type=raw,value=latest,enable=${{ !contains(env.VERSION, '-') }}
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # Reuses the amd64 layers the verify job just built; only arm64 is new.
+          cache-from: |
+            type=gha,scope=amd64
+            type=gha,scope=multiarch
+          cache-to: type=gha,scope=multiarch,mode=max
