@@ -72,6 +72,22 @@ func run(logger *slog.Logger) error {
 	ingestSvc := ingest.NewService(st, evalSvc)
 	pullSvc := pull.NewService(st, ingestSvc, secrets, cfg.GitHubToken)
 
+	authSvc := auth.NewService(st, auth.Options{
+		GoogleClientID:      cfg.GoogleClientID,
+		GoogleClientSecret:  cfg.GoogleClientSecret,
+		CallbackURL:         cfg.AuthCallbackURL,
+		PublicWebURL:        cfg.PublicWebURL,
+		BootstrapAdminEmail: cfg.BootstrapAdminEmail,
+		AllowedDomains:      cfg.AuthAllowedDomains,
+		SessionTTL:          time.Duration(cfg.SessionTTLHours) * time.Hour,
+		DevLogin:            cfg.AuthDevLogin,
+	})
+	if cfg.AuthDevLogin {
+		logger.Warn("AUTH_DEV_LOGIN is enabled: anyone who can reach this server can sign in by typing an email. Use it only for local development or evaluation.")
+	}
+
+	apiServer := httpapi.NewServer(st, secrets, authSvc, ingestSvc, evalSvc, pullSvc, alertSvc, cfg.WebDistDir, logger)
+
 	// Scheduler periódico (coleta pull + reavaliação de todos os projetos)
 	schedulerDone := make(chan struct{})
 	if cfg.ScanIntervalHours > 0 {
@@ -105,7 +121,9 @@ func run(logger *slog.Logger) error {
 					}
 					if _, err := evalSvc.EvaluateAllProjects(ctx, evaluated); err != nil && ctx.Err() == nil {
 						logger.Error("Erro na reavaliação agendada", "error", err)
+						continue
 					}
+					apiServer.NotifyUpdate(uuid.Nil, "sync_completed", nil)
 				}
 			}
 		}()
@@ -114,22 +132,6 @@ func run(logger *slog.Logger) error {
 	}
 
 	alertWorkerDone := alertSvc.StartWorker(ctx)
-
-	authSvc := auth.NewService(st, auth.Options{
-		GoogleClientID:      cfg.GoogleClientID,
-		GoogleClientSecret:  cfg.GoogleClientSecret,
-		CallbackURL:         cfg.AuthCallbackURL,
-		PublicWebURL:        cfg.PublicWebURL,
-		BootstrapAdminEmail: cfg.BootstrapAdminEmail,
-		AllowedDomains:      cfg.AuthAllowedDomains,
-		SessionTTL:          time.Duration(cfg.SessionTTLHours) * time.Hour,
-		DevLogin:            cfg.AuthDevLogin,
-	})
-	if cfg.AuthDevLogin {
-		logger.Warn("AUTH_DEV_LOGIN is enabled: anyone who can reach this server can sign in by typing an email. Use it only for local development or evaluation.")
-	}
-
-	apiServer := httpapi.NewServer(st, secrets, authSvc, ingestSvc, evalSvc, pullSvc, alertSvc, cfg.WebDistDir, logger)
 	addr := fmt.Sprintf("%s:%d", cfg.Host, cfg.Port)
 	srv := &http.Server{
 		Addr:              addr,

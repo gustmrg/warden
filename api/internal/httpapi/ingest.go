@@ -93,5 +93,6 @@ func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.NotifyUpdate(tokenRow.OrganizationID, "inventory_ingested", &tokenRow.ProjectID)
 	writeJSON(w, http.StatusCreated, result)
 }

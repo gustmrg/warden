@@ -31,6 +31,8 @@ const MODE_OPTIONS: { value: CollectMode; title: string; body: string }[] = [
   },
 ]
 
+const NO_CREDENTIAL = '__none__'
+
 const apiMessage = (err: unknown, fallback: string) =>
   err instanceof Error ? err.message.replace(/^API error \(\d+\): /, '') : fallback
 
@@ -81,7 +83,7 @@ function CreateStep({ onCreated, onCancel }: { onCreated: (p: CreatedProject) =>
   const [name, setName] = useState('')
   const [mode, setMode] = useState<CollectMode>('push')
   const [repoRef, setRepoRef] = useState('')
-  const [gitCredentialId, setGitCredentialId] = useState('')
+  const [gitCredentialId, setGitCredentialId] = useState(NO_CREDENTIAL)
   const [gitCredentials, setGitCredentials] = useState<GitCredential[]>([])
   const [globalTokenConfigured, setGlobalTokenConfigured] = useState(false)
   const [errors, setErrors] = useState<{ name?: string; repoRef?: string }>({})
@@ -115,7 +117,7 @@ function CreateStep({ onCreated, onCancel }: { onCreated: (p: CreatedProject) =>
       const res = await createProjectApi({
         name: trimmedName,
         repoRef: trimmedRepo || undefined,
-        gitCredentialId: mode === 'pull' && gitCredentialId ? gitCredentialId : undefined,
+        gitCredentialId: mode === 'pull' && gitCredentialId !== NO_CREDENTIAL ? gitCredentialId : undefined,
         collectionMode: mode,
       })
       const { id, name: createdName } = res.project
@@ -217,7 +219,7 @@ function CreateStep({ onCreated, onCancel }: { onCreated: (p: CreatedProject) =>
               onChange={setGitCredentialId}
               options={[
                 [
-                  '',
+                  NO_CREDENTIAL,
                   globalTokenConfigured
                     ? 'Server default (GITHUB_TOKEN)'
                     : 'None (public repo or server default)',
@@ -245,11 +247,31 @@ function CreateStep({ onCreated, onCancel }: { onCreated: (p: CreatedProject) =>
 function PushStep({ project, onClose }: { project: Extract<CreatedProject, { mode: 'push' }>; onClose: () => void }) {
   const navigate = useNavigate()
   const [copied, setCopied] = useState(false)
+  const [copiedUrl, setCopiedUrl] = useState(false)
+  const [copiedCommand, setCopiedCommand] = useState(false)
+  const onTailnet = window.location.hostname.endsWith('.ts.net')
+  const wardenUrl = window.location.origin
+
+  const localCommand = `docker run --rm -v "$PWD":/src:ro aquasec/trivy:0.58.1 fs \\
+  --quiet --scanners "" --include-dev-deps --list-all-pkgs \\
+  --format json /src > inventory.json
+curl -fsS -X POST ${window.location.origin}/api/v1/ingest \\
+  -H "Content-Type: application/json" \\
+  -H "Authorization: Bearer ${project.token}" \\
+  -H "X-Commit: $(git rev-parse HEAD)" \\
+  --data-binary @inventory.json`
 
   const copyToken = async () => {
     await copyToClipboard(project.token)
     setCopied(true)
     toast.success('Token copied')
+  }
+
+  const copyCommand = async () => {
+    await copyToClipboard(localCommand)
+    setCopiedCommand(true)
+    toast.success('Command copied')
+    window.setTimeout(() => setCopiedCommand(false), 2000)
   }
 
   const openSettings = () => {
@@ -287,22 +309,44 @@ function PushStep({ project, onClose }: { project: Extract<CreatedProject, { mod
 
       <ol className="m-0 grid list-decimal gap-1.5 pl-4.5 text-[13px] text-text-secondary">
         <li>
-          In your repository on GitHub, add the token as an Actions secret named <Mono>WARDEN_TOKEN</Mono>.
+          In your repository on GitHub (Settings → Secrets and variables → Actions), add <Mono>WARDEN_TOKEN</Mono> with
+          the token above and <Mono>WARDEN_URL</Mono> with{' '}
+          <Mono>{wardenUrl}</Mono>{' '}
+          <button
+            type="button"
+            onClick={async () => {
+              await copyToClipboard(wardenUrl)
+              setCopiedUrl(true)
+              toast.success('Warden URL copied')
+              window.setTimeout(() => setCopiedUrl(false), 2000)
+            }}
+            className="inline-flex items-center gap-0.5 font-medium text-primary hover:underline"
+          >
+            ({copiedUrl ? 'copied' : 'copy'})
+          </button>
+          .
         </li>
+        {onTailnet && (
+          <li>
+            Since Warden runs on a private tailnet, also add <Mono>TS_OAUTH_CLIENT_ID</Mono> and{' '}
+            <Mono>TS_OAUTH_SECRET</Mono> (Tailscale OAuth client restricted to <Mono>tag:warden-ci</Mono>).
+          </li>
+        )}
         <li>Add the Warden workflow to the repository. It's ready to copy in the project's settings.</li>
         <li>Push to main. Vulnerabilities show up a few seconds after the first inventory arrives.</li>
       </ol>
 
       <details className="rounded-md border px-3 py-2 text-[12.5px]">
         <summary className="cursor-pointer font-medium text-primary select-none">Try it from your machine first</summary>
-        <p className="mt-2 mb-1.5 text-muted-foreground">Run this inside your local copy of the repository:</p>
+        <div className="mt-2 mb-1.5 flex items-center justify-between gap-2">
+          <p className="text-muted-foreground">Run this inside your local copy of the repository:</p>
+          <Button type="button" variant="outline" size="sm" onClick={() => void copyCommand()}>
+            {copiedCommand ? <CheckIcon data-icon="inline-start" /> : <CopyIcon data-icon="inline-start" />}
+            {copiedCommand ? 'Copied' : 'Copy'}
+          </Button>
+        </div>
         <pre className="overflow-x-auto rounded-md border bg-code px-3 py-2.5 font-mono text-[11.5px] leading-normal">
-          {`docker run --rm -v "$PWD":/src aquasec/trivy:0.58.1 fs --scanners "" --include-dev-deps --list-all-pkgs --format json /src > inventory.json
-curl -fsS -X POST ${window.location.origin}/api/v1/ingest \\
-  -H "Content-Type: application/json" \\
-  -H "Authorization: Bearer ${project.token}" \\
-  -H "X-Commit: $(git rev-parse HEAD)" \\
-  --data-binary @inventory.json`}
+          {localCommand}
         </pre>
       </details>
 

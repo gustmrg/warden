@@ -21,6 +21,7 @@ type Server struct {
 	evaluator  *evaluator.Service
 	pull       *pull.Service
 	alerts     *alerts.Service
+	events     *eventBroker
 	webDistDir string
 	logger     *slog.Logger
 }
@@ -47,6 +48,7 @@ func NewServer(
 		evaluator:  eval,
 		pull:       pullSvc,
 		alerts:     alertSvc,
+		events:     newEventBroker(),
 		webDistDir: webDistDir,
 		logger:     logger,
 	}
@@ -97,7 +99,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/findings/{id}", s.requireAuth(s.handleGetFinding))
 	mux.HandleFunc("PATCH /api/v1/findings/{id}", s.requireAuth(s.handlePatchFinding))
 
-	// Sync / Sources
+	// Sync / Sources / Live events
+	mux.HandleFunc("GET /api/v1/events", s.requireAuth(s.handleEvents))
 	mux.HandleFunc("GET /api/v1/sources", s.requireAuth(s.handleListSources))
 	mux.HandleFunc("POST /api/v1/sync", s.requireAuth(s.handleTriggerSync))
 
@@ -131,6 +134,10 @@ type statusRecorder struct {
 func (r *statusRecorder) WriteHeader(code int) {
 	r.status = code
 	r.ResponseWriter.WriteHeader(code)
+}
+
+func (r *statusRecorder) Unwrap() http.ResponseWriter {
+	return r.ResponseWriter
 }
 
 func (s *Server) logMiddleware(next http.Handler) http.Handler {

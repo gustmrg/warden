@@ -1,26 +1,46 @@
 import { useState, type ReactNode } from 'react'
-import { Link, useNavigate } from 'react-router'
-import { FolderPlusIcon, PlusIcon, SearchIcon } from 'lucide-react'
+import { Link, useNavigate, useSearchParams } from 'react-router'
+import { FolderPlusIcon, GitCommitHorizontalIcon, PlusIcon, RefreshCwIcon, SearchIcon } from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { Spinner } from '@/components/ui/spinner'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ALL, FilterSelect } from '@/components/filter-select'
-import { Chips, Empty, EmptyState, Note, PageHeader } from '@/components/page'
+import { Chips, Empty, EmptyState, Mono, Note, PageHeader } from '@/components/page'
 import { NewProjectDialog } from '@/components/new-project-dialog'
-import { InventoryAge } from '@/components/inventory-age'
+import { TablePagination } from '@/components/table-pagination'
 import { SeverityTag, Tag } from '@/components/tags'
-import { formatDateTime } from '@/lib/dates'
-import { SEVERITY_LABEL, getAdvisory, getGroup, isMaintainerSomewhere, isOverdue } from '@/lib/domain'
+import { collectProjectApi } from '@/lib/api'
+import { formatDateTime, relativeTime } from '@/lib/dates'
+import { SEVERITY_LABEL, getAdvisory, getGroup, hasRole, isMaintainerSomewhere, isOverdue, isStale } from '@/lib/domain'
 import { useSession } from '@/providers/session'
 import type { Project, Severity } from '@/types/domain'
+
+const DEFAULT_PAGE_SIZE = 25
 
 export function ProjectsPage() {
   const { me, groups, projects, myProjects, loading, apiError } = useSession()
   const [creating, setCreating] = useState(false)
-  const [search, setSearch] = useState('')
-  const [groupFilter, setGroupFilter] = useState(ALL)
+  const [params, setParams] = useSearchParams()
+  const search = params.get('q') ?? ''
+  const groupFilter = params.get('group') ?? ALL
+  const pageSize = Math.max(10, Number.parseInt(params.get('pageSize') ?? '', 10) || DEFAULT_PAGE_SIZE)
+  const requestedPage = Number.parseInt(params.get('page') ?? '', 10) || 1
   const canCreate = isMaintainerSomewhere(me)
+
+  const setParam = (key: 'q' | 'group' | 'page' | 'pageSize', value: string, defaultVal: string) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        if (value === defaultVal) next.delete(key)
+        else next.set(key, value)
+        if (key !== 'page') next.delete('page')
+        return next
+      },
+      { replace: true },
+    )
 
   const visibleGroups = groups.filter((g) => myProjects.some((p) => p.group === g.id))
 
@@ -33,6 +53,14 @@ export function ProjectsPage() {
     }
     return true
   })
+
+  const totalItems = filteredProjects.length
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize))
+  const currentPage = Math.min(Math.max(1, requestedPage), totalPages)
+  const startIdx = (currentPage - 1) * pageSize
+  const endIdx = Math.min(startIdx + pageSize, totalItems)
+  const pagedProjects = filteredProjects.slice(startIdx, endIdx)
+  const hasQuickActions = pagedProjects.some((p) => p.mode === 'pull' && hasRole(me, p, 'maintainer'))
 
   const countText =
     loading || projects.length === 0
@@ -72,7 +100,7 @@ export function ProjectsPage() {
               aria-label="Search project"
               placeholder="Search by name, repository, or ecosystem"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => setParam('q', e.target.value, '')}
               className="pl-8"
             />
           </div>
@@ -80,7 +108,7 @@ export function ProjectsPage() {
             <FilterSelect
               label="Client"
               value={groupFilter}
-              onChange={setGroupFilter}
+              onChange={(v) => setParam('group', v, ALL)}
               options={[[ALL, 'All clients'], ...visibleGroups.map((g) => [g.id, g.name] as [string, string])]}
             />
           )}
@@ -120,33 +148,66 @@ export function ProjectsPage() {
                 <Th numeric>Components</Th>
                 <Th>Vulnerabilities</Th>
                 <Th>Inventory</Th>
+                {hasQuickActions && <Th className="w-10" />}
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filteredProjects.map((p) => (
-                <ProjectTableRow key={p.id} project={p} />
+              {pagedProjects.map((p) => (
+                <ProjectTableRow key={p.id} project={p} showActionCol={hasQuickActions} />
               ))}
             </TableBody>
           </Table>
         )}
+        <TablePagination
+          page={currentPage}
+          totalPages={totalPages}
+          pageSize={pageSize}
+          totalItems={totalItems}
+          startIdx={startIdx}
+          endIdx={endIdx}
+          itemLabel={totalItems === 1 ? 'project' : 'projects'}
+          onPageChange={(next) => setParam('page', String(next), '1')}
+          onPageSizeChange={(next) => setParam('pageSize', String(next), String(DEFAULT_PAGE_SIZE))}
+        />
       </Card>
     </>
   )
 }
 
-function Th({ children, numeric }: { children: ReactNode; numeric?: boolean }) {
+function Th({ children, numeric, className }: { children?: ReactNode; numeric?: boolean; className?: string }) {
   return (
     <TableHead
-      className={`h-auto px-3.5 py-2.5 text-[11.5px] font-semibold tracking-wide text-muted-foreground uppercase ${numeric ? 'text-right' : ''}`}
+      className={`h-auto px-3.5 py-2.5 text-[11.5px] font-semibold tracking-wide text-muted-foreground uppercase ${numeric ? 'text-right' : ''} ${className ?? ''}`}
     >
       {children}
     </TableHead>
   )
 }
 
-function ProjectTableRow({ project: p }: { project: Project }) {
-  const { findings } = useSession()
+function ProjectTableRow({ project: p, showActionCol }: { project: Project; showActionCol: boolean }) {
+  const { me, findings, refresh } = useSession()
   const navigate = useNavigate()
+  const [collecting, setCollecting] = useState(false)
+  const canCollect = p.mode === 'pull' && hasRole(me, p, 'maintainer')
+
+  const handleCollect = async () => {
+    setCollecting(true)
+    try {
+      const res = await collectProjectApi(p.id)
+      if (res.deduplicated) {
+        toast.success(`${p.name}: inventory unchanged (${res.commitSha.slice(0, 7)})`)
+      } else {
+        toast.success(
+          `${p.name}: ${res.componentsCount} components, ${res.evaluation.findingsOpened} opened, ${res.evaluation.findingsResolved} resolved`,
+        )
+        await refresh()
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : `Failed to collect ${p.name}`)
+    } finally {
+      setCollecting(false)
+    }
+  }
   const open = findings.filter((f) => f.project === p.id && f.status === 'open')
   const overdue = open.filter(isOverdue).length
   const counts = (Object.keys(SEVERITY_LABEL) as Severity[])
@@ -195,14 +256,55 @@ function ProjectTableRow({ project: p }: { project: Project }) {
           {overdue > 0 && <Tag tone="danger">{overdue} SLA overdue</Tag>}
         </Chips>
       </TableCell>
-      <TableCell className="px-3.5 py-3">
-        <div>
-          <InventoryAge project={p} />
-        </div>
-        <div className="text-[11.5px] text-muted-foreground" title="Last source evaluation (OSV/KEV/EPSS)">
-          Sources: {formatDateTime(p.lastEvaluatedAt)}
-        </div>
+      <TableCell className="px-3.5 py-3 whitespace-nowrap">
+        {!p.inventory ? (
+          <span className="text-muted-foreground">No inventory yet</span>
+        ) : (
+          <div className="grid gap-0.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span
+                className={isStale(p) ? 'font-semibold text-warn-text' : 'font-medium text-foreground'}
+                title={`Last inventory received: ${formatDateTime(p.inventory)}`}
+              >
+                {relativeTime(p.inventory)}
+              </span>
+              {p.commit && p.commit !== '—' && (
+                <span
+                  className="inline-flex items-center gap-0.5 rounded bg-subtle px-1.5 py-px text-[11px] text-muted-foreground"
+                  title={`Commit ${p.commit}`}
+                >
+                  <GitCommitHorizontalIcon className="size-3" />
+                  <Mono className="text-[11px]">{p.commit}</Mono>
+                </span>
+              )}
+              {isStale(p) && <Tag tone="warn">Stale</Tag>}
+            </div>
+            <div
+              className="text-[11.5px] text-muted-foreground"
+              title={`Last vulnerability check (OSV/KEV/EPSS): ${formatDateTime(p.lastEvaluatedAt)}`}
+            >
+              Checked {relativeTime(p.lastEvaluatedAt).toLowerCase()}
+            </div>
+          </div>
+        )}
       </TableCell>
+      {showActionCol && (
+        <TableCell className="px-2.5 py-3 text-right align-middle" onClick={(e) => e.stopPropagation()}>
+          {canCollect && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              disabled={collecting}
+              title={`Collect ${p.name} now`}
+              aria-label={`Collect ${p.name} now`}
+              onClick={() => void handleCollect()}
+            >
+              {collecting ? <Spinner /> : <RefreshCwIcon className="size-3.5" />}
+            </Button>
+          )}
+        </TableCell>
+      )}
     </TableRow>
   )
 }

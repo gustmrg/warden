@@ -580,6 +580,10 @@ func (s *Server) handleCollectProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !collected.Result.Deduplicated {
+		s.NotifyUpdate(proj.OrganizationID, "inventory_ingested", &proj.ID)
+	}
+
 	resp := map[string]any{
 		"commitSha":    collected.CommitSHA,
 		"deduplicated": collected.Result.Deduplicated,
