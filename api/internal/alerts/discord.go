@@ -177,14 +177,17 @@ func ToDiscordPayload(message AlertMessage) DiscordPayload {
 		} else if c.Critical > 0 {
 			color = colorCritical
 		}
+		lines := []string{
+			"Achados detectados no primeiro scan, incluindo dependências de desenvolvimento:",
+			fmt.Sprintf("**%d** críticas · **%d** altas · **%d** médias · **%d** baixas", c.Critical, c.High, c.Medium, c.Low),
+		}
+		if c.KEV > 0 {
+			lines = append(lines, fmt.Sprintf("⚠️ **%d** já exploradas ativamente (CISA KEV)", c.KEV))
+		}
 		embed := DiscordEmbed{
-			Title: fmt.Sprintf("Projeto conectado: %s", message.Project.Name),
-			Description: strings.Join([]string{
-				"Achados detectados no primeiro scan, incluindo dependências de desenvolvimento:",
-				fmt.Sprintf("**%d** críticas · **%d** altas · **%d** médias · **%d** baixas", c.Critical, c.High, c.Medium, c.Low),
-				fmt.Sprintf("Desse inventário, **%d** em CISA KEV.", c.KEV),
-			}, "\n"),
-			Color: color,
+			Title:       message.Project.Name,
+			Description: strings.Join(lines, "\n"),
+			Color:       color,
 		}
 		if message.Project.URL != nil {
 			embed.URL = *message.Project.URL
