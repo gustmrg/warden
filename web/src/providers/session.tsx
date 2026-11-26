@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type Dispatch,
   type ReactNode,
@@ -72,27 +73,47 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  const refresh = useCallback(async () => {
-    setLoading(true)
+  const refreshInFlight = useRef(false)
+  const refreshQueued = useRef(false)
+
+  const loadDashboard = useCallback(async (silent: boolean) => {
+    if (refreshInFlight.current) {
+      refreshQueued.current = true
+      return
+    }
+    refreshInFlight.current = true
+    let isSilent = silent
     try {
-      const data = await fetchDashboardData()
-      setRuntimeCatalog({
-        projects: data.projects,
-        groups: data.groups,
-        advisories: data.advisories,
-      })
-      setGroups(data.groups)
-      setProjects(data.projects)
-      setFindings(data.findings)
-      setSources(data.sources)
-      setApiError(null)
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Failed to load data from the API'
-      setApiError(msg)
+      while (true) {
+        if (!isSilent) setLoading(true)
+        try {
+          const data = await fetchDashboardData()
+          setRuntimeCatalog({
+            projects: data.projects,
+            groups: data.groups,
+            advisories: data.advisories,
+          })
+          setGroups(data.groups)
+          setProjects(data.projects)
+          setFindings(data.findings)
+          setSources(data.sources)
+          setApiError(null)
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Failed to load data from the API'
+          setApiError(msg)
+        } finally {
+          if (!isSilent) setLoading(false)
+        }
+        if (!refreshQueued.current) break
+        refreshQueued.current = false
+        isSilent = true
+      }
     } finally {
-      setLoading(false)
+      refreshInFlight.current = false
     }
   }, [])
+
+  const refresh = useCallback(() => loadDashboard(false), [loadDashboard])
 
   useEffect(() => {
     if (!user) {
@@ -104,7 +125,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setLoading(false)
       return
     }
-    void refresh()
+    void loadDashboard(false)
     if (isMaintainerSomewhere(user)) {
       fetchAlertChannelsApi()
         .then(setAlertChannels)
@@ -112,7 +133,26 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           // mantém null: a tela de alertas refaz a busca e mostra o erro
         })
     }
-  }, [user, refresh])
+
+    const events = new EventSource('/api/v1/events', { withCredentials: true })
+    const handleUpdate = () => {
+      void loadDashboard(true)
+    }
+    events.addEventListener('update', handleUpdate)
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void loadDashboard(true)
+      }
+    }
+    document.addEventListener('visibilitychange', handleVisibility)
+
+    return () => {
+      events.removeEventListener('update', handleUpdate)
+      events.close()
+      document.removeEventListener('visibilitychange', handleVisibility)
+    }
+  }, [user, loadDashboard])
 
   const logout = async () => {
     try {

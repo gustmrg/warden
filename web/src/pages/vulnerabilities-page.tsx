@@ -34,6 +34,7 @@ import { ALL, FilterSelect } from '@/components/filter-select'
 import { Chips, Empty, EmptyState, Mono, Note, PageHeader, Stat, Stats, type BreadcrumbItem } from '@/components/page'
 import { NewProjectDialog } from '@/components/new-project-dialog'
 import { Segmented } from '@/components/segmented'
+import { TablePagination } from '@/components/table-pagination'
 import { KevTag, SeverityTag, SlaTag, StatusTag, Tag } from '@/components/tags'
 import { daysUntil } from '@/lib/dates'
 import {
@@ -325,49 +326,23 @@ export function VulnerabilitiesPage() {
               </Table>
             )}
 
-            {totalItems > 0 && (
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t bg-subtle/40 px-4 py-2.5 text-xs text-muted-foreground">
-                <div>
-                  Showing{' '}
-                  <span className="font-medium text-foreground">
-                    {startIdx + 1}–{endIdx}
-                  </span>{' '}
-                  of <span className="font-medium text-foreground">{totalItems}</span>{' '}
-                  {filters.view === 'grouped' ? `packages (${list.length} vulnerabilities)` : 'vulnerabilities'}
-                </div>
-                <div className="flex items-center gap-2">
-                  <FilterSelect
-                    label="Per page"
-                    value={String(pageSize)}
-                    onChange={(v) => setFilter('pageSize', v)}
-                    options={[
-                      ['25', '25 / page'],
-                      ['50', '50 / page'],
-                      ['100', '100 / page'],
-                    ]}
-                  />
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={currentPage <= 1}
-                    onClick={() => setFilter('page', String(currentPage - 1))}
-                  >
-                    Previous
-                  </Button>
-                  <span className="px-1 tabular-nums">
-                    Page {currentPage} of {totalPages}
-                  </span>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={currentPage >= totalPages}
-                    onClick={() => setFilter('page', String(currentPage + 1))}
-                  >
-                    Next
-                  </Button>
-                </div>
-              </div>
-            )}
+            <TablePagination
+              page={currentPage}
+              totalPages={totalPages}
+              pageSize={pageSize}
+              totalItems={totalItems}
+              startIdx={startIdx}
+              endIdx={endIdx}
+              itemLabel={
+                filters.view === 'grouped'
+                  ? `packages (${list.length} ${list.length === 1 ? 'vulnerability' : 'vulnerabilities'})`
+                  : totalItems === 1
+                    ? 'vulnerability'
+                    : 'vulnerabilities'
+              }
+              onPageChange={(next) => setFilter('page', String(next))}
+              onPageSizeChange={(next) => setFilter('pageSize', String(next))}
+            />
           </Card>
         </>
       )}

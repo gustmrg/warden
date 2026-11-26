@@ -3,6 +3,8 @@ package httpapi
 import (
 	"net/http"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 func (s *Server) handleListSources(w http.ResponseWriter, r *http.Request) {
@@ -40,6 +42,7 @@ func (s *Server) handleTriggerSync(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Erro ao reavaliar projetos")
 		return
 	}
+	s.NotifyUpdate(uuid.Nil, "sync_completed", nil)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"syncedProjects": len(results),
 		"results":        results,

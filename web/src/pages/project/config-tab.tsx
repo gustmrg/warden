@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { z } from 'zod'
 import { toast } from 'sonner'
-import { InfoIcon } from 'lucide-react'
+import { CheckIcon, CopyIcon, InfoIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -20,6 +20,7 @@ import {
   updateProjectApi,
 } from '@/lib/api'
 import { formatDateTime } from '@/lib/dates'
+import { copyToClipboard } from '@/lib/remediation'
 import { useSession } from '@/providers/session'
 import { ProjectAlertsSection } from '@/pages/project/alerts-section'
 import type { CollectMode, GitCredential, Project, ProjectToken } from '@/types/domain'
@@ -35,6 +36,7 @@ interface ConfigForm {
 }
 
 const REPO_REF = /^([\w.-]+\/[\w.-]+|https:\/\/[^\s/]+\/\S+)$/
+const NO_CREDENTIAL = '__none__'
 
 const configSchema = z
   .object({
@@ -56,7 +58,7 @@ const fromProject = (p: Project): ConfigForm => ({
   analyzeDependencies: true,
   mode: p.mode,
   repoRef: p.repoRef ?? '',
-  gitCredentialId: p.gitCredentialId ?? '',
+  gitCredentialId: p.gitCredentialId ?? NO_CREDENTIAL,
   frequency: String(p.interval),
   privatePatterns: p.privatePatterns,
   staleDays: String(p.staleDays),
@@ -76,6 +78,10 @@ export function ConfigTab({ project: p }: { project: Project }) {
   const [newRawToken, setNewRawToken] = useState<string | null>(null)
   const [generatingToken, setGeneratingToken] = useState(false)
   const [revokingTokenId, setRevokingTokenId] = useState<string | null>(null)
+  const [copiedWorkflow, setCopiedWorkflow] = useState(false)
+  const [copiedUrl, setCopiedUrl] = useState(false)
+  const onTailnet = window.location.hostname.endsWith('.ts.net')
+  const wardenUrl = window.location.origin
 
   const loadTokens = async () => {
     try {
@@ -124,7 +130,7 @@ export function ConfigTab({ project: p }: { project: Project }) {
       await updateProjectApi(p.id, {
         collectionMode: form.mode,
         repoRef: result.data.repoRef || null,
-        gitCredentialId: form.gitCredentialId || null,
+        gitCredentialId: form.gitCredentialId === NO_CREDENTIAL ? null : form.gitCredentialId,
         scanIntervalHours: Number(form.frequency) as 6 | 12 | 24,
         staleAfterDays: result.data.staleDays,
         privatePackagePatterns: patterns,
@@ -249,7 +255,7 @@ export function ConfigTab({ project: p }: { project: Project }) {
                 onChange={(v) => set('gitCredentialId', v)}
                 options={[
                   [
-                    '',
+                    NO_CREDENTIAL,
                     globalTokenConfigured
                       ? 'Server default (GITHUB_TOKEN)'
                       : 'None (public repo or server default)',
@@ -402,9 +408,63 @@ export function ConfigTab({ project: p }: { project: Project }) {
               )}
             </div>
 
-            <pre className="mt-4 overflow-x-auto rounded-md border bg-code px-3.5 py-3 font-mono text-xs leading-normal">
-              {ciSnippet(p)}
-            </pre>
+            <div className="mt-4 rounded-md border bg-subtle/40 px-3.5 py-3 text-xs">
+              <div className="mb-2 font-semibold text-foreground">GitHub Actions secrets required</div>
+              <ul className="m-0 grid gap-1.5 pl-4 text-muted-foreground list-disc">
+                <li>
+                  <Mono className="text-foreground">WARDEN_TOKEN</Mono> — one of the project tokens above.
+                </li>
+                <li className="flex flex-wrap items-center gap-1.5">
+                  <span>
+                    <Mono className="text-foreground">WARDEN_URL</Mono> —{' '}
+                    <Mono className="text-foreground">{wardenUrl}</Mono>
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-6 px-2 text-[11px]"
+                    onClick={async () => {
+                      await copyToClipboard(wardenUrl)
+                      setCopiedUrl(true)
+                      toast.success('Warden URL copied')
+                      window.setTimeout(() => setCopiedUrl(false), 2000)
+                    }}
+                  >
+                    {copiedUrl ? <CheckIcon data-icon="inline-start" /> : <CopyIcon data-icon="inline-start" />}
+                    {copiedUrl ? 'Copied' : 'Copy URL'}
+                  </Button>
+                </li>
+                {onTailnet && (
+                  <li>
+                    <Mono className="text-foreground">TS_OAUTH_CLIENT_ID</Mono> and{' '}
+                    <Mono className="text-foreground">TS_OAUTH_SECRET</Mono> — Tailscale OAuth client with{' '}
+                    <b>Auth Keys: Write</b> restricted to <Mono>tag:warden-ci</Mono>.
+                  </li>
+                )}
+              </ul>
+            </div>
+
+            <div className="mt-4 overflow-hidden rounded-md border bg-code">
+              <div className="flex items-center justify-between gap-2 border-b bg-surface-subtle px-3.5 py-2">
+                <Mono className="text-xs text-muted-foreground">.github/workflows/warden.yml</Mono>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={async () => {
+                    await copyToClipboard(ciSnippet(p))
+                    setCopiedWorkflow(true)
+                    toast.success('Workflow copied')
+                    window.setTimeout(() => setCopiedWorkflow(false), 2000)
+                  }}
+                >
+                  {copiedWorkflow ? <CheckIcon data-icon="inline-start" /> : <CopyIcon data-icon="inline-start" />}
+                  {copiedWorkflow ? 'Copied' : 'Copy'}
+                </Button>
+              </div>
+              <pre className="overflow-x-auto px-3.5 py-3 font-mono text-xs leading-normal">{ciSnippet(p)}</pre>
+            </div>
           </PaddedCard>
         </>
       )}
@@ -461,10 +521,18 @@ function ciSnippet(p: Project): string {
     : ''
   return `# .github/workflows/warden.yml
 name: Warden
+
 on:
   push:
     branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: warden-inventory
+  cancel-in-progress: true
 
 jobs:
   inventory:
@@ -473,15 +541,18 @@ jobs:
       - uses: actions/checkout@v4${dotnetStep}
       - name: Generate inventory
         run: |
-          docker run --rm -v "$PWD":/src aquasec/trivy:0.58.1 fs \
-            --scanners "" --include-dev-deps --list-all-pkgs \
+          docker run --rm -v "$PWD":/src:ro aquasec/trivy:0.58.1 fs \\
+            --quiet --scanners "" --include-dev-deps --list-all-pkgs \\
             --format json /src > inventory.json
 ${tailscaleStep}
       - name: Send inventory
+        env:
+          WARDEN_URL: \${{ secrets.WARDEN_URL }}
+          WARDEN_TOKEN: \${{ secrets.WARDEN_TOKEN }}
         run: |
-          curl -fsS --max-time 300 -X POST ${window.location.origin}/api/v1/ingest \
-            -H "Content-Type: application/json" \
-            -H "Authorization: Bearer \${{ secrets.WARDEN_TOKEN }}" \
-            -H "X-Commit: \${{ github.sha }}" \
+          curl -fsS --max-time 300 -X POST "\${WARDEN_URL%/}/api/v1/ingest" \\
+            -H "Content-Type: application/json" \\
+            -H "Authorization: Bearer $WARDEN_TOKEN" \\
+            -H "X-Commit: \${{ github.sha }}" \\
             --data-binary @inventory.json`
 }
