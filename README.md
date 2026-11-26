@@ -25,10 +25,10 @@ Warden answers a simple operational question: **which of our projects run a vuln
 
 Instead of flooding teams with unranked alerts, Warden separates inventory collection from vulnerability evaluation and prioritizes findings by real-world exploitation risk.
 
-### What's Implemented (Local Pilot)
+### Features
 
-- **Push-based SBOM ingestion**: accepts **CycloneDX JSON** and **Trivy JSON** (`trivy fs --format json --list-all-pkgs`, which preserves `devDependencies`, direct vs. transitive chains, and manifest paths) with normalized content-hash deduplication.
-- **Pull collection (per project)**: projects in `pull` mode are collected on each scheduled cycle — Warden runs `trivy repo` against the repository (`owner/repo` on GitHub or any `https` URL), ingests the inventory and discards the clone. Private GitHub repositories use a read-only `GITHUB_TOKEN`.
+- **Push-based SBOM ingestion**: accepts **CycloneDX JSON** and **Trivy JSON** (`trivy fs --scanners "" --include-dev-deps --list-all-pkgs --format json`, preserving `devDependencies`, direct vs. transitive chains, and manifest paths) with normalized content-hash deduplication. Guided onboarding (**Projects → New project**) generates a ready-to-use GitHub Actions workflow, including an ephemeral Tailscale step when Warden is accessed over `*.ts.net`.
+- **Pull collection (per project)**: projects in `pull` mode are collected on each scheduled cycle or on demand (**Collect now**) — Warden runs `trivy repo` against the repository (`owner/repo` on GitHub or any `https` URL), ingests the inventory, and discards the clone. Private GitHub repositories use reusable encrypted Git credentials (**Settings → Git credentials**) or a global `GITHUB_TOKEN` fallback.
 - **Multi-source enrichment**: queries **OSV.dev** in batches, resolves aliases (`GHSA`/`PYSEC`/etc.) to canonical IDs (`CVE-*`), enriches with **CISA KEV** (active exploitation) and **EPSS** (30-day exploitation probability), calculates CVSS scores, and falls back to **NVD API 2.0** when severity is missing.
 - **Deterministic priority queue**: ranks open findings by:
   1. Active exploitation (`in_kev = true`)
@@ -36,10 +36,11 @@ Instead of flooding teams with unranked alerts, Warden separates inventory colle
   3. Production dependencies before `devDependencies`
   4. Severity descending
   5. EPSS descending
-- **Triage & audit trail**: mark findings as **Risk Accepted** (with mandatory justification and expiration date) or **Not Applicable**, reopen anytime, and inspect every status transition in the audit log.
-- **Authentication & RBAC**: Google SSO (OIDC) with organization, group and project roles (admin, maintainer, reader), email invites, and personal API tokens. An optional email-only dev login covers local development and evaluation.
+- **Triage, remediation & audit trail**: mark findings as **Risk Accepted** (with mandatory justification and expiration date) or **Not Applicable**, reopen anytime, copy remediation guidance, link external tickets, and inspect every status transition in the audit log.
+- **Live dashboard updates**: streams real-time Server-Sent Events (`/api/v1/events`) when snapshots are ingested, projects are collected, or sources sync, with paginated vulnerability and project tables.
+- **Authentication & RBAC**: Google SSO (OIDC) with organization, group, and project roles (`admin`, `maintainer`, `reader`), email invites, and personal API tokens. An optional email-only dev login covers local development and evaluation.
 - **Private package protection**: configure per-project prefix patterns (e.g., `@company/*`) so internal package names are never sent to external vulnerability APIs.
-- **Scheduled re-evaluation & Discord alerts**: periodic background re-evaluation of saved inventories and **Discord** webhook alerts routed per channel and per project (organization default rules, overridden by project rules; onboarding summary + new findings filtered by severity, KEV and dev/prod). Webhook URLs are stored encrypted (AES-256-GCM).
+- **Scheduled re-evaluation & Discord alerts**: periodic background re-evaluation of saved inventories and **Discord** webhook alerts routed per channel and per project (organization default rules, overridden by project rules; onboarding summary + new findings filtered by severity, KEV, and dev/prod), with persisted delivery history and retries. Webhook URLs and reusable Git credentials are encrypted at rest (AES-256-GCM).
 
 ---
 
@@ -146,10 +147,10 @@ The dashboard runs at `http://localhost:5173` (sign in with any email under **De
 | `PORT` | No | `3001` | HTTP server port |
 | `HOST` | No | `0.0.0.0` | HTTP server bind address |
 | `SCAN_INTERVAL_HOURS` | No | `12` | Scheduled cycle interval in hours: collects `pull` projects, then re-evaluates all (`0` disables it) |
-| `ENCRYPTION_KEY` | For alerts | — | 32-byte base64 key used to encrypt alert channel webhooks (AES-256-GCM). Required to add channels |
+| `ENCRYPTION_KEY` | For alerts & Git credentials | — | 32-byte base64 key used to encrypt alert channel webhooks and reusable Git credentials (AES-256-GCM). Required to add channels or Git credentials |
 | `PUBLIC_WEB_URL` | No | — | Dashboard base URL, used for links in alert messages and the Google sign-in redirect |
 | `NVD_API_KEY` | No | — | Optional NVD API 2.0 key for higher rate limits (50 req/30s vs. 5 req/30s) when enriching missing CVSS scores |
-| `GITHUB_TOKEN` | No | — | Read-only fine-grained PAT used by pull mode for private GitHub repositories (only sent to `github.com`) |
+| `GITHUB_TOKEN` | No | — | Default read-only fine-grained PAT used by pull mode for private GitHub repositories when no reusable Git credential is assigned (only sent to `github.com`) |
 | `AUTH_DEV_LOGIN` | No | `false` | Local development only: shows an email-only sign-in form so you can use the dashboard without Google SSO. Same provisioning rules as SSO (first account is admin). Refused at startup when `PUBLIC_WEB_URL` is not a localhost address |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | For SSO | — | Google OAuth client ("Web application") for sign-in. Redirect URI: `<dashboard URL>/api/v1/auth/google/callback`. Set both or neither |
 | `AUTH_CALLBACK_URL` | No | `PUBLIC_WEB_URL` + `/api/v1/auth/google/callback` | Override for the Google redirect URI |
@@ -198,11 +199,22 @@ curl -fsS -X POST http://localhost:3001/api/v1/ingest \
 <details>
 <summary>GitHub Actions workflow example (<code>.github/workflows/warden.yml</code>)</summary>
 
+Add `WARDEN_TOKEN` and `WARDEN_URL` as repository Actions secrets (under **Project → Settings**, Warden generates this workflow with the exact URL and optional Tailscale step).
+
 ```yaml
 name: Warden
+
 on:
   push:
     branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: warden-inventory
+  cancel-in-progress: true
 
 jobs:
   inventory:
@@ -210,21 +222,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Generate dependency inventory
-        uses: aquasecurity/trivy-action@master # pin to a commit SHA in production
-        with:
-          scan-type: fs
-          format: json
-          list-all-pkgs: true
-          output: sbom.json
-
-      - name: Upload inventory to Warden
+      - name: Generate inventory
         run: |
-          curl -fsS -X POST https://warden.example.dev/api/v1/ingest \
-            -H "Authorization: Bearer ${{ secrets.WARDEN_TOKEN }}" \
+          docker run --rm -v "$PWD":/src:ro aquasec/trivy:0.58.1 fs \
+            --quiet --scanners "" --include-dev-deps --list-all-pkgs \
+            --format json /src > inventory.json
+
+      - name: Send inventory
+        env:
+          WARDEN_URL: ${{ secrets.WARDEN_URL }}
+          WARDEN_TOKEN: ${{ secrets.WARDEN_TOKEN }}
+        run: |
+          curl -fsS --max-time 300 -X POST "${WARDEN_URL%/}/api/v1/ingest" \
             -H "Content-Type: application/json" \
+            -H "Authorization: Bearer $WARDEN_TOKEN" \
             -H "X-Commit: ${{ github.sha }}" \
-            --data-binary @sbom.json
+            --data-binary @inventory.json
 ```
 
 </details>
@@ -258,12 +271,14 @@ Except for `/health`, `/api/v1/auth/*` and `/api/v1/ingest`, every endpoint requ
 | `POST` | `/api/v1/auth/logout` | End the current session |
 | `GET` | `/api/v1/auth/me` | Current user and roles |
 | `GET` `POST` `DELETE` | `/api/v1/me/tokens` | Manage your personal API tokens |
+| `GET` | `/api/v1/groups` | List client groups |
 | `GET` `POST` `DELETE` | `/api/v1/members` | List, invite and remove members; manage roles under `/members/:id/roles` (admin) |
 | `GET` | `/api/v1/projects` | List projects with latest snapshot summary |
 | `POST` | `/api/v1/projects` | Create a project and generate its initial ingest token |
 | `GET` | `/api/v1/projects/:id` | Get project details, latest snapshot, and tokens |
-| `PATCH` | `/api/v1/projects/:id` | Update project settings (scan interval, stale threshold, private prefixes) |
+| `PATCH` | `/api/v1/projects/:id` | Update project settings (collection mode, repo, Git credential, scan interval, stale threshold, private prefixes) |
 | `GET` | `/api/v1/projects/:id/dependencies` | List dependencies from the project's active snapshot |
+| `GET` `POST` | `/api/v1/projects/:id/members` | List and assign project members |
 | `POST` | `/api/v1/projects/:id/tokens` | Create a new ingest token for a project |
 | `DELETE` | `/api/v1/projects/:id/tokens/:tokenId` | Revoke an ingest token |
 | `POST` | `/api/v1/projects/:id/collect` | Collect a `pull` project immediately (clone + Trivy + ingest) |
@@ -271,8 +286,12 @@ Except for `/health`, `/api/v1/auth/*` and `/api/v1/ingest`, every endpoint requ
 | `GET` | `/api/v1/findings` | List prioritized findings (filter by `projectId`, `status`, `severity`, `isDev`, `inKev`, `search`) |
 | `GET` | `/api/v1/findings/:id` | Get finding details and audit trail |
 | `PATCH` | `/api/v1/findings/:id` | Triage a finding (`accepted`, `not_applicable`, or reopen to `open`) |
+| `GET` | `/api/v1/events` | Server-Sent Events stream for live dashboard updates |
 | `GET` | `/api/v1/sources` | View last sync timestamp for each vulnerability source |
 | `POST` | `/api/v1/sync` | Trigger an immediate re-evaluation across all projects |
+| `GET` `POST` `PATCH` `DELETE` | `/api/v1/git-credentials` | Manage reusable encrypted GitHub credentials for pull mode |
+| `GET` `POST` `DELETE` | `/api/v1/alert-channels` | Manage encrypted Discord alert channels (and `POST /:id/test` to send a test message) |
+| `GET` `POST` `DELETE` | `/api/v1/alert-rules` | Manage organization-default and per-project alert routing rules |
 
 ---
 
@@ -302,10 +321,11 @@ Except for `/health`, `/api/v1/auth/*` and `/api/v1/ingest`, every endpoint requ
 
 ## Roadmap
 
-- [x] **Local pilot**: Push SBOM ingestion (CycloneDX & Trivy JSON), OSV + KEV + EPSS + NVD enrichment, alias deduplication, prioritized queue, triage with audit trail, private package filtering, and Discord alerts per channel and project
-- [ ] **Team release**: ~~OIDC authentication, hierarchical RBAC (Organization / Client Group / Project)~~ (done), dedicated `pg-boss` worker, alert rules & daily digests, stale inventory alerts, and client compliance reports (PDF/CSV)
-- [ ] **Pull mode & offline scanning**: ~~token-based pull via `trivy repo`~~ (done), GitHub App / GitLab project tokens, and `osv-scanner --offline` support
-- [ ] **Multi-tenant production**: Row-Level Security (RLS), issue tracker integrations (Jira, Linear, GitHub/GitLab Issues), and CI OIDC authentication
+- [x] **Core monitoring & triage**: Push SBOM ingestion (CycloneDX & Trivy JSON), OSV + KEV + EPSS + NVD enrichment, alias deduplication, deterministic priority queue, triage with audit trail, remediation guidance, and private package filtering
+- [x] **Pull mode & team deployment**: Per-project pull collection via `trivy repo`, reusable encrypted GitHub credentials, Google SSO (OIDC), hierarchical RBAC (Organization / Client Group / Project), personal API tokens, Discord alerts with persisted delivery retries, live SSE updates, and multi-arch GHCR releases
+- [ ] **Reporting & alert digests**: Daily/weekly digests, stale inventory alerts, and exportable compliance reports (PDF/CSV)
+- [ ] **Expanded repository & offline collection**: GitHub App / GitLab private repository support in pull mode, and `osv-scanner --offline` support
+- [ ] **Multi-tenant & workflow integrations**: Row-Level Security (RLS), native issue tracker integrations (Jira, Linear, GitHub/GitLab Issues), and CI OIDC authentication
 - [ ] **Secret scanning**: Leaked credential ingestion from CI scanners (Gitleaks / TruffleHog)
 
 ---
