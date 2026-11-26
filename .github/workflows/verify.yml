@@ -32,7 +32,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          if git diff --name-only "$BASE...$HEAD" | grep -qE '^(Dockerfile|\.dockerignore|api/|web/|\.github/workflows/verify\.yml)'; then
+          if git diff --name-only "$BASE...$HEAD" | grep -qE '^(Dockerfile|Dockerfile\.scan|\.dockerignore|api/|web/|\.github/workflows/verify\.yml)'; then
             echo "docker=true" >> "$GITHUB_OUTPUT"
           else
             echo "docker=false" >> "$GITHUB_OUTPUT"
@@ -123,3 +123,35 @@ jobs:
             git --version
             trivy --version
           '
+      - name: Build warden-scan image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile.scan
+          platforms: linux/amd64
+          load: true
+          tags: warden-scan:verify
+          cache-from: type=gha,scope=scan-amd64
+          cache-to: type=gha,scope=scan-amd64,mode=max
+      # Scans a throwaway repository with a fake key and fails if the value
+      # reaches the report that would be sent to Warden.
+      - name: Smoke-test warden-scan image
+        run: |
+          repo="$(mktemp -d)"
+          fake="sk_live_$(head -c 32 /dev/urandom | base64 -w0 | tr -dc 'A-Za-z0-9' | head -c 40)"
+          git -C "$repo" init -q -b main
+          printf 'stripe_key = "%s"\n' "$fake" > "$repo/app.conf"
+          git -C "$repo" add app.conf
+          git -C "$repo" -c user.name=ci -c user.email=ci@example.invalid commit -qm "add config"
+          key="wsk_1_$(head -c 32 /dev/urandom | base64 -w0 | tr '+/' '-_' | tr -d '=')"
+          for scanner in gitleaks trufflehog; do
+            extra=()
+            if [ "$scanner" = trufflehog ]; then extra=(--no-verification); fi
+            docker run --rm -v "$repo:/repo" -e WARDEN_FINGERPRINT_KEY="$key" warden-scan:verify \
+              -dry-run -scanner "$scanner" -- "${extra[@]}" > report.json
+            grep -q '"file": "app.conf"' report.json
+            if grep -qF "$fake" report.json; then
+              echo "::error::$scanner report contains the secret value"
+              exit 1
+            fi
+          done
