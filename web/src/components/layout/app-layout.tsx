@@ -6,6 +6,7 @@ import {
   DatabaseIcon,
   FolderIcon,
   KeyRoundIcon,
+  LockIcon,
   ListOrderedIcon,
   UsersIcon,
   type LucideIcon,
@@ -48,6 +49,7 @@ export function AppLayout() {
   const monitoring: NavItem[] = [
     { to: '/vulnerabilities', label: 'Vulnerabilities', icon: ListOrderedIcon, badge: openCount ? <NavCount value={openCount} /> : null, alsoActiveOn: '/vulnerabilities' },
     { to: '/projects', label: 'Projects', icon: FolderIcon },
+    { to: '/secrets', label: 'Secrets', icon: LockIcon },
     ...(isMaintainerSomewhere(me) ? [{ to: '/reports', label: 'Reports', icon: ChartColumnIcon }] : []),
   ]
   const config: NavItem[] = [

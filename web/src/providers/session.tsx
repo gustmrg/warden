@@ -38,6 +38,8 @@ interface SessionContextValue {
   loading: boolean
   apiError: string | null
   refresh: () => Promise<void>
+  /** Bumps on every live update from the API, so pages with their own data (such as Secrets) can refetch. */
+  liveTick: number
   decide: (findingId: string, decision: Decision) => Promise<void>
   reopen: (findingId: string) => Promise<void>
   linkTicket: (findingId: string, externalIssueUrl: string | null) => Promise<void>
@@ -55,6 +57,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [alertChannels, setAlertChannels] = useState<AlertChannel[] | null>(null)
   const [loading, setLoading] = useState(false)
   const [apiError, setApiError] = useState<string | null>(null)
+  const [liveTick, setLiveTick] = useState(0)
 
   useEffect(() => {
     let active = true
@@ -136,12 +139,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
     const events = new EventSource('/api/v1/events', { withCredentials: true })
     const handleUpdate = () => {
+      setLiveTick((t) => t + 1)
       void loadDashboard(true)
     }
     events.addEventListener('update', handleUpdate)
 
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
+        setLiveTick((t) => t + 1)
         void loadDashboard(true)
       }
     }
@@ -225,6 +230,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         loading,
         apiError,
         refresh,
+        liveTick,
         decide,
         reopen,
         linkTicket,
@@ -264,6 +270,7 @@ export function useSession(): Omit<SessionContextValue, 'user' | 'authLoading' |
     loading,
     apiError,
     refresh,
+    liveTick,
     decide,
     reopen,
     linkTicket,
@@ -286,6 +293,7 @@ export function useSession(): Omit<SessionContextValue, 'user' | 'authLoading' |
     loading,
     apiError,
     refresh,
+    liveTick,
     myProjects,
     myFindings,
     decide,

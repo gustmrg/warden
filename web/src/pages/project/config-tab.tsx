@@ -10,7 +10,6 @@ import { Spinner } from '@/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { Field, Mono, Note, PaddedCard, SectionTitle } from '@/components/page'
 import { FilterSelect } from '@/components/filter-select'
-import { SoonTag } from '@/components/tags'
 import {
   collectProjectApi,
   createProjectTokenApi,
@@ -23,6 +22,7 @@ import { formatDateTime } from '@/lib/dates'
 import { copyToClipboard } from '@/lib/remediation'
 import { useSession } from '@/providers/session'
 import { ProjectAlertsSection } from '@/pages/project/alerts-section'
+import { SecretScanningSection } from '@/pages/project/secrets-section'
 import type { CollectMode, GitCredential, Project, ProjectToken } from '@/types/domain'
 
 interface ConfigForm {
@@ -209,6 +209,67 @@ export function ConfigTab({ project: p }: { project: Project }) {
 
   const activeTokens = tokens.filter((t) => !t.revokedAt)
 
+  const tokensBlock = (
+    <>
+      {newRawToken && (
+        <Note tone="ok">
+          <b>New token (copy now, shown once):</b>
+          <Mono className="mt-1 block font-bold break-all select-all">{newRawToken}</Mono>
+          <span className="mt-1 block text-xs">
+            Store it in your repository as the <Mono>WARDEN_TOKEN</Mono> Actions secret, then revoke the old one.
+          </span>
+        </Note>
+      )}
+
+      <div className="mt-4">
+        <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <h3 className="text-[13px] font-semibold">Project tokens</h3>
+            <p className="text-xs text-muted-foreground">
+              Your CI authenticates with one of these when sending data, so Warden knows it belongs to this project. Save
+              it in the repository as the <Mono>WARDEN_TOKEN</Mono> secret used by the workflow below.
+            </p>
+          </div>
+          <Button type="button" variant="outline" size="sm" onClick={handleGenerateToken} disabled={generatingToken}>
+            {generatingToken && <Spinner data-icon="inline-start" />}
+            Generate new token
+          </Button>
+        </div>
+        {activeTokens.length === 0 ? (
+          <p className="rounded-md border border-dashed px-3 py-4 text-center text-[13px] text-muted-foreground">
+            No active tokens.
+          </p>
+        ) : (
+          <div className="divide-y rounded-md border">
+            {activeTokens.map((t) => (
+              <div key={t.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-baseline gap-x-2">
+                    <Mono className="font-semibold">{t.tokenPrefix}••••••••</Mono>
+                    <span className="text-[13px] wrap-anywhere">{t.name}</span>
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    Last used: {t.lastUsedAt ? formatDateTime(t.lastUsedAt) : 'never'}
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  onClick={() => handleRevokeToken(t.id)}
+                  disabled={revokingTokenId !== null}
+                >
+                  {revokingTokenId === t.id && <Spinner data-icon="inline-start" />}
+                  {revokingTokenId === t.id ? 'Revoking...' : 'Revoke'}
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </>
+  )
+
   return (
     <>
       <PaddedCard>
@@ -219,9 +280,12 @@ export function ConfigTab({ project: p }: { project: Project }) {
                 <Checkbox checked={form.analyzeDependencies} onCheckedChange={(v) => set('analyzeDependencies', v === true)} />{' '}
                 Dependency vulnerabilities
               </label>
-              <label className="inline-flex items-center gap-1.5 text-[13.5px] text-muted-foreground">
-                <Checkbox disabled /> Leaked secrets <SoonTag />
-              </label>
+              <span className="inline-flex items-center gap-1.5 text-[13.5px]">
+                <Checkbox checked disabled aria-label="Leaked secrets" /> Leaked secrets
+                <a href="#leaked-secrets" className="text-xs text-primary hover:underline">
+                  reported by your CI
+                </a>
+              </span>
             </div>
           </Field>
           <Field label={<CollectionModeLabel />} htmlFor="collect-mode">
@@ -351,62 +415,7 @@ export function ConfigTab({ project: p }: { project: Project }) {
           <SectionTitle>SBOM Push Setup</SectionTitle>
           <PaddedCard>
             <Note>In push mode, Warden never accesses your repository. Your CI (or a local command) generates the dependency inventory with Trivy (JSON report, or a CycloneDX SBOM) and posts it here.</Note>
-            {newRawToken && (
-              <Note tone="ok">
-                <b>New token (copy now, shown once):</b>
-                <Mono className="mt-1 block font-bold break-all select-all">{newRawToken}</Mono>
-                <span className="mt-1 block text-xs">
-                  Store it in your repository as the <Mono>WARDEN_TOKEN</Mono> Actions secret, then revoke the old one.
-                </span>
-              </Note>
-            )}
-
-            <div className="mt-4">
-              <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
-                <div className="min-w-0 flex-1">
-                  <h3 className="text-[13px] font-semibold">Project tokens</h3>
-                  <p className="text-xs text-muted-foreground">
-                    Your CI authenticates with one of these when sending the inventory, so Warden knows it belongs to this
-                    project. Save it in the repository as the <Mono>WARDEN_TOKEN</Mono> secret used by the workflow below.
-                  </p>
-                </div>
-                <Button type="button" variant="outline" size="sm" onClick={handleGenerateToken} disabled={generatingToken}>
-                  {generatingToken && <Spinner data-icon="inline-start" />}
-                  Generate new token
-                </Button>
-              </div>
-              {activeTokens.length === 0 ? (
-                <p className="rounded-md border border-dashed px-3 py-4 text-center text-[13px] text-muted-foreground">
-                  No active tokens.
-                </p>
-              ) : (
-                <div className="divide-y rounded-md border">
-                  {activeTokens.map((t) => (
-                    <div key={t.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-baseline gap-x-2">
-                          <Mono className="font-semibold">{t.tokenPrefix}••••••••</Mono>
-                          <span className="text-[13px] wrap-anywhere">{t.name}</span>
-                        </div>
-                        <div className="text-xs text-muted-foreground">
-                          Last used: {t.lastUsedAt ? formatDateTime(t.lastUsedAt) : 'never'}
-                        </div>
-                      </div>
-                      <Button
-                        type="button"
-                        variant="destructive"
-                        size="sm"
-                        onClick={() => handleRevokeToken(t.id)}
-                        disabled={revokingTokenId !== null}
-                      >
-                        {revokingTokenId === t.id && <Spinner data-icon="inline-start" />}
-                        {revokingTokenId === t.id ? 'Revoking...' : 'Revoke'}
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            {tokensBlock}
 
             <div className="mt-4 rounded-md border bg-subtle/40 px-3.5 py-3 text-xs">
               <div className="mb-2 font-semibold text-foreground">GitHub Actions secrets required</div>
@@ -468,6 +477,8 @@ export function ConfigTab({ project: p }: { project: Project }) {
           </PaddedCard>
         </>
       )}
+
+      <SecretScanningSection project={p} tokens={mode === 'push' ? undefined : tokensBlock} />
     </>
   )
 }

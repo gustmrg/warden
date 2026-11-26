@@ -11,9 +11,15 @@ import type {
   ProjectDependency,
   ProjectMember,
   ProjectToken,
+  RelatedSecret,
   ReportSummary,
   Role,
   RoleAssignment,
+  SecretException,
+  SecretExceptionKind,
+  SecretFinding,
+  SecretFindingEvent,
+  SecretStatus,
   Severity,
   Source,
   User,
@@ -599,4 +605,56 @@ export async function downloadReportApi(format: 'csv' | 'pdf', groupId?: string)
   if (!res.ok) throw await apiError(res)
   const filename = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? `warden-report.${format}`
   return { blob: await res.blob(), filename }
+}
+
+// --- Leaked secrets ---
+
+export async function fetchSecretFindingsApi(filters: { projectId?: string; status?: SecretStatus | 'all' } = {}) {
+  const params = new URLSearchParams()
+  if (filters.projectId) params.set('projectId', filters.projectId)
+  if (filters.status) params.set('status', filters.status)
+  const query = params.size ? `?${params}` : ''
+  return request<{ total: number; secrets: SecretFinding[] }>(`/api/v1/secret-findings${query}`)
+}
+
+export async function fetchSecretFindingApi(id: string) {
+  return request<{ secret: SecretFinding; events: SecretFindingEvent[]; related: RelatedSecret[] }>(
+    `/api/v1/secret-findings/${id}`,
+  )
+}
+
+export async function triageSecretApi(id: string, input: { status: SecretStatus; note?: string; addException?: boolean }) {
+  return request<{ alsoRotated: number }>(`/api/v1/secret-findings/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  })
+}
+
+export async function fetchSecretKeyApi() {
+  return request<{ version: number; createdAt: string | null }>('/api/v1/secret-key')
+}
+
+export async function rotateSecretKeyApi() {
+  return request<{ key: string; version: number; createdAt: string }>('/api/v1/secret-key', { method: 'POST' })
+}
+
+export async function fetchSecretExceptionsApi(projectId: string) {
+  const res = await request<{ exceptions: SecretException[] }>(`/api/v1/projects/${projectId}/secret-exceptions`)
+  return res.exceptions
+}
+
+export async function createSecretExceptionApi(
+  projectId: string,
+  input: { kind: SecretExceptionKind; value: string; note?: string },
+) {
+  return request<{ exception: SecretException }>(`/api/v1/projects/${projectId}/secret-exceptions`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+export async function deleteSecretExceptionApi(projectId: string, exceptionId: string) {
+  return request<{ deleted: boolean; id: string }>(`/api/v1/projects/${projectId}/secret-exceptions/${exceptionId}`, {
+    method: 'DELETE',
+  })
 }

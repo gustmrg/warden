@@ -78,11 +78,3 @@ export function SlaTag({ finding }: { finding: Finding }) {
     </Tag>
   )
 }
-
-export function SoonTag({ className }: { className?: string }) {
-  return (
-    <span className={cn('rounded-full border bg-subtle px-1.5 py-px text-[10px] font-medium text-muted-foreground', className)}>
-      soon
-    </span>
-  )
-}
