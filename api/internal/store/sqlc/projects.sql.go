@@ -14,14 +14,14 @@ import (
 
 const createProject = `-- name: CreateProject :one
 INSERT INTO project (
-    organization_id, group_id, name, repo_ref,
+    organization_id, group_id, name, repo_ref, git_credential_id,
     scan_interval_hours, stale_after_days, private_package_patterns, collection_mode
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 RETURNING
     id, organization_id, group_id, name, collection_mode,
     scan_interval_hours, stale_after_days, private_package_patterns,
-    repo_ref, last_evaluated_at, created_at
+    repo_ref, last_evaluated_at, created_at, git_credential_id
 `
 
 type CreateProjectParams struct {
@@ -29,6 +29,7 @@ type CreateProjectParams struct {
 	GroupID                uuid.UUID      `json:"group_id"`
 	Name                   string         `json:"name"`
 	RepoRef                *string        `json:"repo_ref"`
+	GitCredentialID        *uuid.UUID     `json:"git_credential_id"`
 	ScanIntervalHours      int32          `json:"scan_interval_hours"`
 	StaleAfterDays         *int32         `json:"stale_after_days"`
 	PrivatePackagePatterns []string       `json:"private_package_patterns"`
@@ -41,6 +42,7 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		arg.GroupID,
 		arg.Name,
 		arg.RepoRef,
+		arg.GitCredentialID,
 		arg.ScanIntervalHours,
 		arg.StaleAfterDays,
 		arg.PrivatePackagePatterns,
@@ -59,6 +61,7 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		&i.RepoRef,
 		&i.LastEvaluatedAt,
 		&i.CreatedAt,
+		&i.GitCredentialID,
 	)
 	return i, err
 }
@@ -67,7 +70,7 @@ const getProjectByID = `-- name: GetProjectByID :one
 SELECT
     id, organization_id, group_id, name, collection_mode,
     scan_interval_hours, stale_after_days, private_package_patterns,
-    repo_ref, last_evaluated_at, created_at
+    repo_ref, last_evaluated_at, created_at, git_credential_id
 FROM project
 WHERE id = $1
 LIMIT 1
@@ -88,6 +91,7 @@ func (q *Queries) GetProjectByID(ctx context.Context, id uuid.UUID) (Project, er
 		&i.RepoRef,
 		&i.LastEvaluatedAt,
 		&i.CreatedAt,
+		&i.GitCredentialID,
 	)
 	return i, err
 }
@@ -148,6 +152,7 @@ SELECT
     p.repo_ref,
     p.last_evaluated_at,
     p.created_at,
+    p.git_credential_id,
     g.name AS group_name
 FROM project p
 INNER JOIN client_group g ON g.id = p.group_id
@@ -166,6 +171,7 @@ type ListProjectsWithGroupRow struct {
 	RepoRef                *string        `json:"repo_ref"`
 	LastEvaluatedAt        *time.Time     `json:"last_evaluated_at"`
 	CreatedAt              time.Time      `json:"created_at"`
+	GitCredentialID        *uuid.UUID     `json:"git_credential_id"`
 	GroupName              string         `json:"group_name"`
 }
 
@@ -190,6 +196,7 @@ func (q *Queries) ListProjectsWithGroup(ctx context.Context) ([]ListProjectsWith
 			&i.RepoRef,
 			&i.LastEvaluatedAt,
 			&i.CreatedAt,
+			&i.GitCredentialID,
 			&i.GroupName,
 		); err != nil {
 			return nil, err
@@ -206,7 +213,7 @@ const listPullProjects = `-- name: ListPullProjects :many
 SELECT
     id, organization_id, group_id, name, collection_mode,
     scan_interval_hours, stale_after_days, private_package_patterns,
-    repo_ref, last_evaluated_at, created_at
+    repo_ref, last_evaluated_at, created_at, git_credential_id
 FROM project
 WHERE collection_mode = 'pull' AND repo_ref IS NOT NULL
 `
@@ -232,6 +239,7 @@ func (q *Queries) ListPullProjects(ctx context.Context) ([]Project, error) {
 			&i.RepoRef,
 			&i.LastEvaluatedAt,
 			&i.CreatedAt,
+			&i.GitCredentialID,
 		); err != nil {
 			return nil, err
 		}
@@ -278,21 +286,23 @@ UPDATE project
 SET
     name = $2,
     repo_ref = $3,
-    collection_mode = $4,
-    scan_interval_hours = $5,
-    stale_after_days = $6,
-    private_package_patterns = $7
+    git_credential_id = $4,
+    collection_mode = $5,
+    scan_interval_hours = $6,
+    stale_after_days = $7,
+    private_package_patterns = $8
 WHERE id = $1
 RETURNING
     id, organization_id, group_id, name, collection_mode,
     scan_interval_hours, stale_after_days, private_package_patterns,
-    repo_ref, last_evaluated_at, created_at
+    repo_ref, last_evaluated_at, created_at, git_credential_id
 `
 
 type UpdateProjectParams struct {
 	ID                     uuid.UUID      `json:"id"`
 	Name                   string         `json:"name"`
 	RepoRef                *string        `json:"repo_ref"`
+	GitCredentialID        *uuid.UUID     `json:"git_credential_id"`
 	CollectionMode         CollectionMode `json:"collection_mode"`
 	ScanIntervalHours      int32          `json:"scan_interval_hours"`
 	StaleAfterDays         *int32         `json:"stale_after_days"`
@@ -304,6 +314,7 @@ func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (P
 		arg.ID,
 		arg.Name,
 		arg.RepoRef,
+		arg.GitCredentialID,
 		arg.CollectionMode,
 		arg.ScanIntervalHours,
 		arg.StaleAfterDays,
@@ -322,6 +333,7 @@ func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (P
 		&i.RepoRef,
 		&i.LastEvaluatedAt,
 		&i.CreatedAt,
+		&i.GitCredentialID,
 	)
 	return i, err
 }

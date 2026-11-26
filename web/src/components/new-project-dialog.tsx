@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { CheckIcon, CopyIcon, FolderPlusIcon, GitBranchIcon, KeyRoundIcon } from 'lucide-react'
@@ -7,11 +7,12 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Spinner } from '@/components/ui/spinner'
+import { FilterSelect } from '@/components/filter-select'
 import { Field, Mono, Note } from '@/components/page'
-import { collectProjectApi, createProjectApi, type CollectProjectResponse } from '@/lib/api'
+import { collectProjectApi, createProjectApi, fetchGitCredentialsApi, type CollectProjectResponse } from '@/lib/api'
 import { copyToClipboard } from '@/lib/remediation'
 import { useSession } from '@/providers/session'
-import type { CollectMode } from '@/types/domain'
+import type { CollectMode, GitCredential } from '@/types/domain'
 
 type CreatedProject =
   | { mode: 'push'; id: string; name: string; token: string }
@@ -80,8 +81,23 @@ function CreateStep({ onCreated, onCancel }: { onCreated: (p: CreatedProject) =>
   const [name, setName] = useState('')
   const [mode, setMode] = useState<CollectMode>('push')
   const [repoRef, setRepoRef] = useState('')
+  const [gitCredentialId, setGitCredentialId] = useState('')
+  const [gitCredentials, setGitCredentials] = useState<GitCredential[]>([])
+  const [globalTokenConfigured, setGlobalTokenConfigured] = useState(false)
   const [errors, setErrors] = useState<{ name?: string; repoRef?: string }>({})
   const [submitting, setSubmitting] = useState(false)
+
+  useEffect(() => {
+    if (mode !== 'pull') return
+    fetchGitCredentialsApi()
+      .then((res) => {
+        setGitCredentials(res.credentials)
+        setGlobalTokenConfigured(res.globalTokenConfigured)
+      })
+      .catch(() => {
+        // ignore if unavailable
+      })
+  }, [mode])
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -96,7 +112,12 @@ function CreateStep({ onCreated, onCancel }: { onCreated: (p: CreatedProject) =>
 
     setSubmitting(true)
     try {
-      const res = await createProjectApi({ name: trimmedName, repoRef: trimmedRepo || undefined, collectionMode: mode })
+      const res = await createProjectApi({
+        name: trimmedName,
+        repoRef: trimmedRepo || undefined,
+        gitCredentialId: mode === 'pull' && gitCredentialId ? gitCredentialId : undefined,
+        collectionMode: mode,
+      })
       const { id, name: createdName } = res.project
       onCreated(
         res.ingestToken
@@ -164,7 +185,11 @@ function CreateStep({ onCreated, onCancel }: { onCreated: (p: CreatedProject) =>
           </RadioGroup>
         </Field>
 
-        <Field label={mode === 'pull' ? 'Repository' : 'Repository (optional)'} htmlFor="new-project-repo" className="mb-0">
+        <Field
+          label={mode === 'pull' ? 'Repository' : 'Repository (optional)'}
+          htmlFor="new-project-repo"
+          className={mode === 'pull' && gitCredentials.length > 0 ? undefined : 'mb-0'}
+        >
           <Input
             id="new-project-repo"
             placeholder="e.g. username/my-api"
@@ -182,6 +207,26 @@ function CreateStep({ onCreated, onCancel }: { onCreated: (p: CreatedProject) =>
             </p>
           )}
         </Field>
+
+        {mode === 'pull' && gitCredentials.length > 0 && (
+          <Field label="GitHub credential (optional)" htmlFor="new-project-git-cred" className="mb-0">
+            <FilterSelect
+              id="new-project-git-cred"
+              label="GitHub credential"
+              value={gitCredentialId}
+              onChange={setGitCredentialId}
+              options={[
+                [
+                  '',
+                  globalTokenConfigured
+                    ? 'Server default (GITHUB_TOKEN)'
+                    : 'None (public repo or server default)',
+                ],
+                ...gitCredentials.map((c): [string, string] => [c.id, `${c.name} (${c.tokenHint})`]),
+              ]}
+            />
+          </Field>
+        )}
       </div>
 
       <DialogFooter>
@@ -314,8 +359,9 @@ function PullStep({ project, onClose }: { project: Extract<CreatedProject, { mod
       />
 
       <p className="text-[12px] text-muted-foreground">
-        Private GitHub repositories need a read-only <Mono className="text-[12px]">GITHUB_TOKEN</Mono> configured on the
-        Warden server. Repositories on other hosts must be public.
+        Private GitHub repositories need a reusable GitHub credential in <b>Settings → Git credentials</b> or a global{' '}
+        <Mono className="text-[12px]">GITHUB_TOKEN</Mono> on the Warden server. Repositories on other hosts must be
+        public.
       </p>
 
       {result && (

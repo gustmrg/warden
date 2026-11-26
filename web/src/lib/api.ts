@@ -5,6 +5,7 @@ import type {
   ChannelType,
   Finding,
   FindingStatus,
+  GitCredential,
   Group,
   Project,
   ProjectDependency,
@@ -56,6 +57,7 @@ interface ApiProject {
   staleAfterDays: number | null
   privatePackagePatterns: string[]
   repoRef: string | null
+  gitCredentialId: string | null
   lastEvaluatedAt: string | null
   primaryEcosystem?: string | null
   componentsCount?: number
@@ -167,6 +169,7 @@ export async function fetchDashboardData(): Promise<{
       privatePatterns: (p.privatePackagePatterns ?? []).join(', '),
       staleDays: p.staleAfterDays ?? 14,
       repoRef: p.repoRef,
+      gitCredentialId: p.gitCredentialId,
       lastEvaluatedAt: p.lastEvaluatedAt,
       componentsCount: p.componentsCount ?? 0,
     }
@@ -258,6 +261,7 @@ export async function fetchDashboardData(): Promise<{
 export async function createProjectApi(input: {
   name: string
   repoRef?: string
+  gitCredentialId?: string | null
   collectionMode?: 'push' | 'pull'
   scanIntervalHours?: 6 | 12 | 24
   staleAfterDays?: number
@@ -278,6 +282,7 @@ export async function updateProjectApi(
   input: {
     collectionMode?: 'push' | 'pull'
     repoRef?: string | null
+    gitCredentialId?: string | null
     scanIntervalHours?: 6 | 12 | 24
     staleAfterDays?: number
     privatePackagePatterns?: string[]
@@ -537,4 +542,34 @@ export async function createMyTokenApi(input: {
 
 export async function revokeMyTokenApi(id: string) {
   return request<{ revoked: boolean }>(`/api/v1/me/tokens/${id}`, { method: 'DELETE' })
+}
+
+// --- Git credentials ---
+
+export async function fetchGitCredentialsApi() {
+  return request<{
+    credentials: GitCredential[]
+    encryptionConfigured: boolean
+    globalTokenConfigured: boolean
+  }>('/api/v1/git-credentials')
+}
+
+export async function createGitCredentialApi(input: { name: string; provider?: 'github'; token: string }) {
+  return request<{ credential: GitCredential }>('/api/v1/git-credentials', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+export async function updateGitCredentialApi(id: string, input: { name?: string; token?: string }) {
+  return request<{ credential: GitCredential }>(`/api/v1/git-credentials/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  })
+}
+
+export async function deleteGitCredentialApi(id: string) {
+  return request<{ deleted: boolean; id: string }>(`/api/v1/git-credentials/${id}`, {
+    method: 'DELETE',
+  })
 }

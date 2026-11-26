@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { Link } from 'react-router'
 import { z } from 'zod'
 import { toast } from 'sonner'
 import { InfoIcon } from 'lucide-react'
@@ -13,6 +14,7 @@ import { SoonTag } from '@/components/tags'
 import {
   collectProjectApi,
   createProjectTokenApi,
+  fetchGitCredentialsApi,
   fetchProjectDetailApi,
   revokeProjectTokenApi,
   updateProjectApi,
@@ -20,12 +22,13 @@ import {
 import { formatDateTime } from '@/lib/dates'
 import { useSession } from '@/providers/session'
 import { ProjectAlertsSection } from '@/pages/project/alerts-section'
-import type { CollectMode, Project, ProjectToken } from '@/types/domain'
+import type { CollectMode, GitCredential, Project, ProjectToken } from '@/types/domain'
 
 interface ConfigForm {
   analyzeDependencies: boolean
   mode: CollectMode
   repoRef: string
+  gitCredentialId: string
   frequency: string
   privatePatterns: string
   staleDays: string
@@ -53,6 +56,7 @@ const fromProject = (p: Project): ConfigForm => ({
   analyzeDependencies: true,
   mode: p.mode,
   repoRef: p.repoRef ?? '',
+  gitCredentialId: p.gitCredentialId ?? '',
   frequency: String(p.interval),
   privatePatterns: p.privatePatterns,
   staleDays: String(p.staleDays),
@@ -67,6 +71,8 @@ export function ConfigTab({ project: p }: { project: Project }) {
   const [collecting, setCollecting] = useState(false)
   const [saving, setSaving] = useState(false)
   const [tokens, setTokens] = useState<ProjectToken[]>([])
+  const [gitCredentials, setGitCredentials] = useState<GitCredential[]>([])
+  const [globalTokenConfigured, setGlobalTokenConfigured] = useState(false)
   const [newRawToken, setNewRawToken] = useState<string | null>(null)
   const [generatingToken, setGeneratingToken] = useState(false)
   const [revokingTokenId, setRevokingTokenId] = useState<string | null>(null)
@@ -83,6 +89,17 @@ export function ConfigTab({ project: p }: { project: Project }) {
   useEffect(() => {
     void loadTokens()
   }, [p.id])
+
+  useEffect(() => {
+    fetchGitCredentialsApi()
+      .then((res) => {
+        setGitCredentials(res.credentials)
+        setGlobalTokenConfigured(res.globalTokenConfigured)
+      })
+      .catch(() => {
+        // ignore if user lacks permission or offline
+      })
+  }, [])
 
   const dirty = (Object.keys(form) as (keyof ConfigForm)[]).some((k) => form[k] !== saved[k])
   const set = <K extends keyof ConfigForm>(key: K, value: ConfigForm[K]) => setForm((f) => ({ ...f, [key]: value }))
@@ -107,6 +124,7 @@ export function ConfigTab({ project: p }: { project: Project }) {
       await updateProjectApi(p.id, {
         collectionMode: form.mode,
         repoRef: result.data.repoRef || null,
+        gitCredentialId: form.gitCredentialId || null,
         scanIntervalHours: Number(form.frequency) as 6 | 12 | 24,
         staleAfterDays: result.data.staleDays,
         privatePackagePatterns: patterns,
@@ -222,6 +240,32 @@ export function ConfigTab({ project: p }: { project: Project }) {
             />
             {repoRefError && <p className="mt-1.25 text-[11.5px] text-danger-text">{repoRefError}</p>}
           </Field>
+          {mode === 'pull' && (
+            <Field label="GitHub credential" htmlFor="git-credential">
+              <FilterSelect
+                id="git-credential"
+                label="GitHub credential"
+                value={form.gitCredentialId}
+                onChange={(v) => set('gitCredentialId', v)}
+                options={[
+                  [
+                    '',
+                    globalTokenConfigured
+                      ? 'Server default (GITHUB_TOKEN)'
+                      : 'None (public repo or server default)',
+                  ],
+                  ...gitCredentials.map((c): [string, string] => [c.id, `${c.name} (${c.tokenHint})`]),
+                ]}
+              />
+              <p className="mt-1.25 text-[11.5px] text-muted-foreground">
+                Used only when cloning from <Mono className="text-[11.5px]">github.com</Mono>. Manage reusable tokens in{' '}
+                <Link to="/settings" className="text-primary hover:underline">
+                  Settings
+                </Link>
+                .
+              </p>
+            </Field>
+          )}
           <Field label="Re-evaluation frequency" htmlFor="frequency">
             <FilterSelect
               id="frequency"
@@ -278,8 +322,8 @@ export function ConfigTab({ project: p }: { project: Project }) {
           <PaddedCard>
             <Note>
               On every scheduled cycle, Warden clones <Mono>{saved.repoRef}</Mono> (default branch) with Trivy, builds the
-              dependency inventory and discards the clone. Private GitHub repositories need a read-only{' '}
-              <Mono>GITHUB_TOKEN</Mono> configured on the server.
+              dependency inventory and discards the clone. Private GitHub repositories need a GitHub credential selected
+              above or a global <Mono>GITHUB_TOKEN</Mono> configured on the server.
             </Note>
             <Button
               type="button"

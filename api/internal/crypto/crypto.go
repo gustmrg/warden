@@ -40,7 +40,7 @@ func (b *SecretBox) Configured() bool {
 
 func (b *SecretBox) Encrypt(plain string) (string, error) {
 	if !b.Configured() {
-		return "", errors.New("ENCRYPTION_KEY não configurada; necessária para armazenar webhooks de alerta")
+		return "", errors.New("ENCRYPTION_KEY is not configured; required to store encrypted secrets")
 	}
 
 	block, err := aes.NewCipher(b.key)
@@ -68,7 +68,7 @@ func (b *SecretBox) Encrypt(plain string) (string, error) {
 
 func (b *SecretBox) Decrypt(stored string) (string, error) {
 	if !b.Configured() {
-		return "", errors.New("ENCRYPTION_KEY não configurada; necessária para ler webhooks de alerta")
+		return "", errors.New("ENCRYPTION_KEY is not configured; required to decrypt stored secrets")
 	}
 
 	parts := strings.Split(stored, ".")

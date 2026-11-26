@@ -1,6 +1,10 @@
 package pull
 
-import "testing"
+import (
+	"encoding/base64"
+	"strings"
+	"testing"
+)
 
 func TestResolveRepoURL(t *testing.T) {
 	str := func(s string) *string { return &s }
@@ -25,5 +29,34 @@ func TestGithubTokenForURL(t *testing.T) {
 	}
 	if got := githubTokenForURL("https://gitlab.com/org/repo", "tok"); got != "" {
 		t.Fatalf("expected empty token for non-github host, got %q", got)
+	}
+}
+
+func TestSanitizeToken(t *testing.T) {
+	token := "github_pat_11ABCDEFG_secretvalue999"
+	basic := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token))
+	raw := "fatal: could not read from https://x-access-token:" + token + "@github.com/org/repo header=" + basic
+
+	got := sanitizeToken(raw, token)
+	if strings.Contains(got, token) {
+		t.Fatalf("raw token leaked in sanitized output: %q", got)
+	}
+	if strings.Contains(got, basic) {
+		t.Fatalf("basic auth token leaked in sanitized output: %q", got)
+	}
+	if !strings.Contains(got, "[REDACTED]") {
+		t.Fatalf("expected [REDACTED] placeholder, got %q", got)
+	}
+	if unchanged := sanitizeToken("plain error", ""); unchanged != "plain error" {
+		t.Fatalf("expected unchanged message when token empty, got %q", unchanged)
+	}
+}
+
+func TestHasDefaultToken(t *testing.T) {
+	if NewService(nil, nil, nil, "").HasDefaultToken() {
+		t.Fatal("expected HasDefaultToken=false when empty")
+	}
+	if !NewService(nil, nil, nil, "ghp_123").HasDefaultToken() {
+		t.Fatal("expected HasDefaultToken=true when set")
 	}
 }

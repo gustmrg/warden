@@ -11,6 +11,7 @@ SELECT
     p.repo_ref,
     p.last_evaluated_at,
     p.created_at,
+    p.git_credential_id,
     g.name AS group_name
 FROM project p
 INNER JOIN client_group g ON g.id = p.group_id
@@ -20,7 +21,7 @@ ORDER BY p.created_at DESC;
 SELECT
     id, organization_id, group_id, name, collection_mode,
     scan_interval_hours, stale_after_days, private_package_patterns,
-    repo_ref, last_evaluated_at, created_at
+    repo_ref, last_evaluated_at, created_at, git_credential_id
 FROM project
 WHERE collection_mode = 'pull' AND repo_ref IS NOT NULL;
 
@@ -31,7 +32,7 @@ SELECT id FROM project;
 SELECT
     id, organization_id, group_id, name, collection_mode,
     scan_interval_hours, stale_after_days, private_package_patterns,
-    repo_ref, last_evaluated_at, created_at
+    repo_ref, last_evaluated_at, created_at, git_credential_id
 FROM project
 WHERE id = $1
 LIMIT 1;
@@ -50,29 +51,30 @@ FOR UPDATE;
 
 -- name: CreateProject :one
 INSERT INTO project (
-    organization_id, group_id, name, repo_ref,
+    organization_id, group_id, name, repo_ref, git_credential_id,
     scan_interval_hours, stale_after_days, private_package_patterns, collection_mode
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 RETURNING
     id, organization_id, group_id, name, collection_mode,
     scan_interval_hours, stale_after_days, private_package_patterns,
-    repo_ref, last_evaluated_at, created_at;
+    repo_ref, last_evaluated_at, created_at, git_credential_id;
 
 -- name: UpdateProject :one
 UPDATE project
 SET
     name = $2,
     repo_ref = $3,
-    collection_mode = $4,
-    scan_interval_hours = $5,
-    stale_after_days = $6,
-    private_package_patterns = $7
+    git_credential_id = $4,
+    collection_mode = $5,
+    scan_interval_hours = $6,
+    stale_after_days = $7,
+    private_package_patterns = $8
 WHERE id = $1
 RETURNING
     id, organization_id, group_id, name, collection_mode,
     scan_interval_hours, stale_after_days, private_package_patterns,
-    repo_ref, last_evaluated_at, created_at;
+    repo_ref, last_evaluated_at, created_at, git_credential_id;
 
 -- name: TouchProjectEvaluated :exec
 UPDATE project

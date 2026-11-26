@@ -46,19 +46,21 @@ On each collection, Warden runs `git ls-remote` to record the current commit of 
 
 ### Private GitHub repositories
 
-Pull mode authenticates with a single token configured on the server:
+Pull mode supports reusable GitHub credentials stored encrypted in Warden (recommended when monitoring multiple GitHub organizations), with the global `GITHUB_TOKEN` environment variable as a server-wide fallback.
 
 1. On GitHub, open **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**.
 2. Under **Repository access**, choose **Only select repositories** and select the repositories Warden should read.
 3. Under **Repository permissions**, set **Contents** to **Read-only**. *Metadata: Read-only* is added automatically. Grant nothing else.
 4. Choose an expiration and note the date. When the token expires, collections fail until you replace it.
-5. On the Warden host, set `GITHUB_TOKEN=<token>` in `.env` and recreate the API container:
+5. Configure the token in Warden in either of two ways:
+   - **Reusable credential (recommended):** make sure `ENCRYPTION_KEY` is set on the server, open **Settings → Git credentials**, add the token once per organization, and select it under **Projects → New project** or **Project → Settings → GitHub credential**. To rotate an expiring token, edit the credential once in **Settings → Git credentials** to update every linked project.
+   - **Global fallback:** set `GITHUB_TOKEN=<token>` in `.env` on the Warden host and recreate the API container:
 
-   ```bash
-   docker compose -f compose.prod.yml up -d --force-recreate api
-   ```
+     ```bash
+     docker compose -f compose.prod.yml up -d --force-recreate api
+     ```
 
-Warden only sends this token to `github.com`. Private repositories on other hosts are not supported in pull mode yet; use push mode for them.
+Warden only sends GitHub tokens to `github.com`. Private repositories on other hosts are not supported in pull mode yet; use push mode for them.
 
 ### Limitations
 

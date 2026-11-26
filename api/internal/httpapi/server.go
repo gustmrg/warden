@@ -101,6 +101,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/sources", s.requireAuth(s.handleListSources))
 	mux.HandleFunc("POST /api/v1/sync", s.requireAuth(s.handleTriggerSync))
 
+	// Git credentials
+	mux.HandleFunc("GET /api/v1/git-credentials", s.requireAuth(s.handleListGitCredentials))
+	mux.HandleFunc("POST /api/v1/git-credentials", s.requireAuth(s.handleCreateGitCredential))
+	mux.HandleFunc("PATCH /api/v1/git-credentials/{id}", s.requireAuth(s.handleUpdateGitCredential))
+	mux.HandleFunc("DELETE /api/v1/git-credentials/{id}", s.requireAuth(s.handleDeleteGitCredential))
+
 	// Alerts
 	mux.HandleFunc("GET /api/v1/alert-channels", s.requireAuth(s.handleListAlertChannels))
 	mux.HandleFunc("POST /api/v1/alert-channels", s.requireAuth(s.handleCreateAlertChannel))

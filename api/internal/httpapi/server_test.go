@@ -102,7 +102,7 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 	alertSvc := alerts.NewService(st, secrets, "https://warden.local", alerts.NewDiscordProvider(httpClient), nil)
 	evalSvc := evaluator.NewService(st, osvClient, kevClient, epssClient, nvdClient, alertSvc)
 	ingestSvc := ingest.NewService(st, evalSvc)
-	pullSvc := pull.NewService(st, ingestSvc, "")
+	pullSvc := pull.NewService(st, ingestSvc, secrets, "")
 
 	authSvc := auth.NewService(st, auth.Options{
 		BootstrapAdminEmail: "admin@test.local",
@@ -384,4 +384,115 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 	if me.User.ID != adminUser.ID.String() || len(me.User.Roles) != 1 || me.User.Roles[0].Role != "admin" {
 		t.Fatalf("unexpected dev session user: %+v", me.User)
 	}
+
+	// 8. Reusable Git credentials CRUD, project linking, rotation, and delete guard
+	rawGitToken := "github_pat_11ABCDEFG_initialsecret1234"
+	createCredReq, _ := http.NewRequest(
+		http.MethodPost,
+		ts.URL+"/api/v1/git-credentials",
+		strings.NewReader(`{"name":"Acme Org","token":"`+rawGitToken+`"}`),
+	)
+	createCredReq.Header.Set("Content-Type", "application/json")
+	resp, err = doAuthed(createCredReq)
+	if err != nil || resp.StatusCode != 201 {
+		t.Fatalf("create git credential failed: %v %v", resp, err)
+	}
+	var createdCred struct {
+		Credential struct {
+			ID           string `json:"id"`
+			Name         string `json:"name"`
+			Provider     string `json:"provider"`
+			TokenHint    string `json:"tokenHint"`
+			ProjectCount int64  `json:"projectCount"`
+		} `json:"credential"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&createdCred); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if createdCred.Credential.ID == "" || createdCred.Credential.Name != "Acme Org" || createdCred.Credential.Provider != "github" {
+		t.Fatalf("unexpected created credential: %+v", createdCred.Credential)
+	}
+	if strings.Contains(createdCred.Credential.TokenHint, rawGitToken) || !strings.HasSuffix(createdCred.Credential.TokenHint, "1234") {
+		t.Fatalf("unexpected tokenHint: %q", createdCred.Credential.TokenHint)
+	}
+
+	// Link credential to the existing project
+	linkCredReq, _ := http.NewRequest(
+		http.MethodPatch,
+		ts.URL+"/api/v1/projects/"+createdProj.Project.ID,
+		strings.NewReader(`{"gitCredentialId":"`+createdCred.Credential.ID+`"}`),
+	)
+	linkCredReq.Header.Set("Content-Type", "application/json")
+	resp, err = doAuthed(linkCredReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("link git credential failed: %v %v", resp, err)
+	}
+	var linkedProj struct {
+		Project struct {
+			GitCredentialID *string `json:"gitCredentialId"`
+		} `json:"project"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&linkedProj); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if linkedProj.Project.GitCredentialID == nil || *linkedProj.Project.GitCredentialID != createdCred.Credential.ID {
+		t.Fatalf("expected gitCredentialId=%s, got %+v", createdCred.Credential.ID, linkedProj.Project.GitCredentialID)
+	}
+
+	// Deleting a credential in use must fail with 409 Conflict
+	delBusyReq, _ := http.NewRequest(http.MethodDelete, ts.URL+"/api/v1/git-credentials/"+createdCred.Credential.ID, nil)
+	resp, err = doAuthed(delBusyReq)
+	if err != nil || resp.StatusCode != 409 {
+		t.Fatalf("expected 409 deleting in-use credential, got %v %v", resp, err)
+	}
+	resp.Body.Close()
+
+	// Rotate token and rename in place
+	rotateReq, _ := http.NewRequest(
+		http.MethodPatch,
+		ts.URL+"/api/v1/git-credentials/"+createdCred.Credential.ID,
+		strings.NewReader(`{"name":"Acme Corp","token":"github_pat_22HIJKLMN_rotated9876"}`),
+	)
+	rotateReq.Header.Set("Content-Type", "application/json")
+	resp, err = doAuthed(rotateReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("rotate git credential failed: %v %v", resp, err)
+	}
+	var rotatedCred struct {
+		Credential struct {
+			Name         string `json:"name"`
+			TokenHint    string `json:"tokenHint"`
+			ProjectCount int64  `json:"projectCount"`
+		} `json:"credential"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&rotatedCred); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if rotatedCred.Credential.Name != "Acme Corp" || !strings.HasSuffix(rotatedCred.Credential.TokenHint, "9876") || rotatedCred.Credential.ProjectCount != 1 {
+		t.Fatalf("unexpected rotated credential: %+v", rotatedCred.Credential)
+	}
+
+	// Unlink credential from project
+	unlinkReq, _ := http.NewRequest(
+		http.MethodPatch,
+		ts.URL+"/api/v1/projects/"+createdProj.Project.ID,
+		strings.NewReader(`{"gitCredentialId":null}`),
+	)
+	unlinkReq.Header.Set("Content-Type", "application/json")
+	resp, err = doAuthed(unlinkReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("unlink git credential failed: %v %v", resp, err)
+	}
+	resp.Body.Close()
+
+	// Now deletion succeeds
+	delFreeReq, _ := http.NewRequest(http.MethodDelete, ts.URL+"/api/v1/git-credentials/"+createdCred.Credential.ID, nil)
+	resp, err = doAuthed(delFreeReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("delete unused git credential failed: %v %v", resp, err)
+	}
+	resp.Body.Close()
 }
