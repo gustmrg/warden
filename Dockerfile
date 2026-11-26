@@ -1,10 +1,11 @@
-# Imagem única: binário Go (API + migrações embutidas) + painel (web/dist) + trivy/git para o modo pull.
-# O stage de build do painel usa bookworm porque o TypeScript 7 e o Vite usam binários nativos glibc;
-# o runtime final usa alpine mínimo sem Node.js nem node_modules.
+# Single image: Go binary (API + embedded migrations) + dashboard (web/dist) + trivy/git for pull mode.
+# The dashboard and Go stages run on the build platform and cross-compile, so multi-arch builds
+# don't emulate Node or Go. The dashboard stage uses bookworm because TypeScript 7 and Vite ship
+# glibc native binaries; the runtime is a minimal alpine without Node.js or node_modules.
 ARG NODE_IMAGE=node:22-bookworm-slim
 ARG GO_IMAGE=golang:1.26-alpine
 
-FROM ${NODE_IMAGE} AS web
+FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS web
 RUN npm install -g pnpm@10
 WORKDIR /web
 COPY web/package.json web/pnpm-lock.yaml ./
@@ -12,12 +13,14 @@ RUN pnpm install --frozen-lockfile
 COPY web/ .
 RUN pnpm build
 
-FROM ${GO_IMAGE} AS api
+FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS api
+ARG TARGETOS
+ARG TARGETARCH
 WORKDIR /api
 COPY api/go.mod api/go.sum ./
 RUN go mod download
 COPY api/ .
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/warden ./cmd/warden
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o /out/warden ./cmd/warden
 
 FROM aquasec/trivy:0.58.1 AS trivy
 

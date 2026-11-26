@@ -1,5 +1,8 @@
-# Deploy de produção (Raspberry Pi): docker compose -f compose.prod.yml up -d --build
-# O Postgres não publica porta; a API só escuta em loopback e é exposta na tailnet via `tailscale serve`.
+# Single-host deployment. See docs/deploy.md.
+#   docker compose -f compose.prod.yml up -d            # pulls the published image
+#   docker compose -f compose.prod.yml up -d --build    # builds from this checkout instead
+# Postgres publishes no port, and the API listens on loopback only: put a reverse proxy
+# or private network in front of it to reach it from other machines.
 name: warden
 
 services:
@@ -8,7 +11,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: warden
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: warden
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -19,8 +22,8 @@ services:
       retries: 10
 
   api:
+    image: ghcr.io/gustmrg/warden:${WARDEN_VERSION:-latest}
     build: .
-    image: warden:local
     restart: unless-stopped
     env_file: .env
     environment:
