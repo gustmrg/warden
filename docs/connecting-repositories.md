@@ -92,7 +92,7 @@ curl -fsS -X POST https://<warden-url>/api/v1/ingest \
 
 ### Reaching a private Warden from GitHub-hosted runners
 
-GitHub-hosted runners run on the public internet, and Warden should not be published there (see the warning in [deploy.md](deploy.md)). Some network path has to let the runner reach the ingest endpoint for the duration of the job. This project uses Tailscale for that: the runner joins the tailnet as a short-lived, tagged node that can reach only Warden's port.
+GitHub-hosted runners run on the public internet. If Warden is only reachable on a private network (see [deploy.md](deploy.md#3-make-it-reachable-from-your-other-machines)), some network path has to let the runner reach the ingest endpoint for the duration of the job. With Tailscale, the runner joins the tailnet as a short-lived, tagged node that can reach only Warden's port.
 
 When the dashboard is opened through a `*.ts.net` address, the generated workflow already contains this step:
 

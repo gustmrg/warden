@@ -446,7 +446,14 @@ function mapUser(u: ApiUser): User {
 }
 
 export async function fetchAuthProvidersApi() {
-  return request<{ google: boolean }>('/api/v1/auth/providers')
+  return request<{ google: boolean; dev: boolean }>('/api/v1/auth/providers')
+}
+
+export async function devLoginApi(email: string) {
+  await request<{ user: ApiUser }>('/api/v1/auth/dev/login', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  })
 }
 
 export async function fetchAuthMeApi(): Promise<User | null> {

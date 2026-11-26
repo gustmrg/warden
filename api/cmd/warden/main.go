@@ -123,7 +123,11 @@ func run(logger *slog.Logger) error {
 		BootstrapAdminEmail: cfg.BootstrapAdminEmail,
 		AllowedDomains:      cfg.AuthAllowedDomains,
 		SessionTTL:          time.Duration(cfg.SessionTTLHours) * time.Hour,
+		DevLogin:            cfg.AuthDevLogin,
 	})
+	if cfg.AuthDevLogin {
+		logger.Warn("AUTH_DEV_LOGIN is enabled: anyone who can reach this server can sign in by typing an email. Use it only for local development or evaluation.")
+	}
 
 	apiServer := httpapi.NewServer(st, secrets, authSvc, ingestSvc, evalSvc, pullSvc, alertSvc, cfg.WebDistDir, logger)
 	addr := fmt.Sprintf("%s:%d", cfg.Host, cfg.Port)

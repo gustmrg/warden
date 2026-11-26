@@ -19,8 +19,8 @@ During local development, Vite proxies `/api` requests to `http://localhost:3001
 The dashboard connects to the local Warden API ([src/lib/api.ts](src/lib/api.ts)) for core pilot workflows:
 
 - **Live API data**: projects, dependency inventories, ingest token management, prioritized vulnerability queue, finding triage (`accepted`, `not_applicable`, reopen) with audit history, and vulnerability source sync status.
-- **Simulated authentication**: the `/login` page temporarily replaces OIDC login with a local role switcher (admin, maintainer, reader) backed by `src/mocks/data.ts` and persisted in `localStorage`. Use **Sign out** in the user menu to switch roles.
-- **Placeholder actions**: views whose backend endpoints are not implemented yet (such as alert rules, member management, and reports export) trigger `simulateAction()` ([src/lib/simulate.ts](src/lib/simulate.ts)).
+- **Authentication**: `/login` offers Google SSO and, when the API runs with `AUTH_DEV_LOGIN=true` (the default in `api/.env.example`), an email-only **Dev login**. The session lives in an HttpOnly cookie; [src/providers/session.tsx](src/providers/session.tsx) loads the user from `/api/v1/auth/me`. Role checks in [src/lib/domain.ts](src/lib/domain.ts) only shape the UI; the API enforces RBAC.
+- **Unrouted pages**: the reports and secrets pages have no backend yet. They stay in `src/pages/` (secrets uses mock data from `src/mocks/data.ts` and `simulateAction()` from [src/lib/simulate.ts](src/lib/simulate.ts)) but are not routed.
 
 ## Structure
 
@@ -35,7 +35,7 @@ src/
 │   ├── domain.ts    # Client-side SLA helpers, queue sorting, and role checks
 │   ├── dates.ts     # Date formatting and relative time helpers
 │   └── simulate.ts  # Toast placeholder for unimplemented actions
-├── mocks/           # Local user profiles for the temporary login switcher
+├── mocks/           # Mock data for views without a backend yet
 ├── pages/           # Route views (vulnerabilities, finding detail, projects, sources, etc.)
 ├── providers/       # Theme and session/data providers
 └── types/domain.ts  # Shared domain TypeScript interfaces

@@ -300,4 +300,88 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 	if len(projsResp.Projects) != 1 || projsResp.Projects[0].PrimaryEcosystem == nil || *projsResp.Projects[0].PrimaryEcosystem != "npm" || projsResp.Projects[0].ComponentsCount != 1 {
 		t.Fatalf("unexpected projects: %+v", projsResp)
 	}
+
+	// 9. Dev login is off unless AUTH_DEV_LOGIN enables it
+	devLoginBody := func(email string) *strings.Reader {
+		return strings.NewReader(fmt.Sprintf(`{"email":%q}`, email))
+	}
+	resp, err = http.Post(ts.URL+"/api/v1/auth/dev/login", "application/json", devLoginBody("admin@test.local"))
+	if err != nil || resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("expected 404 for dev login while disabled, got %v %v", resp, err)
+	}
+	resp.Body.Close()
+
+	devAuthSvc := auth.NewService(st, auth.Options{
+		BootstrapAdminEmail: "admin@test.local",
+		DevLogin:            true,
+	})
+	devTS := httptest.NewServer(NewServer(st, secrets, devAuthSvc, ingestSvc, evalSvc, pullSvc, alertSvc, "", nil).Handler())
+	defer devTS.Close()
+
+	resp, err = http.Get(devTS.URL + "/api/v1/auth/providers")
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("providers failed: %v %v", resp, err)
+	}
+	var providers struct {
+		Google bool `json:"google"`
+		Dev    bool `json:"dev"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&providers); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if providers.Google || !providers.Dev {
+		t.Fatalf("unexpected providers: %+v", providers)
+	}
+
+	// Same provisioning rules as SSO: an uninvited email outside the allowed domains is refused
+	for email, wantStatus := range map[string]int{
+		"not-an-email":         http.StatusBadRequest,
+		"stranger@example.com": http.StatusForbidden,
+	} {
+		resp, err = http.Post(devTS.URL+"/api/v1/auth/dev/login", "application/json", devLoginBody(email))
+		if err != nil || resp.StatusCode != wantStatus {
+			t.Fatalf("dev login as %q: expected %d, got %v %v", email, wantStatus, resp, err)
+		}
+		resp.Body.Close()
+	}
+
+	// The existing admin signs in through the dev provider and keeps the admin role
+	resp, err = http.Post(devTS.URL+"/api/v1/auth/dev/login", "application/json", devLoginBody("Admin@Test.local"))
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("dev login as admin failed: %v %v", resp, err)
+	}
+	resp.Body.Close()
+	var devSession *http.Cookie
+	for _, c := range resp.Cookies() {
+		if c.Name == sessionCookieName {
+			devSession = c
+		}
+	}
+	if devSession == nil || devSession.Value == "" || !devSession.HttpOnly {
+		t.Fatalf("expected an HttpOnly session cookie, got %+v", resp.Cookies())
+	}
+
+	meReq, _ := http.NewRequest(http.MethodGet, devTS.URL+"/api/v1/auth/me", nil)
+	meReq.AddCookie(devSession)
+	resp, err = http.DefaultClient.Do(meReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("me with dev session failed: %v %v", resp, err)
+	}
+	var me struct {
+		User struct {
+			ID    string `json:"id"`
+			Email string `json:"email"`
+			Roles []struct {
+				Role string `json:"role"`
+			} `json:"roles"`
+		} `json:"user"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&me); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if me.User.ID != adminUser.ID.String() || len(me.User.Roles) != 1 || me.User.Roles[0].Role != "admin" {
+		t.Fatalf("unexpected dev session user: %+v", me.User)
+	}
 }
