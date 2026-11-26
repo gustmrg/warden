@@ -2,13 +2,16 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { CopyIcon, KeyRoundIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Spinner } from '@/components/ui/spinner'
 import {
   DetailItem,
   DetailList,
   Empty,
   Field,
+  LinkButton,
   ListCard,
   Mono,
   Muted,
@@ -19,7 +22,6 @@ import {
   RowTitle,
   SectionTitle,
 } from '@/components/page'
-import { GitCredentialsSection } from '@/components/git-credentials-section'
 import { Segmented } from '@/components/segmented'
 import { Tag } from '@/components/tags'
 import { createMyTokenApi, fetchMyTokensApi, revokeMyTokenApi } from '@/lib/api'
@@ -34,10 +36,7 @@ export function SettingsPage() {
   const { theme, setTheme } = useTheme()
   const [tokens, setTokens] = useState<UserAPIToken[]>([])
   const [loadingTokens, setLoadingTokens] = useState(true)
-  const [name, setName] = useState('')
-  const [scopePreset, setScopePreset] = useState<'read' | 'read_write'>('read')
-  const [creating, setCreating] = useState(false)
-  const [createdToken, setCreatedToken] = useState<string | null>(null)
+  const [createOpen, setCreateOpen] = useState(false)
 
   const loadTokens = useCallback(async () => {
     try {
@@ -54,26 +53,6 @@ export function SettingsPage() {
     void loadTokens()
   }, [loadTokens])
 
-  const handleCreate = async (e: FormEvent) => {
-    e.preventDefault()
-    if (!name.trim()) return
-    setCreating(true)
-    try {
-      const res = await createMyTokenApi({
-        name: name.trim(),
-        scopes: scopePreset === 'read_write' ? ['read', 'write'] : ['read'],
-      })
-      setCreatedToken(res.token)
-      setName('')
-      toast.success('API token created')
-      await loadTokens()
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to create token')
-    } finally {
-      setCreating(false)
-    }
-  }
-
   const handleRevoke = async (id: string) => {
     try {
       await revokeMyTokenApi(id)
@@ -84,15 +63,9 @@ export function SettingsPage() {
     }
   }
 
-  const copyToken = async () => {
-    if (!createdToken) return
-    await navigator.clipboard.writeText(createdToken)
-    toast.success('Token copied to clipboard')
-  }
-
   return (
     <>
-      <PageHeader title="Settings" sub="Your account, personal API tokens, and preferences." />
+      <PageHeader title="Settings" sub="Your account, preferences, and personal API tokens." />
 
       <SectionTitle className="mt-0">Account</SectionTitle>
       <PaddedCard>
@@ -110,58 +83,34 @@ export function SettingsPage() {
           </DetailItem>
           <DetailItem label="Visible projects">{myProjects.length}</DetailItem>
           <DetailItem label="Authentication">Google SSO (OIDC)</DetailItem>
+          <DetailItem label="Theme">
+            <Segmented
+              value={theme}
+              onChange={(v) => setTheme(v as Theme)}
+              options={[
+                ['light', 'Light'],
+                ['dark', 'Dark'],
+              ]}
+            />
+          </DetailItem>
         </DetailList>
       </PaddedCard>
 
-      <SectionTitle>Personal API tokens</SectionTitle>
-      <PaddedCard>
-        <p className="mb-3 text-[13px] text-muted-foreground">
-          Use personal tokens with <Mono>Authorization: Bearer &lt;token&gt;</Mono> for CLI tools or MCP integrations. Tokens
-          inherit your role permissions.
-        </p>
+      <div className="mt-5.5 mb-2 flex flex-wrap items-end gap-x-3 gap-y-2">
+        <div className="min-w-0 flex-1">
+          <SectionTitle className="my-0">Personal API tokens</SectionTitle>
+          <p className="mt-0.5 text-[13px] text-muted-foreground">
+            Use with <Mono>Authorization: Bearer &lt;token&gt;</Mono> for CLI tools or MCP integrations. Tokens inherit your
+            role permissions.
+          </p>
+        </div>
+        <Button variant="outline" onClick={() => setCreateOpen(true)}>
+          <PlusIcon className="size-4" />
+          Create token
+        </Button>
+      </div>
 
-        <form onSubmit={handleCreate} className="flex flex-wrap items-end gap-2.5">
-          <Field label="Token name" className="mb-0 min-w-52 flex-1">
-            <Input
-              placeholder="e.g. Cursor MCP"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              maxLength={80}
-            />
-          </Field>
-          <Field label="Permissions" className="mb-0 w-44">
-            <Select value={scopePreset} onValueChange={(v) => setScopePreset(v as 'read' | 'read_write')}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="read">Read only</SelectItem>
-                <SelectItem value="read_write">Read &amp; write</SelectItem>
-              </SelectContent>
-            </Select>
-          </Field>
-          <Button type="submit" disabled={creating || !name.trim()}>
-            <PlusIcon className="size-4" />
-            {creating ? 'Creating…' : 'Create token'}
-          </Button>
-        </form>
-
-        {createdToken && (
-          <div className="mt-3 flex items-center gap-2 rounded-md border border-primary/30 bg-brand-soft px-3 py-2.5">
-            <KeyRoundIcon className="size-4 shrink-0 text-primary" />
-            <div className="min-w-0 flex-1">
-              <div className="text-xs font-semibold">Copy your new token now — it won&apos;t be shown again</div>
-              <Mono className="block truncate text-xs">{createdToken}</Mono>
-            </div>
-            <Button type="button" size="sm" variant="outline" onClick={copyToken}>
-              <CopyIcon className="size-3.5" />
-              Copy
-            </Button>
-          </div>
-        )}
-      </PaddedCard>
-
-      <ListCard className="mt-3">
+      <ListCard>
         {loadingTokens ? (
           <Empty>Loading tokens…</Empty>
         ) : tokens.length ? (
@@ -189,25 +138,135 @@ export function SettingsPage() {
             </Row>
           ))
         ) : (
-          <Empty>No personal API tokens yet.</Empty>
+          <Empty>
+            No personal API tokens yet.{' '}
+            <LinkButton className="font-medium" onClick={() => setCreateOpen(true)}>
+              Create one
+            </LinkButton>
+          </Empty>
         )}
       </ListCard>
 
-      <GitCredentialsSection />
-
-      <SectionTitle>Appearance</SectionTitle>
-      <PaddedCard>
-        <Field label="Theme" className="mb-0">
-          <Segmented
-            value={theme}
-            onChange={(v) => setTheme(v as Theme)}
-            options={[
-              ['light', 'Light'],
-              ['dark', 'Dark'],
-            ]}
-          />
-        </Field>
-      </PaddedCard>
+      <CreateTokenDialog open={createOpen} onOpenChange={setCreateOpen} onCreated={loadTokens} />
     </>
+  )
+}
+
+function CreateTokenDialog({
+  open,
+  onOpenChange,
+  onCreated,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onCreated: () => Promise<void>
+}) {
+  const [name, setName] = useState('')
+  const [scopePreset, setScopePreset] = useState<'read' | 'read_write'>('read')
+  const [creating, setCreating] = useState(false)
+  const [createdToken, setCreatedToken] = useState<string | null>(null)
+
+  const close = () => {
+    setName('')
+    setScopePreset('read')
+    setCreatedToken(null)
+    onOpenChange(false)
+  }
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!name.trim()) return
+    setCreating(true)
+    try {
+      const res = await createMyTokenApi({
+        name: name.trim(),
+        scopes: scopePreset === 'read_write' ? ['read', 'write'] : ['read'],
+      })
+      setCreatedToken(res.token)
+      await onCreated()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to create token')
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  const copyToken = async () => {
+    if (!createdToken) return
+    await navigator.clipboard.writeText(createdToken)
+    toast.success('Token copied to clipboard')
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : close())}>
+      <DialogContent className="sm:max-w-md">
+        {createdToken ? (
+          <div className="grid gap-4">
+            <DialogHeader>
+              <DialogTitle>Token created</DialogTitle>
+              <DialogDescription className="text-[12.5px]">
+                Copy your new token now. It won&apos;t be shown again.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="flex items-center gap-2 rounded-md border border-primary/30 bg-brand-soft px-3 py-2.5">
+              <KeyRoundIcon className="size-4 shrink-0 text-primary" />
+              <Mono className="min-w-0 flex-1 truncate text-xs">{createdToken}</Mono>
+              <Button type="button" size="sm" variant="outline" onClick={copyToken}>
+                <CopyIcon className="size-3.5" />
+                Copy
+              </Button>
+            </div>
+            <DialogFooter>
+              <Button type="button" onClick={close}>
+                Done
+              </Button>
+            </DialogFooter>
+          </div>
+        ) : (
+          <form onSubmit={handleSubmit} className="grid gap-4">
+            <DialogHeader>
+              <DialogTitle>Create personal API token</DialogTitle>
+              <DialogDescription className="text-[12.5px]">
+                The token acts on your behalf and inherits your role permissions.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div>
+              <Field label="Token name" htmlFor="token-name">
+                <Input
+                  id="token-name"
+                  placeholder="e.g. Cursor MCP"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  maxLength={80}
+                  autoFocus
+                />
+              </Field>
+              <Field label="Permissions" className="mb-0">
+                <Select value={scopePreset} onValueChange={(v) => setScopePreset(v as 'read' | 'read_write')}>
+                  <SelectTrigger className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="read">Read only</SelectItem>
+                    <SelectItem value="read_write">Read &amp; write</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
+            </div>
+
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={close} disabled={creating}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={creating || !name.trim()}>
+                {creating && <Spinner data-icon="inline-start" />}
+                {creating ? 'Creating…' : 'Create token'}
+              </Button>
+            </DialogFooter>
+          </form>
+        )}
+      </DialogContent>
+    </Dialog>
   )
 }

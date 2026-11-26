@@ -57,7 +57,7 @@ Edit `.env`:
 | `WARDEN_PORT` | No | Loopback port the API is published on (default `3001`). Change it if another service already uses `3001` on the host. |
 | `SCAN_INTERVAL_HOURS` | No | Interval of the scheduled cycle (default `12`). Each cycle collects every pull-mode project and then re-evaluates all projects against the vulnerability sources. `0` disables the scheduler. |
 | `GITHUB_TOKEN` | No | Default read-only token for pull mode on private GitHub repositories when a project has no reusable Git credential assigned. See [connecting-repositories.md](connecting-repositories.md#pull-mode). |
-| `ENCRYPTION_KEY` | For alerts and Git credentials | AES-256 key (32 bytes, base64) that encrypts alert channel webhooks and reusable Git credentials in the database. Required before adding channels on **Alerts** or credentials on **Settings → Git credentials**. Generate with `openssl rand -base64 32` and back it up: changing or losing it makes saved secrets unreadable. |
+| `ENCRYPTION_KEY` | For alerts and Git credentials | AES-256 key (32 bytes, base64) that encrypts alert channel webhooks and reusable Git credentials in the database. Required before adding channels on **Alerts** or credentials on **Integrations → Git credentials**. Generate with `openssl rand -base64 32` and back it up: changing or losing it makes saved secrets unreadable. |
 | `NVD_API_KEY` | No | Raises the NVD rate limit used when OSV has no CVSS score. |
 | `AUTH_DEV_LOGIN` | Never here | Email-only sign-in for local development. Leave it unset on a server. Warden refuses to start with it when `PUBLIC_WEB_URL` is not a localhost address. |
 
