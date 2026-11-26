@@ -1,9 +1,9 @@
 # Deploying Warden
 
-This guide runs Warden on a single Linux host (a home server, a Raspberry Pi, a small VM) with Docker Compose. To connect repositories once it is running, see [connecting-repositories.md](connecting-repositories.md).
+This guide runs Warden on a single Linux host (a home server, a small VM) with Docker Compose. To connect repositories once it is running, see [connecting-repositories.md](connecting-repositories.md). To only try Warden on your own machine, the [Quick Start](../README.md#quick-start) is shorter.
 
-> [!WARNING]
-> The dashboard and the management API have **no authentication yet**. Anyone who can reach them can create projects, read findings and trigger syncs. Only the ingest endpoint checks a token. Keep Warden on a private network and never publish it on the internet.
+> [!IMPORTANT]
+> Users sign in with Google SSO, and every API route except the ingest endpoint requires a session or a personal API token. Serve Warden over HTTPS, and never enable `AUTH_DEV_LOGIN` on a server other people can reach.
 
 ## What gets deployed
 
@@ -11,31 +11,33 @@ This guide runs Warden on a single Linux host (a home server, a Raspberry Pi, a 
 
 | Service | Image | Notes |
 | --- | --- | --- |
-| `api` | Built from the root `Dockerfile` | The API, the dashboard (served by the API) and the `trivy` and `git` binaries used by pull mode. It listens on `127.0.0.1:${WARDEN_PORT:-3001}` only. |
+| `api` | `ghcr.io/gustmrg/warden:${WARDEN_VERSION:-latest}` | The API, the dashboard (served by the API) and the `trivy` and `git` binaries used by pull mode. Published for `amd64` and `arm64` by the **Release** workflow. It listens on `127.0.0.1:${WARDEN_PORT:-3001}` only. |
 | `postgres` | `postgres:17-alpine` | No published port. Only the `api` container can reach it. Data lives in the `warden_pgdata` volume. |
 
 Database migrations (`api/internal/store/migrations`) are embedded in the binary and applied automatically every time the `api` container starts.
 
 ## Requirements
 
-- A Linux host, `amd64` or `arm64`. On a Raspberry Pi, use a 64-bit OS and keep Docker's data on an SSD rather than the SD card.
+- A Linux host, `amd64` or `arm64`.
 - Docker Engine with the Compose v2 plugin (`docker compose version`).
-- `git`, to clone the repository.
-- About 1 GB of free RAM and a few GB of disk — runtime itself is light (Go binary on Alpine plus Postgres), and most of the headroom is used by the local Docker build (Node/Vite and Go) and its build cache.
+- `git`, to clone the repository (for `compose.prod.yml` and `.env.example`).
+- A Google Cloud project, to create the OAuth client used for sign-in.
 - Outbound HTTPS to:
+  - `ghcr.io`: the Warden image.
   - `api.osv.dev`, `www.cisa.gov`, `api.first.org`: vulnerability data.
   - `services.nvd.nist.gov`: CVSS fallback.
+  - `accounts.google.com`, `oauth2.googleapis.com`, `www.googleapis.com`: Google sign-in.
   - `github.com` and any other Git host you collect from in pull mode.
   - `discord.com`, if you configure Discord alert channels.
 
-The image is built on the host itself, so there is no registry to set up and no cross-architecture build. The first build takes a few minutes, longer on a Raspberry Pi.
+The runtime is light (a Go binary on Alpine, plus Postgres). To build the image on the host instead of pulling it, run `docker compose -f compose.prod.yml up -d --build`. That needs about 1 GB of free RAM for the Node and Go build stages, and takes a few minutes.
 
 ## 1. Clone and configure
 
 ```bash
-git clone https://github.com/<owner>/warden.git
+git clone https://github.com/gustmrg/warden.git
 cd warden
-git checkout "$(git describe --tags --abbrev=0)"   # deploy the latest release tag
+git checkout "$(git describe --tags --abbrev=0)"   # the latest release tag, e.g. v0.2.0
 cp .env.example .env
 ```
 
@@ -46,19 +48,34 @@ Edit `.env`:
 | Variable | Required | Description |
 | --- | --- | --- |
 | `POSTGRES_PASSWORD` | Yes | Database password. It is embedded in a connection URL, so use URL-safe characters: `openssl rand -hex 32` |
+| `WARDEN_VERSION` | Recommended | Image tag to run, without the `v` (for example `0.2.0`). Defaults to `latest`. Pin it to the tag you checked out so updates only happen when you change it. |
+| `PUBLIC_WEB_URL` | Yes | The address you open the dashboard at (for example `https://warden.example.com`). Used for the Google redirect and for links in alert messages. |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Yes | Google OAuth client. See [Sign-in](#sign-in). |
+| `BOOTSTRAP_ADMIN_EMAIL` | No | Email promoted to admin on first sign-in. When unset, the first account to sign in becomes admin. |
+| `AUTH_ALLOWED_DOMAINS` | No | Comma-separated email domains that may sign in without an invite, as readers. |
+| `SESSION_TTL_HOURS` | No | Web session lifetime in hours (default `168`). |
 | `WARDEN_PORT` | No | Loopback port the API is published on (default `3001`). Change it if another service already uses `3001` on the host. |
 | `SCAN_INTERVAL_HOURS` | No | Interval of the scheduled cycle (default `12`). Each cycle collects every pull-mode project and then re-evaluates all projects against the vulnerability sources. `0` disables the scheduler. |
 | `GITHUB_TOKEN` | No | Read-only token for pull mode on private GitHub repositories. See [connecting-repositories.md](connecting-repositories.md#pull-mode). |
 | `ENCRYPTION_KEY` | For alerts | AES-256 key (32 bytes, base64) that encrypts alert channel webhooks in the database. Required before adding channels on the **Alerts** page. Generate with `openssl rand -base64 32` and back it up: changing or losing it makes the saved webhooks unreadable. |
-| `PUBLIC_WEB_URL` | No | The address you open the dashboard at (for example `https://<host>.<tailnet>.ts.net:8443`), used for links in alert messages. |
 | `NVD_API_KEY` | No | Raises the NVD rate limit used when OSV has no CVSS score. |
+| `AUTH_DEV_LOGIN` | Never here | Email-only sign-in for local development. Leave it unset on a server. Warden refuses to start with it when `PUBLIC_WEB_URL` is not a localhost address. |
 
 Leave optional variables commented out rather than empty. An empty value fails validation at startup.
+
+### Sign-in
+
+1. In Google Cloud Console, go to **APIs & Services → Credentials → Create credentials → OAuth client ID** and choose **Web application**.
+2. Add the authorized redirect URI `<PUBLIC_WEB_URL>/api/v1/auth/google/callback`, for example `https://warden.example.com/api/v1/auth/google/callback`.
+3. Copy the client ID and secret into `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+4. If the OAuth consent screen is in testing mode, add the people who will sign in as test users.
+
+After the first start, sign in with the admin account (`BOOTSTRAP_ADMIN_EMAIL`, or simply the first account), then invite everyone else under **Members**.
 
 ## 2. Start
 
 ```bash
-docker compose -f compose.prod.yml up -d --build
+docker compose -f compose.prod.yml up -d
 ```
 
 Check that it came up:
@@ -73,40 +90,27 @@ If you changed `WARDEN_PORT`, use that port instead of `3001`.
 
 ## 3. Make it reachable from your other machines
 
-The API only listens on the host's loopback interface. You choose how to reach it, as long as the path stays private.
+The API only listens on the host's loopback interface. You choose how to reach it. Whatever you use, forward both `/` and `/api/*` to `127.0.0.1:3001`, because the dashboard and the API share the same origin. Send `X-Forwarded-Proto: https` when the proxy terminates TLS, so Warden marks session cookies as `Secure`.
 
-### Option A: Tailscale (what this project currently uses)
-
-[`tailscale serve`](https://tailscale.com/kb/1312/serve) publishes a local port as HTTPS on the host's tailnet name, with a valid certificate and no extra proxy:
-
-```bash
-sudo tailscale serve --bg --https=8443 http://127.0.0.1:3001
-tailscale serve status
-```
-
-The dashboard is then at `https://<host>.<tailnet>.ts.net:8443`. Use `--https=443` if nothing else on the host uses it. HTTPS certificates must be enabled for the tailnet (admin console → DNS → HTTPS Certificates). To stop serving, run `sudo tailscale serve --https=8443 off`.
-
-When the dashboard is opened through a `*.ts.net` address, the CI workflow it generates already includes the step that joins GitHub-hosted runners to the tailnet. See [connecting-repositories.md](connecting-repositories.md#reaching-a-private-warden-from-github-hosted-runners).
-
-### Option B: other private paths
-
-- **SSH tunnel**, for occasional access: `ssh -L 3001:127.0.0.1:3001 <user>@<host>`, then open `http://localhost:3001`.
-- **Reverse proxy** (Caddy, nginx, Traefik) on the host, bound only to a LAN or VPN interface. Proxy everything to `127.0.0.1:3001`, because the dashboard and the API share the same origin.
+- **Reverse proxy** (Caddy, nginx, Traefik) on the host with an HTTPS certificate. For example, with Caddy: `warden.example.com { reverse_proxy 127.0.0.1:3001 }`. Bind it to a LAN or VPN interface if Warden should stay private.
+- **[Tailscale](https://tailscale.com/kb/1312/serve)**, to keep Warden on a private tailnet with a valid certificate and no extra proxy: `sudo tailscale serve --bg --https=8443 http://127.0.0.1:3001`. The dashboard is then at `https://<host>.<tailnet>.ts.net:8443` (HTTPS certificates must be enabled for the tailnet). When it is opened through a `*.ts.net` address, the CI workflow the dashboard generates already includes the step that joins GitHub-hosted runners to the tailnet. See [connecting-repositories.md](connecting-repositories.md#reaching-a-private-warden-from-github-hosted-runners).
+- **SSH tunnel**, for occasional access: `ssh -L 3001:127.0.0.1:3001 <user>@<host>`, then open `http://localhost:3001`. Set `PUBLIC_WEB_URL=http://localhost:3001` and use that redirect URI in Google.
 
 ## Updating
 
-Releases are published as SemVer tags (`vX.Y.Z`) via the **Release** GitHub Actions workflow. To update the host to a new release (for example `v0.2.0`):
+Releases are published as SemVer tags (`vX.Y.Z`) and images (`ghcr.io/gustmrg/warden:X.Y.Z`) by the **Release** GitHub Actions workflow. To update to a new release (for example `0.3.0`):
 
 ```bash
 cd warden
 git fetch --tags
-git checkout v0.2.0
-docker compose -f compose.prod.yml up -d --build
-docker image prune -f     # optional: remove previous image layers
-docker builder prune -f   # optional: reclaim BuildKit cache (Node/Go build stages)
+git checkout v0.3.0                      # keeps compose.prod.yml and the docs in step with the image
+# set WARDEN_VERSION=0.3.0 in .env
+docker compose -f compose.prod.yml pull api
+docker compose -f compose.prod.yml up -d
+docker image prune -f                    # optional: remove the previous image
 ```
 
-New migrations run when the container restarts. If you are upgrading from the previous Node.js/Drizzle version and have an existing `warden_pgdata` volume without data you need to keep, remove it first with `docker compose -f compose.prod.yml down -v` so `goose` initializes a clean schema.
+New migrations run when the container restarts. Read the release notes before skipping several versions.
 
 After changing only `.env`, recreate the API container so it picks up the new values:
 
@@ -148,3 +152,7 @@ docker compose -f compose.prod.yml down -v   # stop AND delete the database volu
 | `bind: address already in use` on start | Another service uses the `WARDEN_PORT` port. Set a different `WARDEN_PORT` in `.env`. |
 | `/health` returns `"db":"disconnected"` | The `postgres` container is unhealthy. Check `docker compose -f compose.prod.yml logs postgres`. |
 | The dashboard loads, but every request fails | The proxy in front of Warden only forwards part of the paths. It must forward both `/` and `/api/*` to the same upstream. |
+| `docker compose pull` fails with `denied` or `manifest unknown` | `WARDEN_VERSION` names a version that was not published, or it includes the `v` prefix. Use the bare version, for example `0.2.0`. |
+| Google shows `redirect_uri_mismatch` | The redirect URI in the OAuth client does not match `PUBLIC_WEB_URL` + `/api/v1/auth/google/callback` exactly, including scheme and port. |
+| Sign-in fails with "not authorized" | The account was not invited and its domain is not in `AUTH_ALLOWED_DOMAINS`. An admin can invite it under **Members**. |
+| You are signed out on every request behind a proxy | The proxy terminates TLS but does not send `X-Forwarded-Proto: https`, or it strips the `warden_session` cookie. |

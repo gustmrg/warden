@@ -9,6 +9,7 @@
   </p>
   <p>
     <a href="#quick-start">Quick Start</a> ·
+    <a href="#development-setup">Development</a> ·
     <a href="#sending-your-first-sbom">Sending an SBOM</a> ·
     <a href="#architecture">Architecture</a> ·
     <a href="#api-reference">API Reference</a> ·
@@ -36,6 +37,7 @@ Instead of flooding teams with unranked alerts, Warden separates inventory colle
   4. Severity descending
   5. EPSS descending
 - **Triage & audit trail**: mark findings as **Risk Accepted** (with mandatory justification and expiration date) or **Not Applicable**, reopen anytime, and inspect every status transition in the audit log.
+- **Authentication & RBAC**: Google SSO (OIDC) with organization, group and project roles (admin, maintainer, reader), email invites, and personal API tokens. An optional email-only dev login covers local development and evaluation.
 - **Private package protection**: configure per-project prefix patterns (e.g., `@company/*`) so internal package names are never sent to external vulnerability APIs.
 - **Scheduled re-evaluation & Discord alerts**: periodic background re-evaluation of saved inventories and **Discord** webhook alerts routed per channel and per project (organization default rules, overridden by project rules; onboarding summary + new findings filtered by severity, KEV and dev/prod). Webhook URLs are stored encrypted (AES-256-GCM).
 
@@ -65,8 +67,8 @@ Client CI ──SBOM──▶ API (Go / net/http) ──▶ PostgreSQL ◀──
 ```text
 .
 ├── docker-compose.yml   # Local PostgreSQL 17 instance (development)
-├── Dockerfile           # Production image: API + dashboard + trivy/git
-├── compose.prod.yml     # Single-host deployment (see docs/deploy.md)
+├── Dockerfile           # Production image: API + dashboard + trivy/git (published to GHCR)
+├── compose.prod.yml     # Single-host deployment with the published image (see docs/deploy.md)
 ├── api/                 # Back-end REST API, SBOM parsers, evaluator, pull collector & scheduler
 ├── web/                 # Front-end SPA dashboard (see web/README.md)
 └── docs/
@@ -79,6 +81,29 @@ Client CI ──SBOM──▶ API (Go / net/http) ──▶ PostgreSQL ◀──
 ---
 
 ## Quick Start
+
+Try Warden on your machine with only **Docker** installed. This runs the published image with the email-only dev login, so no Google OAuth client is needed.
+
+```bash
+git clone https://github.com/gustmrg/warden.git
+cd warden
+cp .env.example .env
+```
+
+In `.env`, set `POSTGRES_PASSWORD` and uncomment `AUTH_DEV_LOGIN=true`. Then start it:
+
+```bash
+docker compose -f compose.prod.yml up -d
+```
+
+Open `http://localhost:3001` and sign in with any email under **Dev login**. The first account becomes admin. Then follow [Sending your first SBOM](#sending-your-first-sbom); Trivy also runs as a container, so there is nothing else to install.
+
+> [!WARNING]
+> Dev login lets anyone who reaches the server sign in by typing an email. Use it only on your own machine. Before sharing Warden with others, turn it off and configure Google SSO (see [docs/deploy.md](docs/deploy.md)).
+
+---
+
+## Development Setup
 
 ### Prerequisites
 
@@ -101,7 +126,7 @@ cp .env.example .env
 go run ./cmd/warden
 ```
 
-Migrations embedded in the binary are applied automatically on startup. The API runs at `http://localhost:3001` (health check at `GET /health`).
+Migrations embedded in the binary are applied automatically on startup. The API runs at `http://localhost:3001` (health check at `GET /health`). The example `.env` enables `AUTH_DEV_LOGIN`, so you can sign in without Google SSO.
 
 ### 3. Start the Web Dashboard
 
@@ -111,7 +136,7 @@ pnpm install
 pnpm dev
 ```
 
-The dashboard runs at `http://localhost:5173` and proxies `/api` requests to `http://localhost:3001` (override with `VITE_API_URL`). See [web/README.md](web/README.md) for frontend details.
+The dashboard runs at `http://localhost:5173` (sign in with any email under **Dev login**) and proxies `/api` requests to `http://localhost:3001` (override with `VITE_API_URL`). See [web/README.md](web/README.md) for frontend details.
 
 ### Environment Variables (`api/.env`)
 
@@ -122,10 +147,15 @@ The dashboard runs at `http://localhost:5173` and proxies `/api` requests to `ht
 | `HOST` | No | `0.0.0.0` | HTTP server bind address |
 | `SCAN_INTERVAL_HOURS` | No | `12` | Scheduled cycle interval in hours: collects `pull` projects, then re-evaluates all (`0` disables it) |
 | `ENCRYPTION_KEY` | For alerts | — | 32-byte base64 key used to encrypt alert channel webhooks (AES-256-GCM). Required to add channels |
-| `PUBLIC_WEB_URL` | No | — | Dashboard base URL, used for links in alert messages |
+| `PUBLIC_WEB_URL` | No | — | Dashboard base URL, used for links in alert messages and the Google sign-in redirect |
 | `NVD_API_KEY` | No | — | Optional NVD API 2.0 key for higher rate limits (50 req/30s vs. 5 req/30s) when enriching missing CVSS scores |
 | `GITHUB_TOKEN` | No | — | Read-only fine-grained PAT used by pull mode for private GitHub repositories (only sent to `github.com`) |
 | `AUTH_DEV_LOGIN` | No | `false` | Local development only: shows an email-only sign-in form so you can use the dashboard without Google SSO. Same provisioning rules as SSO (first account is admin). Refused at startup when `PUBLIC_WEB_URL` is not a localhost address |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | For SSO | — | Google OAuth client ("Web application") for sign-in. Redirect URI: `<dashboard URL>/api/v1/auth/google/callback`. Set both or neither |
+| `AUTH_CALLBACK_URL` | No | `PUBLIC_WEB_URL` + `/api/v1/auth/google/callback` | Override for the Google redirect URI |
+| `BOOTSTRAP_ADMIN_EMAIL` | No | — | Email promoted to admin on first sign-in. When unset, the first account to sign in on an empty database becomes admin |
+| `AUTH_ALLOWED_DOMAINS` | No | — | Comma-separated email domains that may sign in without an invite, as readers |
+| `SESSION_TTL_HOURS` | No | `168` | Web session lifetime in hours |
 | `WEB_DIST_DIR` | No | — | Path to the dashboard build (`web/dist`); when set, the API also serves the SPA (set automatically in the Docker image) |
 
 ---
@@ -134,22 +164,27 @@ The dashboard runs at `http://localhost:5173` and proxies `/api` requests to `ht
 
 ### 1. Create a project and copy its ingest token
 
-Create a project in the web dashboard (**Projects → New project**) or via the API:
+Create a project in the web dashboard (**Projects → New project**) and copy its project token. It is only displayed once.
+
+To script it instead, create a personal API token under **Settings → Personal API tokens** and call the API:
 
 ```bash
 curl -fsS -X POST http://localhost:3001/api/v1/projects \
+  -H "Authorization: Bearer <PERSONAL_API_TOKEN>" \
   -H "Content-Type: application/json" \
   -d '{"name": "my-service", "repoRef": "org/my-service"}'
 ```
 
-Save the `ingestToken.token` value from the response (it is only displayed once).
+Save the `ingestToken.token` value from the response.
 
 ### 2. Generate and upload an inventory
 
-Using **Trivy JSON** (recommended — preserves `devDependencies`):
+Using **Trivy JSON** (recommended — preserves `devDependencies`), run in the repository you want to check:
 
 ```bash
-trivy fs --format json --list-all-pkgs -o sbom.json .
+# Trivy as a container; with Trivy installed: trivy fs --scanners "" --include-dev-deps --list-all-pkgs --format json -o sbom.json .
+docker run --rm -v "$PWD":/src:ro aquasec/trivy:0.58.1 fs \
+  --quiet --scanners "" --include-dev-deps --list-all-pkgs --format json /src > sbom.json
 
 curl -fsS -X POST http://localhost:3001/api/v1/ingest \
   -H "Authorization: Bearer <WARDEN_TOKEN>" \
@@ -198,25 +233,32 @@ jobs:
 
 ## Deployment
 
-Warden runs on a single host with Docker Compose: one image with the API, the dashboard and the pull-mode tooling, plus PostgreSQL.
+Warden runs on a single host with Docker Compose: the published image (`ghcr.io/gustmrg/warden`, `amd64` and `arm64`) with the API, the dashboard and the pull-mode tooling, plus PostgreSQL.
 
 ```bash
-cp .env.example .env   # set POSTGRES_PASSWORD
-docker compose -f compose.prod.yml up -d --build
+cp .env.example .env   # set POSTGRES_PASSWORD, WARDEN_VERSION and the Google SSO variables
+docker compose -f compose.prod.yml up -d
 ```
 
-The dashboard has no authentication yet, so keep it on a private network.
-
-- [docs/deploy.md](docs/deploy.md): requirements, configuration, network access (e.g. Tailscale), updates, backups and troubleshooting.
+- [docs/deploy.md](docs/deploy.md): requirements, configuration, sign-in, network access, updates, backups and troubleshooting.
 - [docs/connecting-repositories.md](docs/connecting-repositories.md): push vs. pull mode, GitHub tokens, the CI workflow and reaching a private Warden from GitHub-hosted runners.
 
 ---
 
 ## API Reference
 
+Except for `/health`, `/api/v1/auth/*` and `/api/v1/ingest`, every endpoint requires a session cookie or a personal API token (`Authorization: Bearer wdn_u_…`), and results are limited by the caller's roles.
+
 | Method | Endpoint | Description |
 | --- | --- | --- |
 | `GET` | `/health` | Health check and database connectivity status |
+| `GET` | `/api/v1/auth/providers` | Sign-in methods enabled on the server (`google`, `dev`) |
+| `GET` | `/api/v1/auth/google/start` | Start Google sign-in |
+| `POST` | `/api/v1/auth/dev/login` | Email-only sign-in, when `AUTH_DEV_LOGIN` is enabled |
+| `POST` | `/api/v1/auth/logout` | End the current session |
+| `GET` | `/api/v1/auth/me` | Current user and roles |
+| `GET` `POST` `DELETE` | `/api/v1/me/tokens` | Manage your personal API tokens |
+| `GET` `POST` `DELETE` | `/api/v1/members` | List, invite and remove members; manage roles under `/members/:id/roles` (admin) |
 | `GET` | `/api/v1/projects` | List projects with latest snapshot summary |
 | `POST` | `/api/v1/projects` | Create a project and generate its initial ingest token |
 | `GET` | `/api/v1/projects/:id` | Get project details, latest snapshot, and tokens |
@@ -225,7 +267,7 @@ The dashboard has no authentication yet, so keep it on a private network.
 | `POST` | `/api/v1/projects/:id/tokens` | Create a new ingest token for a project |
 | `DELETE` | `/api/v1/projects/:id/tokens/:tokenId` | Revoke an ingest token |
 | `POST` | `/api/v1/projects/:id/collect` | Collect a `pull` project immediately (clone + Trivy + ingest) |
-| `POST` | `/api/v1/ingest` | Upload a CycloneDX or Trivy JSON inventory (Bearer token auth) |
+| `POST` | `/api/v1/ingest` | Upload a CycloneDX or Trivy JSON inventory (project token as Bearer) |
 | `GET` | `/api/v1/findings` | List prioritized findings (filter by `projectId`, `status`, `severity`, `isDev`, `inKev`, `search`) |
 | `GET` | `/api/v1/findings/:id` | Get finding details and audit trail |
 | `PATCH` | `/api/v1/findings/:id` | Triage a finding (`accepted`, `not_applicable`, or reopen to `open`) |
@@ -261,7 +303,7 @@ The dashboard has no authentication yet, so keep it on a private network.
 ## Roadmap
 
 - [x] **Local pilot**: Push SBOM ingestion (CycloneDX & Trivy JSON), OSV + KEV + EPSS + NVD enrichment, alias deduplication, prioritized queue, triage with audit trail, private package filtering, and Discord alerts per channel and project
-- [ ] **Team release**: OIDC authentication, hierarchical RBAC (Organization / Client Group / Project), dedicated `pg-boss` worker, alert rules & daily digests, stale inventory alerts, and client compliance reports (PDF/CSV)
+- [ ] **Team release**: ~~OIDC authentication, hierarchical RBAC (Organization / Client Group / Project)~~ (done), dedicated `pg-boss` worker, alert rules & daily digests, stale inventory alerts, and client compliance reports (PDF/CSV)
 - [ ] **Pull mode & offline scanning**: ~~token-based pull via `trivy repo`~~ (done), GitHub App / GitLab project tokens, and `osv-scanner --offline` support
 - [ ] **Multi-tenant production**: Row-Level Security (RLS), issue tracker integrations (Jira, Linear, GitHub/GitLab Issues), and CI OIDC authentication
 - [ ] **Secret scanning**: Leaked credential ingestion from CI scanners (Gitleaks / TruffleHog)
