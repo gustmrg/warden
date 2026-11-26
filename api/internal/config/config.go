@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/base64"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"strconv"
@@ -27,6 +28,7 @@ type Config struct {
 	BootstrapAdminEmail string
 	AuthAllowedDomains  []string
 	SessionTTLHours     int
+	AuthDevLogin        bool
 }
 
 func Load() (Config, error) {
@@ -144,5 +146,29 @@ func Load() (Config, error) {
 		cfg.SessionTTLHours = h
 	}
 
+	if v, ok := os.LookupEnv("AUTH_DEV_LOGIN"); ok && strings.TrimSpace(v) != "" {
+		enabled, err := strconv.ParseBool(strings.TrimSpace(v))
+		if err != nil {
+			return Config{}, fmt.Errorf("invalid AUTH_DEV_LOGIN: %q (use true or false)", v)
+		}
+		cfg.AuthDevLogin = enabled
+	}
+	if cfg.AuthDevLogin && cfg.PublicWebURL != "" && !isLoopbackURL(cfg.PublicWebURL) {
+		return Config{}, fmt.Errorf("AUTH_DEV_LOGIN only works when PUBLIC_WEB_URL is a localhost address (got %q); use Google SSO for shared deployments", cfg.PublicWebURL)
+	}
+
 	return cfg, nil
+}
+
+func isLoopbackURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	host := u.Hostname()
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }

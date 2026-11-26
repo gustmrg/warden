@@ -125,6 +125,7 @@ The dashboard runs at `http://localhost:5173` and proxies `/api` requests to `ht
 | `PUBLIC_WEB_URL` | No | — | Dashboard base URL, used for links in alert messages |
 | `NVD_API_KEY` | No | — | Optional NVD API 2.0 key for higher rate limits (50 req/30s vs. 5 req/30s) when enriching missing CVSS scores |
 | `GITHUB_TOKEN` | No | — | Read-only fine-grained PAT used by pull mode for private GitHub repositories (only sent to `github.com`) |
+| `AUTH_DEV_LOGIN` | No | `false` | Local development only: shows an email-only sign-in form so you can use the dashboard without Google SSO. Same provisioning rules as SSO (first account is admin). Refused at startup when `PUBLIC_WEB_URL` is not a localhost address |
 | `WEB_DIST_DIR` | No | — | Path to the dashboard build (`web/dist`); when set, the API also serves the SPA (set automatically in the Docker image) |
 
 ---

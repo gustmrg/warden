@@ -61,6 +61,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/auth/google/start", s.handleGoogleStart)
 	mux.HandleFunc("GET /api/v1/auth/google/callback", s.handleGoogleCallback)
 	mux.HandleFunc("POST /api/v1/auth/logout", s.handleAuthLogout)
+	mux.HandleFunc("POST /api/v1/auth/dev/login", s.handleDevLogin)
 
 	// Ingest CI (autenticado via ingest_token de projeto)
 	mux.HandleFunc("POST /api/v1/ingest", s.handleIngest)

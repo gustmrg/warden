@@ -163,6 +163,7 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 func (s *Server) handleAuthProviders(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"google": s.auth.GoogleConfigured(),
+		"dev":    s.auth.DevLoginEnabled(),
 	})
 }
 
@@ -295,13 +296,20 @@ func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rawSession, expiresAt, err := s.auth.CreateSession(ctx, user.ID, r.UserAgent())
-	if err != nil {
+	if err := s.startSession(w, r, user.ID); err != nil {
 		s.logger.Error("falha ao criar sessão", "error", err)
 		redirectError("login_failed")
 		return
 	}
 
+	http.Redirect(w, r, s.auth.PublicWebURL()+sanitizeNextPath(st.Next), http.StatusFound)
+}
+
+func (s *Server) startSession(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error {
+	rawSession, expiresAt, err := s.auth.CreateSession(r.Context(), userID, r.UserAgent())
+	if err != nil {
+		return err
+	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookieName,
 		Value:    rawSession,
@@ -312,8 +320,49 @@ func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 		SameSite: http.SameSiteLaxMode,
 		Secure:   isHTTPSRequest(r),
 	})
+	return nil
+}
 
-	http.Redirect(w, r, s.auth.PublicWebURL()+sanitizeNextPath(st.Next), http.StatusFound)
+func (s *Server) handleDevLogin(w http.ResponseWriter, r *http.Request) {
+	if !s.auth.DevLoginEnabled() {
+		writeError(w, http.StatusNotFound, "Not found")
+		return
+	}
+	var body struct {
+		Email string `json:"email"`
+		Name  string `json:"name"`
+	}
+	if err := decodeJSON(r, &body, false); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	user, err := s.auth.CompleteDevLogin(r.Context(), body.Email, body.Name)
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrInvalidEmail):
+			writeError(w, http.StatusBadRequest, "Enter a valid email address")
+		case errors.Is(err, auth.ErrAccessDenied):
+			writeError(w, http.StatusForbidden, "This email has not been invited. Sign in as an admin and invite it under Members.")
+		default:
+			s.logger.Error("dev login failed", "error", err)
+			writeError(w, http.StatusInternalServerError, "Sign-in failed")
+		}
+		return
+	}
+
+	if err := s.startSession(w, r, user.ID); err != nil {
+		s.logger.Error("falha ao criar sessão", "error", err)
+		writeError(w, http.StatusInternalServerError, "Sign-in failed")
+		return
+	}
+	roles, err := s.store.Queries.ListRoleAssignmentsByUser(r.Context(), user.ID)
+	if err != nil {
+		s.logger.Error("dev login: list roles failed", "error", err)
+		writeError(w, http.StatusInternalServerError, "Sign-in failed")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"user": toAuthUserDTO(user, roles)})
 }
 
 func (s *Server) handleAuthMe(w http.ResponseWriter, r *http.Request) {

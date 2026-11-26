@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import {
   BellIcon,
@@ -11,6 +11,7 @@ import {
 import { cn } from '@/lib/utils'
 import { UserMenu } from '@/components/layout/user-menu'
 import { WardenLogo } from '@/components/layout/warden-logo'
+import { fetchAuthProvidersApi } from '@/lib/api'
 import { isAdmin, isMaintainerSomewhere } from '@/lib/domain'
 import { useSession } from '@/providers/session'
 
@@ -27,6 +28,13 @@ export function AppLayout() {
   const { me, myFindings } = useSession()
   const { pathname } = useLocation()
   const scrollRef = useRef<HTMLDivElement>(null)
+  const [devLogin, setDevLogin] = useState(false)
+
+  useEffect(() => {
+    fetchAuthProvidersApi()
+      .then((res) => setDevLogin(res.dev))
+      .catch(() => setDevLogin(false))
+  }, [])
 
   useEffect(() => {
     scrollRef.current?.scrollTo(0, 0)
@@ -68,6 +76,12 @@ export function AppLayout() {
       </aside>
 
       <div ref={scrollRef} className="h-full min-w-0 flex-1 overflow-y-auto max-md:h-auto max-md:overflow-visible">
+        {devLogin && (
+          <div className="border-b border-sev-med-border bg-sev-med-soft px-8 py-2 text-[12.5px] text-sev-med-text max-md:px-4">
+            Dev login is enabled. Anyone who can reach this server can sign in with any invited email. Turn off{' '}
+            <code className="font-mono">AUTH_DEV_LOGIN</code> before sharing it.
+          </div>
+        )}
         <main className="mx-auto max-w-400 px-8 pt-6 pb-12 max-md:p-4">
           <Outlet />
         </main>

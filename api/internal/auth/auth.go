@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/mail"
 	"slices"
 	"strings"
 	"sync"
@@ -20,11 +21,12 @@ import (
 )
 
 const (
-	ProviderGoogle     = "google"
-	GoogleIssuerURL    = "https://accounts.google.com"
-	ScopeRead          = "read"
-	ScopeWrite         = "write"
-	DefaultSessionTTL  = 7 * 24 * time.Hour
+	ProviderGoogle    = "google"
+	ProviderDev       = "dev"
+	GoogleIssuerURL   = "https://accounts.google.com"
+	ScopeRead         = "read"
+	ScopeWrite        = "write"
+	DefaultSessionTTL = 7 * 24 * time.Hour
 )
 
 var (
@@ -32,6 +34,7 @@ var (
 	ErrEmailNotVerified    = errors.New("e-mail não verificado pelo provedor")
 	ErrProviderUnavailable = errors.New("provedor SSO não configurado")
 	ErrInvalidToken        = errors.New("credencial inválida ou expirada")
+	ErrInvalidEmail        = errors.New("invalid email address")
 )
 
 type Options struct {
@@ -42,6 +45,7 @@ type Options struct {
 	BootstrapAdminEmail string
 	AllowedDomains      []string
 	SessionTTL          time.Duration
+	DevLogin            bool
 }
 
 type Principal struct {
@@ -154,6 +158,30 @@ func NewService(st *store.Store, opts Options) *Service {
 
 func (s *Service) GoogleConfigured() bool {
 	return s.opts.GoogleClientID != "" && s.opts.GoogleClientSecret != ""
+}
+
+func (s *Service) DevLoginEnabled() bool {
+	return s.opts.DevLogin
+}
+
+// CompleteDevLogin signs in by email alone, for local development and evaluation.
+// It goes through the same provisioning rules as SSO (bootstrap admin, invites,
+// allowed domains), so RBAC behaves exactly as it will with Google.
+func (s *Service) CompleteDevLogin(ctx context.Context, email, name string) (sqlc.AppUser, error) {
+	if !s.opts.DevLogin {
+		return sqlc.AppUser{}, ErrProviderUnavailable
+	}
+	email = strings.ToLower(strings.TrimSpace(email))
+	addr, err := mail.ParseAddress(email)
+	if err != nil || addr.Address != email {
+		return sqlc.AppUser{}, ErrInvalidEmail
+	}
+	return s.CompleteOIDCLogin(ctx, ProviderDev, OIDCClaims{
+		Subject:       email,
+		Email:         email,
+		EmailVerified: true,
+		Name:          strings.TrimSpace(name),
+	})
 }
 
 func (s *Service) PublicWebURL() string {

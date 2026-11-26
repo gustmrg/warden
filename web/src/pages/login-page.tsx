@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Navigate, useLocation, useSearchParams } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { WardenLogo } from '@/components/layout/warden-logo'
-import { fetchAuthProvidersApi } from '@/lib/api'
+import { devLoginApi, fetchAuthProvidersApi } from '@/lib/api'
 import { useAuth } from '@/providers/session'
 
 export interface LoginRedirectState {
@@ -28,10 +29,17 @@ export function LoginPage() {
   const from = (location.state as LoginRedirectState | null)?.from ?? '/vulnerabilities'
   const errorCode = params.get('error')
   const [googleEnabled, setGoogleEnabled] = useState<boolean | null>(null)
+  const [devEnabled, setDevEnabled] = useState(false)
+  const [devEmail, setDevEmail] = useState('')
+  const [devError, setDevError] = useState<string | null>(null)
+  const [devSubmitting, setDevSubmitting] = useState(false)
 
   useEffect(() => {
     fetchAuthProvidersApi()
-      .then((res) => setGoogleEnabled(res.google))
+      .then((res) => {
+        setGoogleEnabled(res.google)
+        setDevEnabled(res.dev)
+      })
       .catch(() => setGoogleEnabled(false))
   }, [])
 
@@ -47,6 +55,20 @@ export function LoginPage() {
 
   const startGoogleLogin = () => {
     window.location.href = `/api/v1/auth/google/start?next=${encodeURIComponent(from)}`
+  }
+
+  const submitDevLogin = async (e: FormEvent) => {
+    e.preventDefault()
+    setDevSubmitting(true)
+    setDevError(null)
+    try {
+      await devLoginApi(devEmail)
+      // Full reload, like the Google redirect, so the session provider loads the new user
+      window.location.assign(from)
+    } catch (err) {
+      setDevError(err instanceof Error ? err.message.replace(/^API error \(\d+\): /, '') : 'Sign-in failed')
+      setDevSubmitting(false)
+    }
   }
 
   return (
@@ -78,13 +100,40 @@ export function LoginPage() {
             <span>{googleEnabled === null ? 'Checking SSO…' : 'Continue with Google'}</span>
           </Button>
 
-          {googleEnabled === false && (
+          {googleEnabled === false && !devEnabled && (
             <p className="text-center text-xs text-muted-foreground">
               Configure <code className="font-mono">GOOGLE_CLIENT_ID</code> and{' '}
               <code className="font-mono">GOOGLE_CLIENT_SECRET</code> in the API environment to enable Google SSO.
             </p>
           )}
         </div>
+
+        {devEnabled && (
+          <form onSubmit={submitDevLogin} className="flex flex-col gap-2.5 border-t pt-5">
+            <div className="flex flex-col gap-1">
+              <label htmlFor="dev-email" className="text-[13px] font-semibold">
+                Dev login
+              </label>
+              <p className="text-xs text-muted-foreground">
+                Sign in with just an email. The first account becomes admin; others must be invited under{' '}
+                <strong>Members</strong>.
+              </p>
+            </div>
+            <Input
+              id="dev-email"
+              type="email"
+              required
+              autoComplete="email"
+              placeholder="you@example.com"
+              value={devEmail}
+              onChange={(e) => setDevEmail(e.target.value)}
+            />
+            {devError && <p className="text-xs text-destructive">{devError}</p>}
+            <Button type="submit" variant="outline" disabled={devSubmitting}>
+              {devSubmitting ? 'Signing in…' : 'Sign in with email'}
+            </Button>
+          </form>
+        )}
       </Card>
     </div>
   )
