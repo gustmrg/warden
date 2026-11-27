@@ -96,6 +96,15 @@ export function slaInfo(f: Finding): SlaInfo | null {
 
 export const isOverdue = (f: Finding) => slaInfo(f)?.overdue ?? false
 
+/** Findings that merit immediate attention: CISA KEV, overdue SLA, or production Critical/High. */
+export function isPriorityFinding(f: Finding): boolean {
+  if (f.status !== 'open') return false
+  const a = getAdvisory(f.adv)
+  if (a.kev) return true
+  if (slaInfo(f)?.overdue) return true
+  return !f.dev && (a.sev === 'critical' || a.sev === 'high')
+}
+
 export function maxAcceptDays(f: Finding): number {
   const a = getAdvisory(f.adv)
   return a.kev ? ACCEPTED_MAX_DAYS.kev : ACCEPTED_MAX_DAYS[a.sev]

@@ -7,12 +7,13 @@ import {
   ExternalLinkIcon,
   FileTextIcon,
   FlameIcon,
-  HistoryIcon,
+  LayersIcon,
   Link2Icon,
   MoreHorizontalIcon,
   OctagonAlertIcon,
   PlusIcon,
   RadarIcon,
+  RotateCcwIcon,
   SearchIcon,
   ShieldAlertIcon,
   SparklesIcon,
@@ -44,7 +45,7 @@ import {
   getAdvisory,
   getProject,
   isMaintainerSomewhere,
-  isStale,
+  isPriorityFinding,
   slaInfo,
 } from '@/lib/domain'
 import {
@@ -56,13 +57,16 @@ import {
   buildUpgradeCommand,
   copyToClipboard,
   formatTicketLabel,
+  groupFindingsByAdvisory,
   groupFindingsByPackage,
+  type AdvisoryGroup,
   type PackageGroup,
 } from '@/lib/remediation'
 import { useSession } from '@/providers/session'
 import type { Finding } from '@/types/domain'
 
-type ViewMode = 'flat' | 'grouped'
+type ViewMode = 'grouped' | 'advisory' | 'flat'
+type FocusMode = 'priority' | 'all'
 
 const DEFAULT_FILTERS = {
   q: '',
@@ -71,8 +75,10 @@ const DEFAULT_FILTERS = {
   sev: ALL,
   scope: ALL,
   sla: ALL,
+  kev: '0',
+  focus: 'priority' as FocusMode,
   status: 'open',
-  view: 'flat' as ViewMode,
+  view: 'grouped' as ViewMode,
   page: '1',
   pageSize: '25',
 }
@@ -84,7 +90,9 @@ function readFilters(params: URLSearchParams): Filters {
     const val = params.get(key)
     if (val !== null) (f as Record<string, string>)[key] = val
   }
-  if (f.view !== 'flat' && f.view !== 'grouped') f.view = 'flat'
+  if (f.view !== 'grouped' && f.view !== 'advisory' && f.view !== 'flat') f.view = 'grouped'
+  if (f.focus !== 'priority' && f.focus !== 'all') f.focus = 'priority'
+  if (f.kev !== '0' && f.kev !== '1') f.kev = '0'
   return f
 }
 
@@ -99,8 +107,10 @@ function matches(x: Finding, f: Filters, q: string): boolean {
   if (f.status !== ALL && x.status !== f.status) return false
   if (f.scope === 'prod' && x.dev) return false
   if (f.scope === 'dev' && !x.dev) return false
+  if (f.kev === '1' && !a.kev) return false
   if (f.sla === 'overdue' && !(open && sla?.overdue)) return false
   if (f.sla === 'soon' && !(open && (sla?.overdue || sla?.soon))) return false
+  if (f.focus === 'priority' && !isPriorityFinding(x)) return false
   if (q && ![x.pkg, x.adv, a.title, p.name, x.via ?? '', x.manifest].some((s) => s.toLowerCase().includes(q))) return false
   return true
 }
@@ -114,24 +124,41 @@ export function VulnerabilitiesPage() {
   const filters = readFilters(params)
   const from: BreadcrumbItem[] = [{ label: 'Vulnerabilities', to: pathname + search }]
 
-  const setFilter = (key: keyof Filters, value: string) =>
+  const patchFilters = (updates: Partial<Filters>) =>
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev)
-        if (value === DEFAULT_FILTERS[key]) next.delete(key)
-        else next.set(key, value)
-        if (key === 'group') next.delete('project')
-        if (key !== 'page') next.delete('page')
+        for (const [k, value] of Object.entries(updates) as [keyof Filters, string][]) {
+          if (value === DEFAULT_FILTERS[k]) next.delete(k)
+          else next.set(k, value)
+        }
+        if ('group' in updates) next.delete('project')
+        if (!('page' in updates)) next.delete('page')
         return next
       },
       { replace: true },
     )
 
+  const setFilter = (key: keyof Filters, value: string) => {
+    const updates: Partial<Filters> = { [key]: value }
+    // Explicit filters that can target non-priority findings automatically expand focus to all
+    if (key === 'status' && value !== 'open') {
+      updates.focus = 'all'
+    } else if (key === 'scope' && value === 'dev') {
+      updates.focus = 'all'
+    } else if (key === 'sev' && value !== ALL && value !== 'critical' && value !== 'high') {
+      updates.focus = 'all'
+    } else if (key === 'sla' && value !== ALL) {
+      updates.focus = 'all'
+    }
+    patchFilters(updates)
+  }
+
   const open = myFindings.filter((f) => f.status === 'open')
+  const priority = open.filter(isPriorityFinding).length
   const kev = open.filter((f) => getAdvisory(f.adv).kev).length
   const overdue = open.filter((f) => slaInfo(f)?.overdue).length
   const critical = open.filter((f) => getAdvisory(f.adv).sev === 'critical').length
-  const stale = myProjects.filter(isStale).length
   const myGroups = groups.filter((g) => myProjects.some((p) => p.group === g.id))
   const availableProjects = myProjects
     .filter((p) => filters.group === ALL || p.group === filters.group)
@@ -140,9 +167,15 @@ export function VulnerabilitiesPage() {
   const q = filters.q.trim().toLowerCase()
   const list = myFindings.filter((x) => matches(x, filters, q)).sort(byPriority)
   const packageGroups = filters.view === 'grouped' ? groupFindingsByPackage(list) : []
+  const advisoryGroups = filters.view === 'advisory' ? groupFindingsByAdvisory(list) : []
 
   const pageSize = Math.max(10, Number.parseInt(filters.pageSize, 10) || 25)
-  const totalItems = filters.view === 'grouped' ? packageGroups.length : list.length
+  const totalItems =
+    filters.view === 'grouped'
+      ? packageGroups.length
+      : filters.view === 'advisory'
+        ? advisoryGroups.length
+        : list.length
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize))
   const currentPage = Math.min(Math.max(1, Number.parseInt(filters.page, 10) || 1), totalPages)
   const startIdx = (currentPage - 1) * pageSize
@@ -150,7 +183,31 @@ export function VulnerabilitiesPage() {
 
   const pagedFlat = filters.view === 'flat' ? list.slice(startIdx, endIdx) : []
   const pagedGroups = filters.view === 'grouped' ? packageGroups.slice(startIdx, endIdx) : []
+  const pagedAdvisories = filters.view === 'advisory' ? advisoryGroups.slice(startIdx, endIdx) : []
   const showStatusCol = filters.status !== 'open'
+
+  const baseOpenClean =
+    filters.status === 'open' &&
+    filters.kev === '0' &&
+    filters.sev === ALL &&
+    filters.sla === ALL &&
+    filters.scope === ALL
+  const isPriorityCardActive = baseOpenClean && filters.focus === 'priority'
+  const isAllOpenCardActive = baseOpenClean && filters.focus === 'all'
+  const isKevCardActive = filters.kev === '1'
+  const isOverdueCardActive = filters.sla === 'overdue'
+  const isCriticalCardActive = filters.sev === 'critical'
+
+  const hasCustomFilters =
+    filters.q !== '' ||
+    filters.group !== ALL ||
+    filters.project !== ALL ||
+    filters.sev !== ALL ||
+    filters.scope !== ALL ||
+    filters.sla !== ALL ||
+    filters.kev !== '0' ||
+    filters.status !== 'open' ||
+    filters.focus !== 'priority'
 
   const toggleGroup = (key: string) => {
     setExpanded((prev) => {
@@ -164,19 +221,29 @@ export function VulnerabilitiesPage() {
   const noProjects = !loading && myProjects.length === 0
   const awaitingInventory = !loading && myProjects.length > 0 && myProjects.every((p) => !p.inventory)
 
+  const itemLabel =
+    filters.view === 'grouped'
+      ? `packages (${list.length} ${list.length === 1 ? 'vulnerability' : 'vulnerabilities'})`
+      : filters.view === 'advisory'
+        ? `advisories (${list.length} ${list.length === 1 ? 'finding' : 'findings'})`
+        : totalItems === 1
+          ? 'vulnerability'
+          : 'vulnerabilities'
+
   return (
     <>
       <PageHeader
         title="Vulnerabilities"
-        sub="Prioritized by active exploitation (KEV), production risk (EPSS + severity), and dev dependencies last."
+        sub="Cross-project view focused on actionable risk first (CISA KEV, overdue SLA, and production Critical/High)."
         actions={
           !noProjects && (
             <Segmented
               value={filters.view}
               onChange={(v) => setFilter('view', v)}
               options={[
-                ['flat', 'List'],
                 ['grouped', 'By package'],
+                ['advisory', 'By advisory'],
+                ['flat', 'List'],
               ]}
             />
           )
@@ -207,11 +274,76 @@ export function VulnerabilitiesPage() {
             </Note>
           )}
           <Stats>
-            <Stat value={open.length} label="Open" icon={<ShieldAlertIcon />} tone={open.length ? 'info' : 'default'} />
-            <Stat value={kev} label="In CISA KEV" icon={<FlameIcon />} tone={kev ? 'danger' : 'default'} />
-            <Stat value={overdue} label="SLA overdue" icon={<ClockAlertIcon />} tone={overdue ? 'danger' : 'default'} />
-            <Stat value={critical} label="Critical" icon={<OctagonAlertIcon />} tone={critical ? 'danger' : 'default'} />
-            <Stat value={stale} label="Stale inventory" icon={<HistoryIcon />} tone={stale ? 'warn' : 'default'} />
+            <Stat
+              value={priority}
+              label="Needs attention"
+              icon={<ShieldAlertIcon />}
+              tone={priority ? 'warn' : 'ok'}
+              active={isPriorityCardActive}
+              onClick={() =>
+                patchFilters({
+                  focus: 'priority',
+                  status: 'open',
+                  kev: '0',
+                  sev: ALL,
+                  sla: ALL,
+                  scope: ALL,
+                })
+              }
+            />
+            <Stat
+              value={kev}
+              label="In CISA KEV"
+              icon={<FlameIcon />}
+              tone={kev ? 'danger' : 'default'}
+              active={isKevCardActive}
+              onClick={() =>
+                isKevCardActive
+                  ? patchFilters({ kev: '0', focus: 'priority', status: 'open' })
+                  : patchFilters({ kev: '1', focus: 'all', status: 'open', sev: ALL, sla: ALL })
+              }
+            />
+            <Stat
+              value={overdue}
+              label="SLA overdue"
+              icon={<ClockAlertIcon />}
+              tone={overdue ? 'danger' : 'default'}
+              active={isOverdueCardActive}
+              onClick={() =>
+                isOverdueCardActive
+                  ? patchFilters({ sla: ALL, focus: 'priority', status: 'open' })
+                  : patchFilters({ sla: 'overdue', focus: 'all', status: 'open', kev: '0', sev: ALL })
+              }
+            />
+            <Stat
+              value={critical}
+              label="Critical"
+              icon={<OctagonAlertIcon />}
+              tone={critical ? 'danger' : 'default'}
+              active={isCriticalCardActive}
+              onClick={() =>
+                isCriticalCardActive
+                  ? patchFilters({ sev: ALL, focus: 'priority', status: 'open' })
+                  : patchFilters({ sev: 'critical', focus: 'all', status: 'open', kev: '0', sla: ALL })
+              }
+            />
+            <Stat
+              value={open.length}
+              label="All open"
+              icon={<LayersIcon />}
+              tone={open.length ? 'info' : 'default'}
+              active={isAllOpenCardActive}
+              onClick={() =>
+                patchFilters({
+                  focus: 'all',
+                  status: 'open',
+                  kev: '0',
+                  sev: ALL,
+                  sla: ALL,
+                  scope: ALL,
+                })
+              }
+            />
           </Stats>
 
           <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -272,13 +404,54 @@ export function VulnerabilitiesPage() {
               onChange={(v) => setFilter('status', v)}
               options={[[ALL, 'All statuses'], ...Object.entries(STATUS_LABEL)]}
             />
+            {hasCustomFilters && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() =>
+                  patchFilters({
+                    q: '',
+                    group: ALL,
+                    project: ALL,
+                    sev: ALL,
+                    scope: ALL,
+                    sla: ALL,
+                    kev: '0',
+                    focus: 'priority',
+                    status: 'open',
+                  })
+                }
+                className="text-muted-foreground hover:text-foreground"
+              >
+                <RotateCcwIcon data-icon="inline-start" />
+                Reset
+              </Button>
+            )}
           </div>
 
           <Card className="gap-0 overflow-hidden py-0">
             {loading ? (
               <Empty>Loading vulnerabilities...</Empty>
             ) : totalItems === 0 ? (
-              <Empty>{awaitingInventory ? 'No inventory received yet.' : 'No vulnerabilities match these filters.'}</Empty>
+              awaitingInventory ? (
+                <Empty>No inventory received yet.</Empty>
+              ) : isPriorityCardActive && !q && filters.group === ALL && filters.project === ALL && open.length > 0 ? (
+                <Empty>
+                  <div className="flex flex-col items-center gap-2.5">
+                    <span>
+                      No urgent vulnerabilities right now. There {open.length === 1 ? 'is' : 'are'}{' '}
+                      <strong className="font-semibold text-foreground">{open.length}</strong> lower-priority open{' '}
+                      {open.length === 1 ? 'finding' : 'findings'}.
+                    </span>
+                    <Button type="button" variant="outline" size="sm" onClick={() => patchFilters({ focus: 'all' })}>
+                      Show all open ({open.length})
+                    </Button>
+                  </div>
+                </Empty>
+              ) : (
+                <Empty>No vulnerabilities match these filters.</Empty>
+              )
             ) : filters.view === 'flat' ? (
               <Table className="text-[13px]">
                 <TableHeader className="bg-subtle">
@@ -295,6 +468,31 @@ export function VulnerabilitiesPage() {
                 <TableBody>
                   {pagedFlat.map((f) => (
                     <FlatFindingRow key={f.id} finding={f} from={from} showStatus={showStatusCol} />
+                  ))}
+                </TableBody>
+              </Table>
+            ) : filters.view === 'advisory' ? (
+              <Table className="text-[13px]">
+                <TableHeader className="bg-subtle">
+                  <TableRow className="hover:bg-transparent">
+                    <Th className="w-8" />
+                    <Th>Severity</Th>
+                    <Th>Advisory</Th>
+                    <Th>Affected projects</Th>
+                    <Th>Packages</Th>
+                    <Th>Risk</Th>
+                    <Th>SLA</Th>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {pagedAdvisories.map((g) => (
+                    <GroupedAdvisoryRows
+                      key={g.adv}
+                      group={g}
+                      expanded={expanded.has(`adv::${g.adv}`)}
+                      onToggle={() => toggleGroup(`adv::${g.adv}`)}
+                      from={from}
+                    />
                   ))}
                 </TableBody>
               </Table>
@@ -333,13 +531,7 @@ export function VulnerabilitiesPage() {
               totalItems={totalItems}
               startIdx={startIdx}
               endIdx={endIdx}
-              itemLabel={
-                filters.view === 'grouped'
-                  ? `packages (${list.length} ${list.length === 1 ? 'vulnerability' : 'vulnerabilities'})`
-                  : totalItems === 1
-                    ? 'vulnerability'
-                    : 'vulnerabilities'
-              }
+              itemLabel={itemLabel}
               onPageChange={(next) => setFilter('page', String(next))}
               onPageSizeChange={(next) => setFilter('pageSize', String(next))}
             />
@@ -673,6 +865,128 @@ function GroupedPackageRows({
                 <SlaTag finding={f} />
               </TableCell>
               <TableCell className="px-3 py-2" />
+            </TableRow>
+          )
+        })}
+    </Fragment>
+  )
+}
+
+function GroupedAdvisoryRows({
+  group: g,
+  expanded,
+  onToggle,
+  from,
+}: {
+  group: AdvisoryGroup
+  expanded: boolean
+  onToggle: () => void
+  from: BreadcrumbItem[]
+}) {
+  const navigate = useNavigate()
+  const a = g.advisory
+  const shownProjects = g.projectNames.slice(0, 2)
+  const extraProjects = g.projectNames.length - shownProjects.length
+  const shownPackages = g.packages.slice(0, 2)
+  const extraPackages = g.packages.length - shownPackages.length
+
+  return (
+    <Fragment>
+      <TableRow onClick={onToggle} className="cursor-pointer transition-colors hover:bg-hover">
+        <TableCell className="w-8 px-2.5 py-2.5 text-muted-foreground">
+          {expanded ? <ChevronDownIcon className="size-4" /> : <ChevronRightIcon className="size-4" />}
+        </TableCell>
+        <TableCell className="px-3 py-2.5 align-middle">
+          <SeverityTag sev={a.sev} />
+        </TableCell>
+        <TableCell className="max-w-80 px-3 py-2.5 align-middle">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-mono text-[12.5px] font-semibold text-foreground">{g.adv}</span>
+            {!g.hasProd && <Tag tone="muted">dev</Tag>}
+          </div>
+          <div className="truncate text-[12px] text-muted-foreground" title={a.title}>
+            {a.title}
+          </div>
+        </TableCell>
+        <TableCell className="px-3 py-2.5 align-middle">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Tag tone="neutral">
+              {g.projectIds.length} {g.projectIds.length === 1 ? 'project' : 'projects'}
+            </Tag>
+            <span className="text-[12px] text-muted-foreground">
+              {shownProjects.join(', ')}
+              {extraProjects > 0 ? ` +${extraProjects}` : ''}
+            </span>
+          </div>
+        </TableCell>
+        <TableCell className="px-3 py-2.5 align-middle">
+          <Mono className="text-foreground">
+            {shownPackages.join(', ')}
+            {extraPackages > 0 ? ` +${extraPackages}` : ''}
+          </Mono>
+        </TableCell>
+        <TableCell className="px-3 py-2.5 align-middle whitespace-nowrap">
+          <Chips>
+            <KevTag advisory={a} />
+            <span className="text-[12px] tabular-nums text-muted-foreground">EPSS {(a.epss * 100).toFixed(1)}%</span>
+          </Chips>
+        </TableCell>
+        <TableCell className="px-3 py-2.5 align-middle whitespace-nowrap">
+          <SlaTag finding={g.primaryFinding} />
+        </TableCell>
+      </TableRow>
+
+      {expanded &&
+        g.findings.map((f) => {
+          const project = getProject(f.project)
+          return (
+            <TableRow
+              key={f.id}
+              onClick={() => navigate(`/vulnerabilities/${f.id}`, { state: { from } })}
+              className="cursor-pointer bg-subtle/40 transition-colors hover:bg-hover"
+            >
+              <TableCell className="px-2.5 py-2" />
+              <TableCell className="px-3 py-2 align-middle">
+                {f.status !== 'open' && <StatusTag status={f.status} />}
+              </TableCell>
+              <TableCell className="px-3 py-2 align-middle">
+                <Link
+                  to={`/projects/${project.id}/vulnerabilities`}
+                  onClick={(e) => e.stopPropagation()}
+                  className="font-medium text-primary hover:underline"
+                >
+                  {project.name}
+                </Link>
+              </TableCell>
+              <TableCell colSpan={2} className="px-3 py-2 align-middle">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Mono className="font-semibold text-foreground">{f.pkg}</Mono>
+                  <Mono className="text-muted-foreground">
+                    {f.ver} → {f.fix}
+                  </Mono>
+                  {f.dev && <Tag tone="muted">dev</Tag>}
+                  {f.ticket && (
+                    <a
+                      href={f.ticket}
+                      target="_blank"
+                      rel="noreferrer"
+                      title={f.ticket}
+                      onClick={(e) => e.stopPropagation()}
+                      className="inline-flex items-center gap-0.5 rounded bg-subtle px-1.5 py-px font-mono text-[11px] text-primary hover:underline"
+                    >
+                      <Link2Icon className="size-2.5" />
+                      {formatTicketLabel(f.ticket)}
+                    </a>
+                  )}
+                </div>
+                <div className="text-[11.5px] text-muted-foreground">
+                  {!f.direct && f.via ? `Transitive via ${f.via}` : f.direct ? 'Direct' : 'Transitive'} · {f.manifest}
+                </div>
+              </TableCell>
+              <TableCell className="px-3 py-2 align-middle whitespace-nowrap" />
+              <TableCell className="px-3 py-2 align-middle whitespace-nowrap">
+                <SlaTag finding={f} />
+              </TableCell>
             </TableRow>
           )
         })}

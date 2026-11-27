@@ -26,7 +26,7 @@ export function LoginPage() {
   const { user, authLoading } = useAuth()
   const location = useLocation()
   const [params] = useSearchParams()
-  const from = (location.state as LoginRedirectState | null)?.from ?? '/vulnerabilities'
+  const from = (location.state as LoginRedirectState | null)?.from ?? '/projects'
   const errorCode = params.get('error')
   const [googleEnabled, setGoogleEnabled] = useState<boolean | null>(null)
   const [devEnabled, setDevEnabled] = useState(false)

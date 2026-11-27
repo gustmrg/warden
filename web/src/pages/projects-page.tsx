@@ -11,17 +11,68 @@ import { ALL, FilterSelect } from '@/components/filter-select'
 import { Chips, Empty, EmptyState, Mono, Note, PageHeader } from '@/components/page'
 import { NewProjectDialog } from '@/components/new-project-dialog'
 import { TablePagination } from '@/components/table-pagination'
-import { SeverityTag, Tag } from '@/components/tags'
+import { KevTag, SeverityTag, Tag } from '@/components/tags'
 import { collectProjectApi } from '@/lib/api'
 import { formatDateTime, relativeTime } from '@/lib/dates'
 import { SEVERITY_LABEL, getAdvisory, getGroup, hasRole, isMaintainerSomewhere, isOverdue, isStale } from '@/lib/domain'
 import { useSession } from '@/providers/session'
-import type { Project, Severity } from '@/types/domain'
+import type { Finding, Project, Severity } from '@/types/domain'
 
 const DEFAULT_PAGE_SIZE = 25
 
+interface ProjectRiskSummary {
+  open: number
+  kev: number
+  overdue: number
+  bySev: Record<Severity, number>
+}
+
+function buildProjectRiskMap(findings: Finding[]): Map<string, ProjectRiskSummary> {
+  const map = new Map<string, ProjectRiskSummary>()
+  for (const f of findings) {
+    if (f.status !== 'open') continue
+    let entry = map.get(f.project)
+    if (!entry) {
+      entry = {
+        open: 0,
+        kev: 0,
+        overdue: 0,
+        bySev: { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 },
+      }
+      map.set(f.project, entry)
+    }
+    const adv = getAdvisory(f.adv)
+    entry.open += 1
+    if (adv.kev) entry.kev += 1
+    if (isOverdue(f)) entry.overdue += 1
+    entry.bySev[adv.sev] += 1
+  }
+  return map
+}
+
+const EMPTY_RISK: ProjectRiskSummary = {
+  open: 0,
+  kev: 0,
+  overdue: 0,
+  bySev: { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 },
+}
+
+function byProjectRisk(a: Project, b: Project, riskMap: Map<string, ProjectRiskSummary>): number {
+  const ra = riskMap.get(a.id) ?? EMPTY_RISK
+  const rb = riskMap.get(b.id) ?? EMPTY_RISK
+  return (
+    rb.kev - ra.kev ||
+    rb.overdue - ra.overdue ||
+    rb.bySev.critical - ra.bySev.critical ||
+    rb.bySev.high - ra.bySev.high ||
+    rb.bySev.medium - ra.bySev.medium ||
+    rb.open - ra.open ||
+    a.name.localeCompare(b.name)
+  )
+}
+
 export function ProjectsPage() {
-  const { me, groups, projects, myProjects, loading, apiError } = useSession()
+  const { me, groups, projects, myProjects, findings, loading, apiError } = useSession()
   const [creating, setCreating] = useState(false)
   const [params, setParams] = useSearchParams()
   const search = params.get('q') ?? ''
@@ -43,16 +94,19 @@ export function ProjectsPage() {
     )
 
   const visibleGroups = groups.filter((g) => myProjects.some((p) => p.group === g.id))
+  const riskMap = buildProjectRiskMap(findings)
 
   const q = search.trim().toLowerCase()
-  const filteredProjects = myProjects.filter((p) => {
-    if (groupFilter !== ALL && p.group !== groupFilter) return false
-    if (q) {
-      const hay = `${p.name} ${p.repoRef ?? ''} ${p.eco} ${getGroup(p.group).name}`.toLowerCase()
-      if (!hay.includes(q)) return false
-    }
-    return true
-  })
+  const filteredProjects = myProjects
+    .filter((p) => {
+      if (groupFilter !== ALL && p.group !== groupFilter) return false
+      if (q) {
+        const hay = `${p.name} ${p.repoRef ?? ''} ${p.eco} ${getGroup(p.group).name}`.toLowerCase()
+        if (!hay.includes(q)) return false
+      }
+      return true
+    })
+    .sort((a, b) => byProjectRisk(a, b, riskMap))
 
   const totalItems = filteredProjects.length
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize))
@@ -153,7 +207,7 @@ export function ProjectsPage() {
             </TableHeader>
             <TableBody>
               {pagedProjects.map((p) => (
-                <ProjectTableRow key={p.id} project={p} showActionCol={hasQuickActions} />
+                <ProjectTableRow key={p.id} project={p} risk={riskMap.get(p.id) ?? EMPTY_RISK} showActionCol={hasQuickActions} />
               ))}
             </TableBody>
           </Table>
@@ -184,8 +238,16 @@ function Th({ children, numeric, className }: { children?: ReactNode; numeric?: 
   )
 }
 
-function ProjectTableRow({ project: p, showActionCol }: { project: Project; showActionCol: boolean }) {
-  const { me, findings, refresh } = useSession()
+function ProjectTableRow({
+  project: p,
+  risk,
+  showActionCol,
+}: {
+  project: Project
+  risk: ProjectRiskSummary
+  showActionCol: boolean
+}) {
+  const { me, refresh } = useSession()
   const navigate = useNavigate()
   const [collecting, setCollecting] = useState(false)
   const canCollect = p.mode === 'pull' && hasRole(me, p, 'maintainer')
@@ -208,10 +270,8 @@ function ProjectTableRow({ project: p, showActionCol }: { project: Project; show
       setCollecting(false)
     }
   }
-  const open = findings.filter((f) => f.project === p.id && f.status === 'open')
-  const overdue = open.filter(isOverdue).length
   const counts = (Object.keys(SEVERITY_LABEL) as Severity[])
-    .map((sev) => [sev, open.filter((f) => getAdvisory(f.adv).sev === sev).length] as const)
+    .map((sev) => [sev, risk.bySev[sev]] as const)
     .filter(([, n]) => n > 0)
 
   return (
@@ -245,15 +305,18 @@ function ProjectTableRow({ project: p, showActionCol }: { project: Project; show
           {!p.inventory ? (
             <Tag tone="muted">Awaiting SBOM</Tag>
           ) : counts.length ? (
-            counts.map(([sev, n]) => (
-              <SeverityTag key={sev} sev={sev} compact>
-                {n} {SEVERITY_LABEL[sev].toLowerCase()}
-              </SeverityTag>
-            ))
+            <>
+              {risk.kev > 0 && <KevTag>{risk.kev} KEV</KevTag>}
+              {counts.map(([sev, n]) => (
+                <SeverityTag key={sev} sev={sev} compact>
+                  {n} {SEVERITY_LABEL[sev].toLowerCase()}
+                </SeverityTag>
+              ))}
+            </>
           ) : (
             <Tag tone="ok">Clean</Tag>
           )}
-          {overdue > 0 && <Tag tone="danger">{overdue} SLA overdue</Tag>}
+          {risk.overdue > 0 && <Tag tone="danger">{risk.overdue} SLA overdue</Tag>}
         </Chips>
       </TableCell>
       <TableCell className="px-3.5 py-3 whitespace-nowrap">

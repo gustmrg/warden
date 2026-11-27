@@ -75,14 +75,24 @@ export function Stat({
   label,
   icon,
   tone = 'default',
+  active = false,
+  onClick,
 }: {
   value: ReactNode
   label: ReactNode
   icon?: ReactNode
   tone?: keyof typeof STAT_TONES
+  active?: boolean
+  onClick?: () => void
 }) {
-  return (
-    <div className={cn('flex items-start gap-3 rounded-lg border px-3.5 py-3 shadow-xs', STAT_TONES[tone].card)}>
+  const classes = cn(
+    'flex items-start gap-3 rounded-lg border px-3.5 py-3 shadow-xs',
+    STAT_TONES[tone].card,
+    onClick && 'w-full cursor-pointer text-left transition-colors hover:border-primary/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+    active && 'border-primary ring-2 ring-primary/25',
+  )
+  const content = (
+    <>
       <div className="min-w-0 flex-1">
         <b className="mb-0.5 block text-2xl leading-tight font-bold tracking-tight tabular-nums">{value}</b>
         <span className="text-xs text-muted-foreground">{label}</span>
@@ -92,8 +102,16 @@ export function Stat({
           {icon}
         </div>
       )}
-    </div>
+    </>
   )
+  if (onClick) {
+    return (
+      <button type="button" aria-pressed={active} onClick={onClick} className={classes}>
+        {content}
+      </button>
+    )
+  }
+  return <div className={classes}>{content}</div>
 }
 
 const NOTE_TONES = {
