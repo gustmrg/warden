@@ -147,7 +147,7 @@ The dashboard runs at `http://localhost:5173` (sign in with any email under **De
 | `DATABASE_URL` | Yes | `postgresql://warden:warden@localhost:5432/warden` | PostgreSQL connection string |
 | `PORT` | No | `3001` | HTTP server port |
 | `HOST` | No | `0.0.0.0` | HTTP server bind address |
-| `SCAN_INTERVAL_HOURS` | No | `12` | Scheduled cycle interval in hours: collects `pull` projects, then re-evaluates all (`0` disables it) |
+| `SCAN_INTERVAL_HOURS` | No | `12` | Scheduled cycle interval in hours: collects `pull` projects, then re-evaluates all. The first cycle runs at startup (`0` disables it) |
 | `ENCRYPTION_KEY` | For alerts & Git credentials | — | 32-byte base64 key used to encrypt alert channel webhooks and reusable Git credentials (AES-256-GCM). Required to add channels or Git credentials |
 | `PUBLIC_WEB_URL` | No | — | Dashboard base URL, used for links in alert messages and the Google sign-in redirect |
 | `NVD_API_KEY` | No | — | Optional NVD API 2.0 key for higher rate limits (50 req/30s vs. 5 req/30s) when enriching missing CVSS scores |

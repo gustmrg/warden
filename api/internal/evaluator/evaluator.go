@@ -798,13 +798,30 @@ func (s *Service) EvaluateAllProjects(ctx context.Context, skip map[uuid.UUID]st
 		return nil, err
 	}
 
-	results := make([]EvaluationResult, 0, len(targets))
-	for _, id := range targets {
-		res, err := s.EvaluateProject(ctx, id, EvaluateOptions{KEVSet: kevSet})
+	return evaluateEach(ctx, targets, func(ctx context.Context, id uuid.UUID) (EvaluationResult, error) {
+		return s.EvaluateProject(ctx, id, EvaluateOptions{KEVSet: kevSet})
+	})
+}
+
+// evaluateEach keeps going after a project fails so one broken project cannot leave the rest
+// unevaluated. It returns the successful results together with the joined per-project errors.
+func evaluateEach(
+	ctx context.Context,
+	ids []uuid.UUID,
+	evaluate func(context.Context, uuid.UUID) (EvaluationResult, error),
+) ([]EvaluationResult, error) {
+	results := make([]EvaluationResult, 0, len(ids))
+	var errs []error
+	for _, id := range ids {
+		if ctx.Err() != nil {
+			return results, errors.Join(append(errs, ctx.Err())...)
+		}
+		res, err := evaluate(ctx, id)
 		if err != nil {
-			return nil, err
+			errs = append(errs, fmt.Errorf("project %s: %w", id, err))
+			continue
 		}
 		results = append(results, res)
 	}
-	return results, nil
+	return results, errors.Join(errs...)
 }
