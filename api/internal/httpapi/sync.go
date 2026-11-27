@@ -38,7 +38,10 @@ func (s *Server) handleTriggerSync(w http.ResponseWriter, r *http.Request) {
 	}
 	results, err := s.evaluator.EvaluateAllProjects(r.Context(), nil)
 	if err != nil {
-		s.logger.Error("sincronização manual falhou", "error", err)
+		s.logger.Error("sincronização manual falhou", "evaluatedProjects", len(results), "error", err)
+		if len(results) > 0 {
+			s.NotifyUpdate(uuid.Nil, "sync_completed", nil)
+		}
 		writeError(w, http.StatusInternalServerError, "Erro ao reavaliar projetos")
 		return
 	}

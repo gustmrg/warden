@@ -21,6 +21,7 @@ import (
 	"warden/api/internal/httpapi"
 	"warden/api/internal/ingest"
 	"warden/api/internal/pull"
+	"warden/api/internal/scheduler"
 	"warden/api/internal/sources"
 	"warden/api/internal/store"
 )
@@ -88,44 +89,18 @@ func run(logger *slog.Logger) error {
 
 	apiServer := httpapi.NewServer(st, secrets, authSvc, ingestSvc, evalSvc, pullSvc, alertSvc, cfg.WebDistDir, logger)
 
-	// Scheduler periódico (coleta pull + reavaliação de todos os projetos)
 	schedulerDone := make(chan struct{})
 	if cfg.ScanIntervalHours > 0 {
-		interval := time.Duration(cfg.ScanIntervalHours * float64(time.Hour))
+		sched := scheduler.New(
+			pullSvc,
+			evalSvc,
+			func() { apiServer.NotifyUpdate(uuid.Nil, "sync_completed", nil) },
+			time.Duration(cfg.ScanIntervalHours*float64(time.Hour)),
+			logger,
+		)
 		go func() {
 			defer close(schedulerDone)
-			ticker := time.NewTicker(interval)
-			defer ticker.Stop()
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case <-ticker.C:
-					logger.Info("Executando coleta pull e reavaliação agendada de vulnerabilidades...")
-					collected, err := pullSvc.CollectPullProjects(ctx)
-					if err != nil {
-						if ctx.Err() == nil {
-							logger.Error("Erro na coleta pull agendada", "error", err)
-						}
-						continue
-					}
-					evaluated := make(map[uuid.UUID]struct{})
-					for _, c := range collected {
-						if !c.OK {
-							logger.Warn("Falha na coleta pull", "projectId", c.ProjectID, "error", c.Error)
-							continue
-						}
-						if !c.Result.Deduplicated {
-							evaluated[c.ProjectID] = struct{}{}
-						}
-					}
-					if _, err := evalSvc.EvaluateAllProjects(ctx, evaluated); err != nil && ctx.Err() == nil {
-						logger.Error("Erro na reavaliação agendada", "error", err)
-						continue
-					}
-					apiServer.NotifyUpdate(uuid.Nil, "sync_completed", nil)
-				}
-			}
+			sched.Run(ctx)
 		}()
 	} else {
 		close(schedulerDone)

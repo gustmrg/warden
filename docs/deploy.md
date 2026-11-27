@@ -55,7 +55,7 @@ Edit `.env`:
 | `AUTH_ALLOWED_DOMAINS` | No | Comma-separated email domains that may sign in without an invite, as readers. |
 | `SESSION_TTL_HOURS` | No | Web session lifetime in hours (default `168`). |
 | `WARDEN_PORT` | No | Loopback port the API is published on (default `3001`). Change it if another service already uses `3001` on the host. |
-| `SCAN_INTERVAL_HOURS` | No | Interval of the scheduled cycle (default `12`). Each cycle collects every pull-mode project and then re-evaluates all projects against the vulnerability sources. `0` disables the scheduler. |
+| `SCAN_INTERVAL_HOURS` | No | Interval of the scheduled cycle (default `12`). The first cycle runs at startup. Each cycle collects every pull-mode project and then re-evaluates all projects against the vulnerability sources, even if pull collection or a single project fails. `0` disables the scheduler. |
 | `GITHUB_TOKEN` | No | Default read-only token for pull mode on private GitHub repositories when a project has no reusable Git credential assigned. See [connecting-repositories.md](connecting-repositories.md#pull-mode). |
 | `ENCRYPTION_KEY` | For alerts and Git credentials | AES-256 key (32 bytes, base64) that encrypts alert channel webhooks and reusable Git credentials in the database. Required before adding channels on **Alerts** or credentials on **Integrations → Git credentials**. Generate with `openssl rand -base64 32` and back it up: changing or losing it makes saved secrets unreadable. |
 | `NVD_API_KEY` | No | Raises the NVD rate limit used when OSV has no CVSS score. |
