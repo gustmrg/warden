@@ -160,7 +160,7 @@ The fingerprint is computed with an organization key that only your CI knows. It
 
 ### One-time setup
 
-1. An admin generates the organization's fingerprint key with `POST /api/v1/secret-key`. Warden shows the key once and keeps only its version. Generating a new key invalidates the previous one: CI jobs still using it get `409`.
+1. An admin generates the organization's fingerprint key under **Integrations → Secret scanning key**. Warden shows the key once and keeps only its version. Rotating it invalidates the previous key: CI jobs still using it get `409`.
 2. Add these Actions secrets. On GitHub organizations, add `WARDEN_FINGERPRINT_KEY` once as an organization secret, since every repository must use the same key.
 
    | Secret | Value |
@@ -169,7 +169,7 @@ The fingerprint is computed with an organization key that only your CI knows. It
    | `WARDEN_TOKEN` | The project's ingest token, the same one used for dependency inventories |
    | `WARDEN_FINGERPRINT_KEY` | The organization key (`wsk_<version>_…`) |
 
-3. Add the workflow below as `.github/workflows/warden-secrets.yml`. Unlike dependency inventories, it runs on every branch and pull request: a credential pushed to a feature branch has already leaked.
+3. Copy the workflow from **Project → Settings → Leaked secrets** into `.github/workflows/warden-secrets.yml` (it adds the Tailscale step when Warden is opened over `*.ts.net`), or use the one below. Unlike dependency inventories, it runs on every branch and pull request: a credential pushed to a feature branch has already leaked.
 4. Run it once manually (`workflow_dispatch`) to scan the full history. Later runs scan only the commits each push or pull request introduces.
 
 ```yaml
@@ -233,6 +233,16 @@ Never upload the raw scanner report as a CI artifact or run the scanner in verbo
 Pull requests from forks do not receive the repository secrets, so the job fails with a message that `WARDEN_URL` and `WARDEN_TOKEN` are missing.
 
 The scan does not fail the build when it finds secrets. Warden alerts every channel routed to the project immediately.
+
+### Triage
+
+**Secrets** lists the leaked secrets of your projects, live credentials first. Open one to see where it was found, its audit trail, and other projects where the same credential appears. Maintainers can:
+
+- **Mark as rotated** after revoking the credential at its provider. This also closes the same credential in the other projects they maintain. Deleting the commit is not enough: the value stays in Git history and in every clone.
+- Mark it as a **False positive**, optionally ignoring its fingerprint in future scans of the project.
+- **Reopen** a rotated or dismissed secret.
+
+A secret marked as rotated or false positive does not reopen when later scans find the same value again. Under **Project → Settings → Leaked secrets**, maintainers also manage exceptions by file path glob (for example `**/testdata/**`), scanner rule, or fingerprint. Exceptions apply to new scans only.
 
 ## Troubleshooting
 

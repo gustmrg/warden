@@ -174,14 +174,61 @@ export interface Source {
   fallback?: boolean
 }
 
-export interface LeakedSecret {
-  project: string
-  rule: string
+export type SecretStatus = 'open' | 'rotated' | 'false_positive'
+
+/** A secret reported by a CI scanner. Warden only stores its HMAC fingerprint, never the value. */
+export interface SecretFinding {
+  id: string
+  projectId: string
+  projectName: string
+  fingerprint: string
+  keyVersion: number
+  scanner: 'gitleaks' | 'trufflehog'
+  ruleId: string
+  description: string | null
   file: string
-  masked: string
+  line: number | null
   commit: string
-  active: 'Active' | 'Unverified'
-  seen: string
+  branch: string | null
+  /** true when the scanner confirmed the credential is live; null when it was not verified. */
+  verified: boolean | null
+  status: SecretStatus
+  firstSeenAt: string
+  lastSeenAt: string
+  decidedBy: string | null
+  justification: string | null
+  decidedAt: string | null
+}
+
+export interface SecretFindingEvent {
+  id: string
+  actorUserId: string | null
+  eventType: string
+  fromStatus: SecretStatus | null
+  toStatus: SecretStatus | null
+  note: string | null
+  createdAt: string
+}
+
+/** The same credential found in another project of the organization. */
+export interface RelatedSecret {
+  id: string
+  projectId: string
+  projectName: string
+  status: SecretStatus
+  firstSeenAt: string
+}
+
+export type SecretExceptionKind = 'path' | 'rule' | 'fingerprint'
+
+export interface SecretException {
+  id: string
+  projectId: string
+  kind: SecretExceptionKind
+  value: string
+  note: string | null
+  createdBy: string | null
+  createdAt: string
 }
 
 export interface ReportMetrics {

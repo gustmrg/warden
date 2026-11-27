@@ -21,7 +21,7 @@ The dashboard connects to the local Warden API ([src/lib/api.ts](src/lib/api.ts)
 - **Live API data**: projects, dependency inventories, ingest token management, prioritized vulnerability queue, finding triage (`accepted`, `not_applicable`, reopen) with audit history, and vulnerability source sync status.
 - **Authentication**: `/login` offers Google SSO and, when the API runs with `AUTH_DEV_LOGIN=true` (the default in `api/.env.example`), an email-only **Dev login**. The session lives in an HttpOnly cookie; [src/providers/session.tsx](src/providers/session.tsx) loads the user from `/api/v1/auth/me`. Role checks in [src/lib/domain.ts](src/lib/domain.ts) only shape the UI; the API enforces RBAC.
 - **Reports**: **Reports** (maintainers and admins) reads `/api/v1/reports/summary` and downloads CSV/PDF from `/api/v1/reports/export`. The API computes every metric, so the page and the exports always match.
-- **Unrouted pages**: the secrets page has no backend yet. It stays in `src/pages/` with mock data from `src/mocks/data.ts` and `simulateAction()` from [src/lib/simulate.ts](src/lib/simulate.ts), but is not routed.
+- **Leaked secrets**: **Secrets** reads `/api/v1/secret-findings` (filters live in the URL, so `?projectId=` links from Discord alerts open pre-filtered) and triages through `PATCH /api/v1/secret-findings/:id`. It refetches on live updates through `liveTick` from the session provider. CI setup and exceptions live in **Project → Settings → Leaked secrets**, and admins generate the fingerprint key under **Integrations**.
 
 ## Structure
 
@@ -34,9 +34,7 @@ src/
 ├── lib/
 │   ├── api.ts       # HTTP client and DTO mappers for the Warden API
 │   ├── domain.ts    # Client-side SLA helpers, queue sorting, and role checks
-│   ├── dates.ts     # Date formatting and relative time helpers
-│   └── simulate.ts  # Toast placeholder for unimplemented actions
-├── mocks/           # Mock data for views without a backend yet
+│   └── dates.ts     # Date formatting and relative time helpers
 ├── pages/           # Route views (vulnerabilities, finding detail, projects, sources, etc.)
 ├── providers/       # Theme and session/data providers
 └── types/domain.ts  # Shared domain TypeScript interfaces

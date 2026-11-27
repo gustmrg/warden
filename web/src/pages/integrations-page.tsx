@@ -1,20 +1,23 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Navigate } from 'react-router'
-import { PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
+import { CheckIcon, CopyIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
-import { Empty, Field, LinkButton, ListCard, Mono, Muted, Note, PageHeader, Row, RowSide, RowTitle, SectionTitle } from '@/components/page'
+import { Empty, Field, LinkButton, ListCard, Mono, Muted, Note, PaddedCard, PageHeader, Row, RowSide, RowTitle, SectionTitle } from '@/components/page'
 import { Tag } from '@/components/tags'
 import {
   createGitCredentialApi,
   deleteGitCredentialApi,
   fetchGitCredentialsApi,
+  fetchSecretKeyApi,
+  rotateSecretKeyApi,
   updateGitCredentialApi,
 } from '@/lib/api'
 import { formatDate } from '@/lib/dates'
+import { copyToClipboard } from '@/lib/remediation'
 import { isAdmin } from '@/lib/domain'
 import { useSession } from '@/providers/session'
 import type { GitCredential } from '@/types/domain'
@@ -67,7 +70,7 @@ export function IntegrationsPage() {
     <>
       <PageHeader
         title="Integrations"
-        sub="Organization-wide credentials Warden uses to reach external systems."
+        sub="Organization-wide credentials Warden and your CI use to reach external systems."
         actions={
           <Button size="lg" onClick={() => setAddOpen(true)} disabled={!encryptionConfigured}>
             <PlusIcon className="size-4" />
@@ -147,6 +150,117 @@ export function IntegrationsPage() {
 
       <AddCredentialDialog open={addOpen} onOpenChange={setAddOpen} onSaved={load} />
       <EditCredentialDialog credential={editing} onClose={() => setEditing(null)} onSaved={load} />
+
+      <SecretKeySection />
+    </>
+  )
+}
+
+function SecretKeySection() {
+  const [info, setInfo] = useState<{ version: number; createdAt: string | null } | null>(null)
+  const [newKey, setNewKey] = useState<string | null>(null)
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [generating, setGenerating] = useState(false)
+  const [copied, setCopied] = useState(false)
+
+  useEffect(() => {
+    fetchSecretKeyApi()
+      .then(setInfo)
+      .catch((err: unknown) => toast.error(err instanceof Error ? err.message : 'Failed to load the fingerprint key'))
+  }, [])
+
+  const generate = async () => {
+    setGenerating(true)
+    try {
+      const res = await rotateSecretKeyApi()
+      setNewKey(res.key)
+      setInfo({ version: res.version, createdAt: res.createdAt })
+      setConfirmOpen(false)
+      toast.success(`Fingerprint key v${res.version} generated`)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to generate the fingerprint key')
+    } finally {
+      setGenerating(false)
+    }
+  }
+
+  const hasKey = !!info && info.version > 0
+
+  return (
+    <>
+      <SectionTitle>Secret scanning key</SectionTitle>
+      <p className="mb-3 text-[13px] text-muted-foreground">
+        CI jobs running <Mono>warden-scan</Mono> use this key to fingerprint each leaked secret, so Warden can recognize the
+        same credential across repositories without ever receiving it. Warden shows the key once and keeps only its version.
+        Store it as the <Mono>WARDEN_FINGERPRINT_KEY</Mono> secret, ideally once as a GitHub organization secret.
+      </p>
+      <PaddedCard>
+        {newKey && (
+          <Note tone="ok">
+            <b>New key (copy now, shown once):</b>
+            <Mono className="mt-1 block font-bold break-all select-all">{newKey}</Mono>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="mt-2"
+              onClick={async () => {
+                await copyToClipboard(newKey)
+                setCopied(true)
+                window.setTimeout(() => setCopied(false), 2000)
+              }}
+            >
+              {copied ? <CheckIcon data-icon="inline-start" /> : <CopyIcon data-icon="inline-start" />}
+              {copied ? 'Copied' : 'Copy key'}
+            </Button>
+          </Note>
+        )}
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="min-w-0 flex-1 text-[13px]">
+            {info === null ? (
+              <span className="text-muted-foreground">Loading…</span>
+            ) : hasKey ? (
+              <>
+                <b>Version {info.version}</b>
+                <span className="text-muted-foreground"> · generated {formatDate(info.createdAt)}</span>
+              </>
+            ) : (
+              <span className="text-muted-foreground">No key generated yet. Secret scanning reports are refused until one exists.</span>
+            )}
+          </div>
+          <Button
+            type="button"
+            variant={hasKey ? 'outline' : 'default'}
+            disabled={info === null || generating}
+            onClick={() => (hasKey ? setConfirmOpen(true) : void generate())}
+          >
+            {generating && !confirmOpen && <Spinner data-icon="inline-start" />}
+            {hasKey ? 'Rotate key' : 'Generate key'}
+          </Button>
+        </div>
+      </PaddedCard>
+
+      <Dialog open={confirmOpen} onOpenChange={(open) => !generating && setConfirmOpen(open)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Rotate the fingerprint key?</DialogTitle>
+            <DialogDescription className="text-[12.5px]">
+              CI jobs still using version {info?.version} are refused until <Mono>WARDEN_FINGERPRINT_KEY</Mono> is updated.
+              Fingerprints change with the key, so secrets already reported show up again as new findings on their next
+              scan.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setConfirmOpen(false)} disabled={generating}>
+              Cancel
+            </Button>
+            <Button type="button" variant="destructive" onClick={() => void generate()} disabled={generating}>
+              {generating && <Spinner data-icon="inline-start" />}
+              Rotate key
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   )
 }
