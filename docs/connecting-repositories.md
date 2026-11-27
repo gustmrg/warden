@@ -152,6 +152,88 @@ Alternatives, if you do not use Tailscale:
 - A self-hosted runner inside your network. Avoid this for public repositories: workflows triggered by pull requests from forks would run on your machine.
 - Pull mode, which needs no inbound access at all.
 
+## Leaked secrets
+
+Secret scanning runs in your CI, never on the Warden server. The `warden-scan` image runs [Gitleaks](https://github.com/gitleaks/gitleaks) (default) or [TruffleHog](https://github.com/trufflesecurity/trufflehog) on the checkout and sends Warden only the rule, file, line, commit and an HMAC-SHA256 fingerprint of each secret. The secret value never leaves the runner.
+
+The fingerprint is computed with an organization key that only your CI knows. It lets Warden recognize the same credential across commits, branches and repositories without being able to recover it.
+
+### One-time setup
+
+1. An admin generates the organization's fingerprint key with `POST /api/v1/secret-key`. Warden shows the key once and keeps only its version. Generating a new key invalidates the previous one: CI jobs still using it get `409`.
+2. Add these Actions secrets. On GitHub organizations, add `WARDEN_FINGERPRINT_KEY` once as an organization secret, since every repository must use the same key.
+
+   | Secret | Value |
+   | --- | --- |
+   | `WARDEN_URL` | Warden's base URL |
+   | `WARDEN_TOKEN` | The project's ingest token, the same one used for dependency inventories |
+   | `WARDEN_FINGERPRINT_KEY` | The organization key (`wsk_<version>_…`) |
+
+3. Add the workflow below as `.github/workflows/warden-secrets.yml`. Unlike dependency inventories, it runs on every branch and pull request: a credential pushed to a feature branch has already leaked.
+4. Run it once manually (`workflow_dispatch`) to scan the full history. Later runs scan only the commits each push or pull request introduces.
+
+```yaml
+name: Warden secrets
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Scan for leaked secrets
+        env:
+          WARDEN_URL: ${{ secrets.WARDEN_URL }}
+          WARDEN_TOKEN: ${{ secrets.WARDEN_TOKEN }}
+          WARDEN_FINGERPRINT_KEY: ${{ secrets.WARDEN_FINGERPRINT_KEY }}
+        run: |
+          docker run --rm -v "$PWD:/repo" -v "$GITHUB_EVENT_PATH:$GITHUB_EVENT_PATH:ro" \
+            -e GITHUB_ACTIONS -e GITHUB_EVENT_NAME -e GITHUB_EVENT_PATH \
+            -e GITHUB_REF_NAME -e GITHUB_HEAD_REF -e GITHUB_SHA \
+            -e WARDEN_URL -e WARDEN_TOKEN -e WARDEN_FINGERPRINT_KEY \
+            ghcr.io/gustmrg/warden-scan:<version>
+```
+
+Pin the image to a release version, or better to its digest (`ghcr.io/gustmrg/warden-scan@sha256:…`): this step runs next to your CI secrets. Add the Tailscale step from [Reaching a private Warden](#reaching-a-private-warden-from-github-hosted-runners) if Warden is on a private network.
+
+On GitLab CI, run the same image as a job in `.gitlab-ci.yml` with `GIT_DEPTH: 0`, the three variables above, and the predefined `CI_*` variables, which `warden-scan` reads to find the commit range.
+
+### How the commit range is chosen
+
+| Event | Scanned commits |
+| --- | --- |
+| Push | From the previous head of the branch to the new one |
+| First push of a branch, or a force push | The commits not on the default branch |
+| Pull request / merge request | From the target branch to the head of the pull request |
+| Manual run, schedule, or unknown CI | The full history |
+
+Set `WARDEN_SCAN_FULL=true` (or pass `-full`) to force a full scan.
+
+### Options
+
+| Option | Description |
+| --- | --- |
+| `-scanner trufflehog` or `WARDEN_SCANNER=trufflehog` | Use TruffleHog. It also checks with each provider whether a credential is still live, which Warden shows first. This sends the credential to its own provider (for example AWS), never to Warden. |
+| `-dry-run` | Print the sanitized report instead of sending it, to see exactly what Warden would receive. |
+| `-- <args>` | Extra arguments for the scanner, such as `-- --config .gitleaks.toml` or `-- --no-verification`. |
+
+Never upload the raw scanner report as a CI artifact or run the scanner in verbose mode: both contain the secret values. `warden-scan` keeps the raw output in memory or in a temporary file it deletes.
+
+Pull requests from forks do not receive the repository secrets, so the job fails with a message that `WARDEN_URL` and `WARDEN_TOKEN` are missing.
+
+The scan does not fail the build when it finds secrets. Warden alerts every channel routed to the project immediately.
+
 ## Troubleshooting
 
 | Symptom | Likely cause |
@@ -164,3 +246,7 @@ Alternatives, if you do not use Tailscale:
 | Workflow: `401` | `WARDEN_TOKEN` is wrong or the token was revoked. Generate a new token under **Project → Settings**. |
 | Workflow: `422` | The file sent is not a Trivy JSON report or a CycloneDX SBOM. Check the Trivy step's output. |
 | Workflow: `200` with `"deduplicated": true` | Not an error: the dependencies did not change since the last inventory. |
+| `warden-scan`: `409` … `ainda não tem chave de fingerprint` | No organization key was generated yet. An admin must generate one. |
+| `warden-scan`: `409` … `não é a atual` | The key was rotated. Update `WARDEN_FINGERPRINT_KEY` in CI. |
+| `warden-scan`: `400` … `nunca o JSON bruto do scanner` | Something other than `warden-scan` is posting a raw Gitleaks/TruffleHog report. Warden refuses it because it contains secret values. |
+| `warden-scan`: `pull access denied` for `ghcr.io/…/warden-scan` | The image package is private. Make it public in GitHub Packages, or log in to GHCR before the scan step. |

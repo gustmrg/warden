@@ -98,7 +98,7 @@ The API only listens on the host's loopback interface. You choose how to reach i
 
 ## Updating
 
-Releases are published as SemVer tags (`vX.Y.Z`) and images (`ghcr.io/gustmrg/warden:X.Y.Z`) by the **Release** GitHub Actions workflow. To update to a new release (for example `0.3.0`):
+Releases are published as SemVer tags (`vX.Y.Z`) and images (`ghcr.io/gustmrg/warden:X.Y.Z`) by the **Release** GitHub Actions workflow. The same workflow publishes `ghcr.io/gustmrg/warden-scan:X.Y.Z`, the image CI jobs use for secret scanning (see [connecting-repositories.md](connecting-repositories.md#leaked-secrets)). To update to a new release (for example `0.3.0`):
 
 ```bash
 cd warden

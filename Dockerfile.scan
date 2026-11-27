@@ -1,0 +1,28 @@
+# warden-scan: runs Gitleaks or TruffleHog in the client's CI and sends Warden
+# only HMAC fingerprints and metadata, never secret values. Scanner images are
+# pinned by digest because this image runs next to the CI secrets.
+ARG GO_IMAGE=golang:1.26-alpine
+
+FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS build
+ARG TARGETOS
+ARG TARGETARCH
+WORKDIR /api
+COPY api/go.mod api/go.sum ./
+RUN go mod download
+COPY api/ .
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o /out/warden-scan ./cmd/warden-scan
+
+FROM ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f AS gitleaks
+FROM trufflesecurity/trufflehog:3.100.1@sha256:9c7a8325d43a4af2960d3f21d61a08981d8a1bf0542e007efa2e47097e386452 AS trufflehog
+
+FROM alpine:3.21
+# CI runners mount the checkout with another owner; git refuses it without safe.directory.
+RUN apk add --no-cache git ca-certificates \
+  && git config --system --add safe.directory '*' \
+  && adduser -D -u 1000 scan
+COPY --from=gitleaks /usr/bin/gitleaks /usr/local/bin/gitleaks
+COPY --from=trufflehog /usr/bin/trufflehog /usr/local/bin/trufflehog
+COPY --from=build /out/warden-scan /usr/local/bin/warden-scan
+USER scan
+WORKDIR /repo
+ENTRYPOINT ["warden-scan"]

@@ -102,7 +102,7 @@ jobs:
           fi
           gh release create "$TAG" "${FLAGS[@]}"
 
-  # Publishes the multi-arch image to GHCR for the new tag. It lives in this
+  # Publishes the multi-arch images (server and warden-scan) to GHCR for the new tag. It lives in this
   # workflow because a release created with GITHUB_TOKEN does not trigger
   # other workflows. If it fails, re-run this job: the tag already exists.
   publish-image:
@@ -111,6 +111,16 @@ jobs:
     permissions:
       contents: read
       packages: write
+    strategy:
+      matrix:
+        include:
+          - suffix: ""
+            file: Dockerfile
+            cache: ""
+          # warden-scan, the CI secret scanner image (Gitleaks/TruffleHog + converter).
+          - suffix: "-scan"
+            file: Dockerfile.scan
+            cache: "scan-"
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
@@ -125,7 +135,7 @@ jobs:
       - id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
-          images: ghcr.io/${{ github.repository }}
+          images: ghcr.io/${{ github.repository }}${{ matrix.suffix }}
           flavor: latest=false
           # Betas only get their exact version; stable releases also move X.Y and latest.
           tags: |
@@ -135,12 +145,13 @@ jobs:
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
+          file: ${{ matrix.file }}
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           # Reuses the amd64 layers the verify job just built; only arm64 is new.
           cache-from: |
-            type=gha,scope=amd64
-            type=gha,scope=multiarch
-          cache-to: type=gha,scope=multiarch,mode=max
+            type=gha,scope=${{ matrix.cache }}amd64
+            type=gha,scope=${{ matrix.cache }}multiarch
+          cache-to: type=gha,scope=${{ matrix.cache }}multiarch,mode=max

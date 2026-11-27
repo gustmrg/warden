@@ -70,12 +70,13 @@ Client CI ──SBOM──▶ API (Go / net/http) ──▶ PostgreSQL ◀──
 .
 ├── docker-compose.yml   # Local PostgreSQL 17 instance (development)
 ├── Dockerfile           # Production image: API + dashboard + trivy/git (published to GHCR)
+├── Dockerfile.scan      # warden-scan CI image: Gitleaks/TruffleHog + fingerprint converter (published to GHCR)
 ├── compose.prod.yml     # Single-host deployment with the published image (see docs/deploy.md)
 ├── api/                 # Back-end REST API, SBOM parsers, evaluator, pull collector & scheduler
 ├── web/                 # Front-end SPA dashboard (see web/README.md)
 └── docs/
     ├── deploy.md                   # Deploying and operating Warden
-    ├── connecting-repositories.md  # Push vs. pull collection setup
+    ├── connecting-repositories.md  # Push vs. pull collection and CI secret scanning setup
     ├── projeto.md                  # Product & architecture design document (pt-BR)
     └── prototipo.html              # Interactive HTML prototype
 ```
@@ -255,7 +256,7 @@ docker compose -f compose.prod.yml up -d
 ```
 
 - [docs/deploy.md](docs/deploy.md): requirements, configuration, sign-in, network access, updates, backups and troubleshooting.
-- [docs/connecting-repositories.md](docs/connecting-repositories.md): push vs. pull mode, GitHub tokens, the CI workflow and reaching a private Warden from GitHub-hosted runners.
+- [docs/connecting-repositories.md](docs/connecting-repositories.md): push vs. pull mode, GitHub tokens, the CI workflows (inventories and secret scanning) and reaching a private Warden from GitHub-hosted runners.
 
 ---
 
@@ -342,7 +343,7 @@ Except for `/health`, `/api/v1/auth/*` and `/api/v1/ingest*`, every endpoint req
 ## Further Reading
 
 - [docs/deploy.md](docs/deploy.md) — Deploying and operating Warden on a single host
-- [docs/connecting-repositories.md](docs/connecting-repositories.md) — Setting up push and pull collection per project
+- [docs/connecting-repositories.md](docs/connecting-repositories.md) — Setting up push and pull collection and CI secret scanning per project
 - [web/README.md](web/README.md) — Frontend architecture and development notes
 - [docs/projeto.md](docs/projeto.md) — Full product, domain model, and architecture specification *(in Portuguese)*
 - [docs/prototipo.html](docs/prototipo.html) — Standalone interactive UI prototype
