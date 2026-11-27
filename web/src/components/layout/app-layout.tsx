@@ -46,8 +46,8 @@ export function AppLayout() {
   const openCount = myFindings.filter(f => f.status === 'open').length
 
   const monitoring: NavItem[] = [
-    { to: '/vulnerabilities', label: 'Vulnerabilities', icon: ListOrderedIcon, badge: openCount ? <NavCount value={openCount} /> : null, alsoActiveOn: '/vulnerabilities' },
     { to: '/projects', label: 'Projects', icon: FolderIcon },
+    { to: '/vulnerabilities', label: 'Vulnerabilities', icon: ListOrderedIcon, badge: openCount ? <NavCount value={openCount} /> : null, alsoActiveOn: '/vulnerabilities' },
     ...(isMaintainerSomewhere(me) ? [{ to: '/reports', label: 'Reports', icon: ChartColumnIcon }] : []),
   ]
   const config: NavItem[] = [
@@ -66,7 +66,7 @@ export function AppLayout() {
       <aside className="relative z-20 h-full w-62 shrink-0 border-r bg-surface max-md:h-auto max-md:w-full max-md:border-r-0 max-md:border-b">
         <div className="flex h-full flex-col gap-2.5 px-3 pt-4 pb-3.5 max-md:h-auto max-md:p-3">
           <div className="px-1.5 pt-0.5 pb-1.5">
-            <Link to="/vulnerabilities" className="inline-flex items-center gap-2.5 text-base font-bold tracking-tight text-foreground">
+            <Link to="/projects" className="inline-flex items-center gap-2.5 text-base font-bold tracking-tight text-foreground">
               <WardenLogo className="size-7 shrink-0" />
               <span>Warden</span>
             </Link>

@@ -81,6 +81,73 @@ export function groupFindingsByPackage(findings: Finding[]): PackageGroup[] {
   return groups.sort((a, b) => byPriority(a.primaryFinding, b.primaryFinding))
 }
 
+export interface AdvisoryGroup {
+  adv: string
+  advisory: Advisory
+  projectIds: string[]
+  projectNames: string[]
+  packages: string[]
+  hasProd: boolean
+  hasOverdue: boolean
+  primaryFinding: Finding
+  findings: Finding[]
+}
+
+export function groupFindingsByAdvisory(findings: Finding[]): AdvisoryGroup[] {
+  const map = new Map<string, Finding[]>()
+  for (const f of findings) {
+    const arr = map.get(f.adv) ?? []
+    arr.push(f)
+    map.set(f.adv, arr)
+  }
+
+  const groups: AdvisoryGroup[] = []
+  for (const [adv, items] of map) {
+    items.sort(byPriority)
+    const primary = items[0]!
+    const projectIds: string[] = []
+    const projectNames: string[] = []
+    const packages: string[] = []
+    const seenProjects = new Set<string>()
+    const seenPackages = new Set<string>()
+    let hasProd = false
+    let hasOverdue = false
+
+    for (const item of items) {
+      if (!seenProjects.has(item.project)) {
+        seenProjects.add(item.project)
+        projectIds.push(item.project)
+        projectNames.push(getProject(item.project).name)
+      }
+      if (!seenPackages.has(item.pkg)) {
+        seenPackages.add(item.pkg)
+        packages.push(item.pkg)
+      }
+      if (!item.dev) hasProd = true
+      if (item.status === 'open' && slaInfo(item)?.overdue) hasOverdue = true
+    }
+
+    groups.push({
+      adv,
+      advisory: getAdvisory(adv),
+      projectIds,
+      projectNames,
+      packages,
+      hasProd,
+      hasOverdue,
+      primaryFinding: primary,
+      findings: items,
+    })
+  }
+
+  return groups.sort(
+    (a, b) =>
+      byPriority(a.primaryFinding, b.primaryFinding) ||
+      b.projectIds.length - a.projectIds.length ||
+      a.adv.localeCompare(b.adv),
+  )
+}
+
 /**
  * Gera um comando determinístico de atualização para dependências diretas com versão corrigida.
  * Retorna null para dependências transitivas ou ecossistemas sem comando seguro único,

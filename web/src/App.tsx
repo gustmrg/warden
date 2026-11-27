@@ -37,18 +37,18 @@ export default function App() {
       <Route path="login" element={<LoginPage />} />
       <Route element={<RequireAuth />}>
         <Route element={<AppLayout />}>
-          <Route index element={<Navigate to="/vulnerabilities" replace />} />
-          <Route path="vulnerabilities" element={<VulnerabilitiesPage />} />
-          <Route path="vulnerabilities/:id" element={<FindingPage />} />
+          <Route index element={<Navigate to="/projects" replace />} />
           <Route path="projects" element={<ProjectsPage />} />
           <Route path="projects/:id/:tab?" element={<ProjectPage />} />
+          <Route path="vulnerabilities" element={<VulnerabilitiesPage />} />
+          <Route path="vulnerabilities/:id" element={<FindingPage />} />
           <Route path="reports" element={<ReportsPage />} />
           <Route path="alerts" element={<AlertsPage />} />
           <Route path="members" element={<MembersPage />} />
           <Route path="sources" element={<SourcesPage />} />
           <Route path="integrations" element={<IntegrationsPage />} />
           <Route path="settings" element={<SettingsPage />} />
-          <Route path="*" element={<Navigate to="/vulnerabilities" replace />} />
+          <Route path="*" element={<Navigate to="/projects" replace />} />
         </Route>
       </Route>
     </Routes>
