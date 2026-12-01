@@ -63,11 +63,36 @@ export function Stats({ children }: { children: ReactNode }) {
 }
 
 const STAT_TONES = {
-  default: { card: 'bg-card', icon: 'bg-subtle text-muted-foreground' },
-  info: { card: 'border-info-border bg-info-soft [&_b]:text-info-text', icon: 'bg-info-text/10 text-info-text' },
-  danger: { card: 'border-danger-border bg-danger-soft [&_b]:text-danger-text', icon: 'bg-danger-text/10 text-danger-text' },
-  warn: { card: 'border-warn-border bg-warn-soft [&_b]:text-warn-text', icon: 'bg-warn-text/10 text-warn-text' },
-  ok: { card: 'border-ok-border bg-ok-soft [&_b]:text-ok-text', icon: 'bg-ok-text/10 text-ok-text' },
+  default: {
+    card: 'bg-card',
+    icon: 'bg-subtle text-muted-foreground',
+    hover: 'hover:border-primary/40',
+    active: 'border-primary ring-2 ring-primary/25',
+  },
+  info: {
+    card: 'border-info-border bg-info-soft [&_b]:text-info-text',
+    icon: 'bg-info-text/10 text-info-text',
+    hover: 'hover:border-info-text/50',
+    active: 'border-info-text ring-2 ring-info-text/20',
+  },
+  danger: {
+    card: 'border-danger-border bg-danger-soft [&_b]:text-danger-text',
+    icon: 'bg-danger-text/10 text-danger-text',
+    hover: 'hover:border-danger-text/50',
+    active: 'border-danger-text ring-2 ring-danger-text/20',
+  },
+  warn: {
+    card: 'border-warn-border bg-warn-soft [&_b]:text-warn-text',
+    icon: 'bg-warn-text/10 text-warn-text',
+    hover: 'hover:border-warn-text/50',
+    active: 'border-warn-text ring-2 ring-warn-text/20',
+  },
+  ok: {
+    card: 'border-ok-border bg-ok-soft [&_b]:text-ok-text',
+    icon: 'bg-ok-text/10 text-ok-text',
+    hover: 'hover:border-ok-text/50',
+    active: 'border-ok-text ring-2 ring-ok-text/20',
+  },
 }
 
 export function Stat({
@@ -88,8 +113,11 @@ export function Stat({
   const classes = cn(
     'flex items-start gap-3 rounded-lg border px-3.5 py-3 shadow-xs',
     STAT_TONES[tone].card,
-    onClick && 'w-full cursor-pointer text-left transition-colors hover:border-primary/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-    active && 'border-primary ring-2 ring-primary/25',
+    onClick && [
+      'w-full cursor-pointer text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+      STAT_TONES[tone].hover,
+    ],
+    active && STAT_TONES[tone].active,
   )
   const content = (
     <>
