@@ -19,6 +19,7 @@ SELECT
     p.default_base_branch,
     p.branch_prefix,
     p.open_pr_as_draft,
+    p.remediation_timeout_seconds,
     g.name AS group_name
 FROM project p
 INNER JOIN client_group g ON g.id = p.group_id
@@ -31,7 +32,7 @@ SELECT
     repo_ref, last_evaluated_at, created_at, git_credential_id,
     last_pull_error, last_pull_attempt_at,
     remediation_git_credential_id, default_agent_profile_id,
-    default_base_branch, branch_prefix, open_pr_as_draft
+    default_base_branch, branch_prefix, open_pr_as_draft, remediation_timeout_seconds
 FROM project
 WHERE collection_mode = 'pull' AND repo_ref IS NOT NULL;
 
@@ -45,7 +46,7 @@ SELECT
     repo_ref, last_evaluated_at, created_at, git_credential_id,
     last_pull_error, last_pull_attempt_at,
     remediation_git_credential_id, default_agent_profile_id,
-    default_base_branch, branch_prefix, open_pr_as_draft
+    default_base_branch, branch_prefix, open_pr_as_draft, remediation_timeout_seconds
 FROM project
 WHERE id = $1
 LIMIT 1;
@@ -74,7 +75,7 @@ RETURNING
     repo_ref, last_evaluated_at, created_at, git_credential_id,
     last_pull_error, last_pull_attempt_at,
     remediation_git_credential_id, default_agent_profile_id,
-    default_base_branch, branch_prefix, open_pr_as_draft;
+    default_base_branch, branch_prefix, open_pr_as_draft, remediation_timeout_seconds;
 
 -- name: UpdateProject :one
 UPDATE project
@@ -90,7 +91,8 @@ SET
     default_agent_profile_id = $10,
     default_base_branch = $11,
     branch_prefix = $12,
-    open_pr_as_draft = $13
+    open_pr_as_draft = $13,
+    remediation_timeout_seconds = $14
 WHERE id = $1
 RETURNING
     id, organization_id, group_id, name, collection_mode,
@@ -98,7 +100,7 @@ RETURNING
     repo_ref, last_evaluated_at, created_at, git_credential_id,
     last_pull_error, last_pull_attempt_at,
     remediation_git_credential_id, default_agent_profile_id,
-    default_base_branch, branch_prefix, open_pr_as_draft;
+    default_base_branch, branch_prefix, open_pr_as_draft, remediation_timeout_seconds;
 
 -- name: TouchProjectEvaluated :exec
 UPDATE project

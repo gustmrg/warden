@@ -19,6 +19,7 @@ interface RemediationForm {
   defaultBaseBranch: string
   branchPrefix: string
   openPrAsDraft: boolean
+  timeoutMinutes: string
 }
 
 const fromProject = (p: Project): RemediationForm => ({
@@ -27,6 +28,7 @@ const fromProject = (p: Project): RemediationForm => ({
   defaultBaseBranch: p.defaultBaseBranch ?? '',
   branchPrefix: p.branchPrefix || 'warden/fix-',
   openPrAsDraft: p.openPrAsDraft ?? true,
+  timeoutMinutes: p.remediationTimeoutSeconds ? String(Math.round(p.remediationTimeoutSeconds / 60)) : '',
 })
 
 export function ProjectRemediationSection({
@@ -43,6 +45,7 @@ export function ProjectRemediationSection({
   const [saving, setSaving] = useState(false)
   const [branchError, setBranchError] = useState<string>()
   const [prefixError, setPrefixError] = useState<string>()
+  const [timeoutError, setTimeoutError] = useState<string>()
 
   useEffect(() => {
     fetchAgentProfilesApi()
@@ -72,8 +75,15 @@ export function ProjectRemediationSection({
       setBranchError('Enter a valid Git branch name or leave blank for the repository default.')
       return
     }
+    const timeoutText = form.timeoutMinutes.trim()
+    const timeoutMinutes = Number(timeoutText)
+    if (timeoutText && (!Number.isInteger(timeoutMinutes) || timeoutMinutes < 1 || timeoutMinutes > 60)) {
+      setTimeoutError('Enter a whole number of minutes between 1 and 60, or leave blank.')
+      return
+    }
     setBranchError(undefined)
     setPrefixError(undefined)
+    setTimeoutError(undefined)
 
     setSaving(true)
     try {
@@ -83,11 +93,13 @@ export function ProjectRemediationSection({
         defaultBaseBranch: baseBranch || null,
         branchPrefix: prefix,
         openPrAsDraft: form.openPrAsDraft,
+        remediationTimeoutSeconds: timeoutText ? timeoutMinutes * 60 : null,
       })
       const next: RemediationForm = {
         ...form,
         defaultBaseBranch: baseBranch,
         branchPrefix: prefix,
+        timeoutMinutes: timeoutText,
       }
       setSaved(next)
       setForm(next)
@@ -194,6 +206,29 @@ export function ProjectRemediationSection({
             </Field>
           </div>
 
+          <Field label="Agent timeout in minutes (optional)" htmlFor="rem-timeout">
+            <Input
+              id="rem-timeout"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={60}
+              placeholder="Use the coding agent's timeout"
+              value={form.timeoutMinutes}
+              onChange={(e) => setForm((f) => ({ ...f, timeoutMinutes: e.target.value }))}
+              aria-invalid={!!timeoutError}
+              className="max-w-60"
+            />
+            {timeoutError ? (
+              <p className="mt-1.25 text-[11.5px] text-danger-text">{timeoutError}</p>
+            ) : (
+              <p className="mt-1.25 text-[11.5px] text-muted-foreground">
+                Overrides the coding agent's timeout for runs on this project, for example a slow test suite or
+                project-wide fixes. Leave blank to use the agent's value.
+              </p>
+            )}
+          </Field>
+
           <Field label="Pull request behavior">
             <label className="inline-flex cursor-pointer items-center gap-2 text-[13.5px]">
               <Checkbox
@@ -218,6 +253,7 @@ export function ProjectRemediationSection({
                 setForm(saved)
                 setBranchError(undefined)
                 setPrefixError(undefined)
+                setTimeoutError(undefined)
               }}
             >
               Discard

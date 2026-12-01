@@ -134,6 +134,8 @@ The worker organizes bare Git caches under `~/.warden/repos/`, creates an isolat
 
 Before cloning, the worker checks that the profile's CLI binary is on its `PATH`. If it is missing, the run fails right away with a message naming the binary.
 
+Each coding agent profile has a timeout of 1–60 minutes (15 by default). A project can override it under **Project → Settings → Automated remediation → Agent timeout**, for example for a slow test suite or project-wide runs. When the timeout is reached, the worker stops the CLI and the run fails without committing.
+
 A project-wide run (**Projects → Fix**, or **Project → Vulnerabilities → Fix all with agent**) fixes every open finding of the project in one pull request. While it is active, Warden rejects new finding or package runs for that project, and the other way around. The Trivy lockfile check runs only for finding and package runs.
 
 ## Backups

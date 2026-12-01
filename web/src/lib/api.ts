@@ -74,6 +74,7 @@ interface ApiProject {
   defaultBaseBranch: string | null
   branchPrefix: string
   openPrAsDraft: boolean
+  remediationTimeoutSeconds: number | null
   lastEvaluatedAt: string | null
   lastPullError?: string | null
   lastPullAttemptAt?: string | null
@@ -193,6 +194,7 @@ export async function fetchDashboardData(): Promise<{
       defaultBaseBranch: p.defaultBaseBranch,
       branchPrefix: p.branchPrefix || 'warden/fix-',
       openPrAsDraft: p.openPrAsDraft ?? true,
+      remediationTimeoutSeconds: p.remediationTimeoutSeconds ?? null,
       lastEvaluatedAt: p.lastEvaluatedAt,
       lastPullError: p.lastPullError ?? null,
       lastPullAttemptAt: p.lastPullAttemptAt ?? null,
@@ -313,6 +315,7 @@ export async function updateProjectApi(
     defaultBaseBranch?: string | null
     branchPrefix?: string
     openPrAsDraft?: boolean
+    remediationTimeoutSeconds?: number | null
     scanIntervalHours?: 6 | 12 | 24
     staleAfterDays?: number
     privatePackagePatterns?: string[]

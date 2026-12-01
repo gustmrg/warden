@@ -562,6 +562,10 @@ func (s *Service) ClaimNext(ctx context.Context) (*ClaimedJob, error) {
 	if extraArgs == nil {
 		extraArgs = []string{}
 	}
+	timeoutSeconds := agentProfile.TimeoutSeconds
+	if proj.RemediationTimeoutSeconds != nil {
+		timeoutSeconds = *proj.RemediationTimeoutSeconds
+	}
 
 	s.notify(run.OrganizationID, run.ProjectID)
 
@@ -590,7 +594,7 @@ func (s *Service) ClaimNext(ctx context.Context) (*ClaimedJob, error) {
 			Binary:         agentProfile.CliBinary,
 			Model:          agentProfile.Model,
 			ExtraArgs:      extraArgs,
-			TimeoutSeconds: agentProfile.TimeoutSeconds,
+			TimeoutSeconds: timeoutSeconds,
 		},
 		FindingIDs: fids,
 	}, nil
