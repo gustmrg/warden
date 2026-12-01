@@ -67,6 +67,46 @@ export interface AgentProfile {
   updatedAt: string
 }
 
+export type RemediationScopeType = 'finding' | 'package'
+export type RemediationStatus =
+  | 'queued'
+  | 'cloning'
+  | 'running'
+  | 'verifying'
+  | 'opening_pr'
+  | 'succeeded'
+  | 'failed'
+  | 'cancelled'
+
+export interface RemediationRun {
+  id: string
+  projectId: string
+  projectName: string
+  agentProfileId: string | null
+  agentProfileName: string | null
+  triggeredByUserId: string | null
+  triggeredByName: string | null
+  scopeType: RemediationScopeType
+  packageKey: string
+  status: RemediationStatus
+  baseBranch: string
+  branchName: string
+  openAsDraft: boolean
+  workspacePath: string | null
+  commitSha: string | null
+  prUrl: string | null
+  prNumber: number | null
+  summary: string | null
+  errorMessage: string | null
+  promptSnapshot?: string
+  logTail?: string | null
+  findingIds: string[]
+  startedAt: string | null
+  finishedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
 export type RoleAssignment =
   | { assignmentId?: string; role: Role; scope: 'org' }
   | { assignmentId?: string; role: Role; scope: 'group' | 'project'; id: string }

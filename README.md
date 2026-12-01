@@ -37,6 +37,7 @@ Instead of flooding teams with unranked alerts, Warden separates inventory colle
   4. Severity descending
   5. EPSS descending
 - **Triage, remediation & audit trail**: mark findings as **Risk Accepted** (with mandatory justification and expiration date) or **Not Applicable**, reopen anytime, copy remediation guidance, link external tickets, and inspect every status transition in the audit log.
+- **Automated coding agent PRs**: configure write-scoped GitHub credentials and coding agent CLI profiles (`claude`, `codex`, `opencode`, `gemini`, or custom) under **Integrations**, then trigger **Fix with agent** on a finding or package. The `warden worker` runs on your host inside isolated `~/.warden/` Git worktrees (`repos/`, `workspaces/`, `logs/`), commits the fix, optionally verifies the lockfile with Trivy, pushes the branch, and opens a GitHub pull request with live status updates in the dashboard.
 - **Executive reports by client**: **Reports** gives maintainers and admins per-client open production findings by severity and KEV, SLA compliance against each finding's deadline, mean time to remediate (last 90 days), a weekly new-vs-resolved trend, and the accepted-risk register with justification, owner, and expiration. Download the same report as **CSV** or **PDF** for clients and auditors.
 - **Live dashboard updates**: streams real-time Server-Sent Events (`/api/v1/events`) when snapshots are ingested, projects are collected, or sources sync, with paginated vulnerability and project tables.
 - **Authentication & RBAC**: Google SSO (OIDC) with organization, group, and project roles (`admin`, `maintainer`, `reader`), email invites, and personal API tokens. An optional email-only dev login covers local development and evaluation.
@@ -152,6 +153,7 @@ The dashboard runs at `http://localhost:5173` (sign in with any email under **De
 | `PUBLIC_WEB_URL` | No | — | Dashboard base URL, used for links in alert messages and the Google sign-in redirect |
 | `NVD_API_KEY` | No | — | Optional NVD API 2.0 key for higher rate limits (50 req/30s vs. 5 req/30s) when enriching missing CVSS scores |
 | `GITHUB_TOKEN` | No | — | Default read-only fine-grained PAT used by pull mode for private GitHub repositories when no reusable Git credential is assigned (only sent to `github.com`) |
+| `WARDEN_WORKER_TOKEN` | For remediation worker | — | Shared bearer token authenticating `warden worker` against `/api/v1/worker/*` (an admin personal API token with `write` scope also works) |
 | `AUTH_DEV_LOGIN` | No | `false` | Local development only: shows an email-only sign-in form so you can use the dashboard without Google SSO. Same provisioning rules as SSO (first account is admin). Refused at startup when `PUBLIC_WEB_URL` is not a localhost address |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | For SSO | — | Google OAuth client ("Web application") for sign-in. Redirect URI: `<dashboard URL>/api/v1/auth/google/callback`. Set both or neither |
 | `AUTH_CALLBACK_URL` | No | `PUBLIC_WEB_URL` + `/api/v1/auth/google/callback` | Override for the Google redirect URI |
@@ -292,7 +294,13 @@ Except for `/health`, `/api/v1/auth/*` and `/api/v1/ingest`, every endpoint requ
 | `GET` | `/api/v1/events` | Server-Sent Events stream for live dashboard updates |
 | `GET` | `/api/v1/sources` | View last sync timestamp for each vulnerability source |
 | `POST` | `/api/v1/sync` | Trigger an immediate re-evaluation across all projects |
-| `GET` `POST` `PATCH` `DELETE` | `/api/v1/git-credentials` | Manage reusable encrypted GitHub credentials for pull mode |
+| `GET` `POST` `PATCH` `DELETE` | `/api/v1/git-credentials` | Manage reusable encrypted GitHub credentials (`read` or `read_write` scope) |
+| `GET` `POST` `PATCH` `DELETE` | `/api/v1/agent-profiles` | Manage configurable coding agent CLI profiles (`claude`, `codex`, `opencode`, `gemini`, `custom`) |
+| `POST` | `/api/v1/projects/:id/remediations` | Queue an automated agent remediation run for a finding or package |
+| `GET` | `/api/v1/remediations` | List automated remediation runs (filter by `projectId`, `findingId`, `status`) |
+| `GET` | `/api/v1/remediations/:id` | Inspect a remediation run, prompt snapshot, PR link, and CLI log tail |
+| `POST` | `/api/v1/remediations/:id/cancel` | Cancel an active remediation run |
+| `POST` `PATCH` `GET` | `/api/v1/worker/remediations/*` | Worker queue endpoints (`claim`, `/:id`, `/:id/status`) |
 | `GET` `POST` `DELETE` | `/api/v1/alert-channels` | Manage encrypted Discord alert channels (and `POST /:id/test` to send a test message) |
 | `GET` `POST` `DELETE` | `/api/v1/alert-rules` | Manage organization-default and per-project alert routing rules |
 

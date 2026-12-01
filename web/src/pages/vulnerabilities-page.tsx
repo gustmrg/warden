@@ -1,6 +1,7 @@
 import { Fragment, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import {
+  BotIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   ClockAlertIcon,
@@ -34,6 +35,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { ALL, FilterSelect } from '@/components/filter-select'
 import { Chips, Empty, EmptyState, Mono, Note, PageHeader, Stat, Stats, type BreadcrumbItem } from '@/components/page'
 import { NewProjectDialog } from '@/components/new-project-dialog'
+import { RemediationAgentDialog, type RemediationAgentTarget } from '@/components/remediation-agent-dialog'
 import { Segmented } from '@/components/segmented'
 import { TablePagination } from '@/components/table-pagination'
 import { KevTag, SeverityTag, SlaTag, StatusTag, Tag } from '@/components/tags'
@@ -44,6 +46,7 @@ import {
   byPriority,
   getAdvisory,
   getProject,
+  hasRole,
   isMaintainerSomewhere,
   isPriorityFinding,
   slaInfo,
@@ -121,6 +124,7 @@ export function VulnerabilitiesPage() {
   const { pathname, search } = useLocation()
   const [params, setParams] = useSearchParams()
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
+  const [agentTarget, setAgentTarget] = useState<RemediationAgentTarget | null>(null)
   const filters = readFilters(params)
   const from: BreadcrumbItem[] = [{ label: 'Vulnerabilities', to: pathname + search }]
 
@@ -517,6 +521,7 @@ export function VulnerabilitiesPage() {
                       group={g}
                       expanded={expanded.has(g.key)}
                       onToggle={() => toggleGroup(g.key)}
+                      onTriggerAgent={setAgentTarget}
                       from={from}
                     />
                   ))}
@@ -538,6 +543,8 @@ export function VulnerabilitiesPage() {
           </Card>
         </>
       )}
+
+      <RemediationAgentDialog target={agentTarget} onClose={() => setAgentTarget(null)} />
     </>
   )
 }
@@ -681,15 +688,32 @@ function GroupedPackageRows({
   group: g,
   expanded,
   onToggle,
+  onTriggerAgent,
   from,
 }: {
   group: PackageGroup
   expanded: boolean
   onToggle: () => void
+  onTriggerAgent: (target: RemediationAgentTarget) => void
   from: BreadcrumbItem[]
 }) {
   const navigate = useNavigate()
+  const { me } = useSession()
   const project = getProject(g.projectId)
+  const openFinding = g.findings.find((f) => f.status === 'open')
+  const canFixWithAgent = Boolean(openFinding && hasRole(me, project, 'maintainer'))
+  const openAgentDialog = () => {
+    if (!openFinding) return
+    onTriggerAgent({
+      project,
+      scopeType: 'package',
+      findingId: openFinding.id,
+      packageName: g.pkg,
+      version: g.ver,
+      targetFix: g.recommendedFix,
+      advisoryLabel: `${g.findings.length} ${g.findings.length === 1 ? 'CVE' : 'CVEs'} (${g.primaryFinding.adv})`,
+    })
+  }
   const upgradeCmd = buildUpgradeCommand({
     eco: g.eco,
     pkg: g.pkg,
@@ -751,6 +775,16 @@ function GroupedPackageRows({
         </TableCell>
         <TableCell className="px-3 py-2.5 text-right align-middle whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
           <div className="inline-flex items-center gap-1">
+            {canFixWithAgent && (
+              <Button
+                size="sm"
+                onClick={openAgentDialog}
+                title={`Run coding agent to fix ${g.pkg} and open a PR`}
+              >
+                <BotIcon data-icon="inline-start" />
+                Fix
+              </Button>
+            )}
             <Button
               variant="outline"
               size="sm"
@@ -767,6 +801,12 @@ function GroupedPackageRows({
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-56">
+                {canFixWithAgent && (
+                  <DropdownMenuItem onSelect={openAgentDialog}>
+                    <BotIcon />
+                    Fix with coding agent (PR)
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem onSelect={() => void handleCopyPrompt()}>
                   <SparklesIcon />
                   Copy agent fix prompt

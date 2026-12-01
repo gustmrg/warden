@@ -14,6 +14,9 @@ import type {
   ProjectDependency,
   ProjectMember,
   ProjectToken,
+  RemediationRun,
+  RemediationScopeType,
+  RemediationStatus,
   ReportSummary,
   Role,
   RoleAssignment,
@@ -655,6 +658,53 @@ export async function deleteAgentProfileApi(id: string) {
   return request<{ deleted: boolean; id: string }>(`/api/v1/agent-profiles/${id}`, {
     method: 'DELETE',
   })
+}
+
+// --- Automated remediation runs ---
+
+export async function triggerRemediationApi(
+  projectId: string,
+  input: {
+    scopeType: RemediationScopeType
+    findingId?: string
+    packageKey?: string
+    agentProfileId?: string
+    baseBranch?: string | null
+    openAsDraft?: boolean
+  },
+) {
+  return request<{ run: RemediationRun }>(`/api/v1/projects/${projectId}/remediations`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+export async function fetchRemediationsApi(params?: {
+  projectId?: string
+  findingId?: string
+  status?: RemediationStatus
+  limit?: number
+}): Promise<RemediationRun[]> {
+  const query = new URLSearchParams()
+  if (params?.projectId) query.set('projectId', params.projectId)
+  if (params?.findingId) query.set('findingId', params.findingId)
+  if (params?.status) query.set('status', params.status)
+  if (params?.limit) query.set('limit', String(params.limit))
+  const suffix = query.toString() ? `?${query.toString()}` : ''
+  const res = await request<{ runs: RemediationRun[] }>(`/api/v1/remediations${suffix}`)
+  return res.runs
+}
+
+export async function fetchRemediationDetailApi(runId: string): Promise<RemediationRun> {
+  const res = await request<{ run: RemediationRun }>(`/api/v1/remediations/${runId}`)
+  return res.run
+}
+
+export async function cancelRemediationApi(runId: string): Promise<RemediationRun> {
+  const res = await request<{ run: RemediationRun }>(`/api/v1/remediations/${runId}/cancel`, {
+    method: 'POST',
+  })
+  return res.run
 }
 
 // --- Reports ---

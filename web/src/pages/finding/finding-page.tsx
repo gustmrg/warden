@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation, useParams } from 'react-router'
 import {
+  BotIcon,
   CheckIcon,
   ChevronDownIcon,
   CopyIcon,
@@ -37,6 +38,8 @@ import {
   type BreadcrumbItem,
 } from '@/components/page'
 import { Markdown } from '@/components/markdown'
+import { RemediationAgentDialog } from '@/components/remediation-agent-dialog'
+import { RemediationRunsPanel } from '@/components/remediation-runs-panel'
 import { KevTag, SeverityTag, SlaTag, StatusTag, Tag } from '@/components/tags'
 import { DecisionForm } from '@/pages/finding/decision-form'
 import { daysUntil, formatDate } from '@/lib/dates'
@@ -62,6 +65,7 @@ export function FindingPage() {
   const { me, myFindings, loading, reopen, linkTicket } = useSession()
   const [deciding, setDeciding] = useState<'accepted' | 'na' | null>(null)
   const [copiedPrompt, setCopiedPrompt] = useState(false)
+  const [agentDialogOpen, setAgentDialogOpen] = useState(false)
 
   if (loading) return null
 
@@ -115,8 +119,19 @@ export function FindingPage() {
         actions={
           !deciding && (
             <>
+              {editable && (
+                <Button size="lg" onClick={() => setAgentDialogOpen(true)}>
+                  <BotIcon data-icon="inline-start" />
+                  Fix with agent
+                </Button>
+              )}
               <div className="inline-flex items-center">
-                <Button size="lg" className="rounded-r-none" onClick={handleCopyPrompt}>
+                <Button
+                  size="lg"
+                  variant={editable ? 'outline' : 'default'}
+                  className="rounded-r-none"
+                  onClick={handleCopyPrompt}
+                >
                   {copiedPrompt ? <CheckIcon data-icon="inline-start" /> : <SparklesIcon data-icon="inline-start" />}
                   {copiedPrompt ? 'Copied!' : hasFixVersion(f.fix) ? 'Copy fix prompt' : 'Copy analysis prompt'}
                 </Button>
@@ -124,13 +139,23 @@ export function FindingPage() {
                   <DropdownMenuTrigger asChild>
                     <Button
                       size="lg"
+                      variant={editable ? 'outline' : 'default'}
                       aria-label="More remediation actions"
-                      className="rounded-l-none border-l border-primary-foreground/20 px-2"
+                      className={cn(
+                        'rounded-l-none px-2',
+                        editable ? 'border-l-0' : 'border-l border-primary-foreground/20',
+                      )}
                     >
                       <ChevronDownIcon className="size-4" />
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="w-60">
+                    {editable && (
+                      <DropdownMenuItem onSelect={() => setAgentDialogOpen(true)}>
+                        <BotIcon />
+                        Fix with coding agent (PR)
+                      </DropdownMenuItem>
+                    )}
                     <DropdownMenuItem onSelect={() => void handleCopyPrompt()}>
                       <SparklesIcon />
                       {hasFixVersion(f.fix) ? 'Copy agent fix prompt' : 'Copy reachability prompt'}
@@ -205,6 +230,8 @@ export function FindingPage() {
         <DecisionSummary finding={f} project={p} canReopen={isMaintainer} onReopen={() => reopen(f.id)} />
       )}
 
+      <RemediationRunsPanel findingId={f.id} canManage={isMaintainer} />
+
       <SectionTitle>Audit trail</SectionTitle>
       <PaddedCard>
         <div className="flex flex-col gap-2.5">
@@ -229,6 +256,23 @@ export function FindingPage() {
           </ListCard>
         </>
       )}
+
+      <RemediationAgentDialog
+        target={
+          agentDialogOpen
+            ? {
+                project: p,
+                scopeType: 'finding',
+                findingId: f.id,
+                packageName: f.pkg,
+                version: f.ver,
+                targetFix: f.fix,
+                advisoryLabel: f.adv,
+              }
+            : null
+        }
+        onClose={() => setAgentDialogOpen(false)}
+      />
     </>
   )
 }
