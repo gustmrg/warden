@@ -4,26 +4,31 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/google/uuid"
+
 	"warden/api/internal/alerts"
 	"warden/api/internal/auth"
 	"warden/api/internal/crypto"
 	"warden/api/internal/evaluator"
 	"warden/api/internal/ingest"
 	"warden/api/internal/pull"
+	"warden/api/internal/remediation"
 	"warden/api/internal/store"
 )
 
 type Server struct {
-	store      *store.Store
-	secrets    *crypto.SecretBox
-	auth       *auth.Service
-	ingest     *ingest.Service
-	evaluator  *evaluator.Service
-	pull       *pull.Service
-	alerts     *alerts.Service
-	events     *eventBroker
-	webDistDir string
-	logger     *slog.Logger
+	store       *store.Store
+	secrets     *crypto.SecretBox
+	auth        *auth.Service
+	ingest      *ingest.Service
+	evaluator   *evaluator.Service
+	pull        *pull.Service
+	alerts      *alerts.Service
+	remediation *remediation.Service
+	workerToken string
+	events      *eventBroker
+	webDistDir  string
+	logger      *slog.Logger
 }
 
 func NewServer(
@@ -34,24 +39,36 @@ func NewServer(
 	eval *evaluator.Service,
 	pullSvc *pull.Service,
 	alertSvc *alerts.Service,
+	remediationSvc *remediation.Service,
+	workerToken string,
 	webDistDir string,
 	logger *slog.Logger,
 ) *Server {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Server{
-		store:      st,
-		secrets:    secrets,
-		auth:       authSvc,
-		ingest:     ing,
-		evaluator:  eval,
-		pull:       pullSvc,
-		alerts:     alertSvc,
-		events:     newEventBroker(),
-		webDistDir: webDistDir,
-		logger:     logger,
+	if remediationSvc == nil {
+		remediationSvc = remediation.NewService(st, secrets)
 	}
+	srv := &Server{
+		store:       st,
+		secrets:     secrets,
+		auth:        authSvc,
+		ingest:      ing,
+		evaluator:   eval,
+		pull:        pullSvc,
+		alerts:      alertSvc,
+		remediation: remediationSvc,
+		workerToken: workerToken,
+		events:      newEventBroker(),
+		webDistDir:  webDistDir,
+		logger:      logger,
+	}
+	remediationSvc.SetOnUpdate(func(orgID, projectID uuid.UUID) {
+		pid := projectID
+		srv.NotifyUpdate(orgID, "remediation_updated", &pid)
+	})
+	return srv
 }
 
 func (s *Server) Handler() http.Handler {
@@ -118,6 +135,17 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/agent-profiles", s.requireAuth(s.handleCreateAgentProfile))
 	mux.HandleFunc("PATCH /api/v1/agent-profiles/{id}", s.requireAuth(s.handleUpdateAgentProfile))
 	mux.HandleFunc("DELETE /api/v1/agent-profiles/{id}", s.requireAuth(s.handleDeleteAgentProfile))
+
+	// Automated remediation runs
+	mux.HandleFunc("POST /api/v1/projects/{id}/remediations", s.requireAuth(s.handleTriggerRemediation))
+	mux.HandleFunc("GET /api/v1/remediations", s.requireAuth(s.handleListRemediations))
+	mux.HandleFunc("GET /api/v1/remediations/{id}", s.requireAuth(s.handleGetRemediation))
+	mux.HandleFunc("POST /api/v1/remediations/{id}/cancel", s.requireAuth(s.handleCancelRemediation))
+
+	// Remediation worker endpoints
+	mux.HandleFunc("POST /api/v1/worker/remediations/claim", s.requireWorkerAuth(s.handleWorkerClaimRemediation))
+	mux.HandleFunc("PATCH /api/v1/worker/remediations/{id}", s.requireWorkerAuth(s.handleWorkerUpdateRemediation))
+	mux.HandleFunc("GET /api/v1/worker/remediations/{id}/status", s.requireWorkerAuth(s.handleWorkerRemediationStatus))
 
 	// Alerts
 	mux.HandleFunc("GET /api/v1/alert-channels", s.requireAuth(s.handleListAlertChannels))

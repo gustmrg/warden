@@ -24,6 +24,7 @@ import (
 	"warden/api/internal/evaluator"
 	"warden/api/internal/ingest"
 	"warden/api/internal/pull"
+	"warden/api/internal/remediation"
 	"warden/api/internal/sbom"
 	"warden/api/internal/sources"
 	"warden/api/internal/store"
@@ -130,7 +131,9 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 		return authedClient.Do(req)
 	}
 
-	srv := NewServer(st, secrets, authSvc, ingestSvc, evalSvc, pullSvc, alertSvc, "", nil)
+	remediationSvc := remediation.NewService(st, secrets)
+	workerToken := "wdn_worker_test_secret_123456"
+	srv := NewServer(st, secrets, authSvc, ingestSvc, evalSvc, pullSvc, alertSvc, remediationSvc, workerToken, "", nil)
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
 
@@ -409,7 +412,7 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 		BootstrapAdminEmail: "admin@test.local",
 		DevLogin:            true,
 	})
-	devTS := httptest.NewServer(NewServer(st, secrets, devAuthSvc, ingestSvc, evalSvc, pullSvc, alertSvc, "", nil).Handler())
+	devTS := httptest.NewServer(NewServer(st, secrets, devAuthSvc, ingestSvc, evalSvc, pullSvc, alertSvc, remediationSvc, workerToken, "", nil).Handler())
 	defer devTS.Close()
 
 	resp, err = http.Get(devTS.URL + "/api/v1/auth/providers")
@@ -949,4 +952,198 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 		t.Fatalf("delete agent profile failed: %v %v", resp, err)
 	}
 	resp.Body.Close()
+
+	// 10. Remediation run lifecycle: trigger, conflict guard, worker claim/progress, and cancel
+	reopenReq, _ := http.NewRequest(http.MethodPatch, ts.URL+"/api/v1/findings/"+findingID, strings.NewReader(`{"status":"open","note":"Reopen for automated fix"}`))
+	reopenReq.Header.Set("Content-Type", "application/json")
+	resp, err = doAuthed(reopenReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("reopen finding failed: %v %v", resp, err)
+	}
+	resp.Body.Close()
+
+	triggerReq, _ := http.NewRequest(
+		http.MethodPost,
+		ts.URL+"/api/v1/projects/"+createdProj.Project.ID+"/remediations",
+		strings.NewReader(`{"scopeType":"finding","findingId":"`+findingID+`"}`),
+	)
+	triggerReq.Header.Set("Content-Type", "application/json")
+	resp, err = doAuthed(triggerReq)
+	if err != nil || resp.StatusCode != 202 {
+		t.Fatalf("trigger remediation failed: %v %v", resp, err)
+	}
+	var triggered struct {
+		Run struct {
+			ID               string   `json:"id"`
+			Status           string   `json:"status"`
+			BranchName       string   `json:"branchName"`
+			BaseBranch       string   `json:"baseBranch"`
+			OpenAsDraft      bool     `json:"openAsDraft"`
+			AgentProfileName *string  `json:"agentProfileName"`
+			PromptSnapshot   string   `json:"promptSnapshot"`
+			FindingIDs       []string `json:"findingIds"`
+		} `json:"run"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&triggered); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if triggered.Run.Status != "queued" || !strings.HasPrefix(triggered.Run.BranchName, "sec/fix-lodash-") ||
+		triggered.Run.BaseBranch != "main" || triggered.Run.OpenAsDraft ||
+		triggered.Run.AgentProfileName == nil || *triggered.Run.AgentProfileName != "Codex CLI" ||
+		!strings.Contains(triggered.Run.PromptSnapshot, "CVE-2026-9999") || len(triggered.Run.FindingIDs) != 1 {
+		t.Fatalf("unexpected triggered remediation run: %+v", triggered.Run)
+	}
+
+	// Second concurrent run for the same package must fail with 409 Conflict
+	dupTriggerReq, _ := http.NewRequest(
+		http.MethodPost,
+		ts.URL+"/api/v1/projects/"+createdProj.Project.ID+"/remediations",
+		strings.NewReader(`{"scopeType":"package","findingId":"`+findingID+`"}`),
+	)
+	dupTriggerReq.Header.Set("Content-Type", "application/json")
+	resp, err = doAuthed(dupTriggerReq)
+	if err != nil || resp.StatusCode != 409 {
+		t.Fatalf("expected 409 for duplicate active package run, got %v %v", resp, err)
+	}
+	resp.Body.Close()
+
+	// Unauthenticated worker claim is rejected
+	unauthClaimReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/worker/remediations/claim", nil)
+	resp, err = http.DefaultClient.Do(unauthClaimReq)
+	if err != nil || resp.StatusCode != 401 {
+		t.Fatalf("expected 401 for unauthenticated worker claim, got %v %v", resp, err)
+	}
+	resp.Body.Close()
+
+	// Authenticated worker claims the queued run
+	claimReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/worker/remediations/claim", nil)
+	claimReq.Header.Set("Authorization", "Bearer "+workerToken)
+	resp, err = http.DefaultClient.Do(claimReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("worker claim failed: %v %v", resp, err)
+	}
+	var claimed struct {
+		Job struct {
+			RunID       string `json:"runId"`
+			RepoOwner   string `json:"repoOwner"`
+			RepoName    string `json:"repoName"`
+			GitHubToken string `json:"githubToken"`
+			OrgSlug     string `json:"orgSlug"`
+			GroupSlug   string `json:"groupSlug"`
+			ProjectSlug string `json:"projectSlug"`
+			Agent       struct {
+				Binary string `json:"binary"`
+				Preset string `json:"preset"`
+			} `json:"agent"`
+		} `json:"job"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&claimed); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if claimed.Job.RunID != triggered.Run.ID || claimed.Job.RepoOwner != "org" || claimed.Job.RepoName != "payments-api" ||
+		claimed.Job.GitHubToken != "github_pat_write_1234567890" || claimed.Job.Agent.Binary != "codex" ||
+		claimed.Job.ProjectSlug != "payments-api" {
+		t.Fatalf("unexpected claimed worker job: %+v", claimed.Job)
+	}
+
+	// Queue is now empty -> 204 No Content
+	emptyClaimReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/worker/remediations/claim", nil)
+	emptyClaimReq.Header.Set("Authorization", "Bearer "+workerToken)
+	resp, err = http.DefaultClient.Do(emptyClaimReq)
+	if err != nil || resp.StatusCode != 204 {
+		t.Fatalf("expected 204 when queue empty, got %v %v", resp, err)
+	}
+	resp.Body.Close()
+
+	// Worker reports success with PR URL
+	finishReq, _ := http.NewRequest(
+		http.MethodPatch,
+		ts.URL+"/api/v1/worker/remediations/"+triggered.Run.ID,
+		strings.NewReader(`{
+			"status":"succeeded",
+			"workspacePath":"/home/warden/.warden/workspaces/org/pessoal/payments-api/abc12345",
+			"commitSha":"deadbeef1234567890",
+			"prUrl":"https://github.com/org/payments-api/pull/42",
+			"prNumber":42,
+			"summary":"Upgraded lodash to 4.17.21 and verified tests."
+		}`),
+	)
+	finishReq.Header.Set("Authorization", "Bearer "+workerToken)
+	finishReq.Header.Set("Content-Type", "application/json")
+	resp, err = http.DefaultClient.Do(finishReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("worker update succeeded failed: %v %v", resp, err)
+	}
+	resp.Body.Close()
+
+	// List remediations filtered by findingId returns the succeeded run
+	listRemReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/remediations?findingId="+findingID, nil)
+	resp, err = doAuthed(listRemReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("list remediations failed: %v %v", resp, err)
+	}
+	var listedRem struct {
+		Runs []struct {
+			ID       string  `json:"id"`
+			Status   string  `json:"status"`
+			PRURL    *string `json:"prUrl"`
+			PRNumber *int32  `json:"prNumber"`
+		} `json:"runs"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&listedRem); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if len(listedRem.Runs) != 1 || listedRem.Runs[0].Status != "succeeded" ||
+		listedRem.Runs[0].PRURL == nil || *listedRem.Runs[0].PRURL != "https://github.com/org/payments-api/pull/42" ||
+		listedRem.Runs[0].PRNumber == nil || *listedRem.Runs[0].PRNumber != 42 {
+		t.Fatalf("unexpected listed remediation runs: %+v", listedRem.Runs)
+	}
+
+	// Trigger a package-scoped run and cancel it while queued
+	pkgTriggerReq, _ := http.NewRequest(
+		http.MethodPost,
+		ts.URL+"/api/v1/projects/"+createdProj.Project.ID+"/remediations",
+		strings.NewReader(`{"scopeType":"package","findingId":"`+findingID+`","openAsDraft":true}`),
+	)
+	pkgTriggerReq.Header.Set("Content-Type", "application/json")
+	resp, err = doAuthed(pkgTriggerReq)
+	if err != nil || resp.StatusCode != 202 {
+		t.Fatalf("trigger package remediation failed: %v %v", resp, err)
+	}
+	var pkgRun struct {
+		Run struct {
+			ID string `json:"id"`
+		} `json:"run"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&pkgRun); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+
+	cancelReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/remediations/"+pkgRun.Run.ID+"/cancel", nil)
+	resp, err = doAuthed(cancelReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("cancel remediation failed: %v %v", resp, err)
+	}
+	resp.Body.Close()
+
+	statusReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/worker/remediations/"+pkgRun.Run.ID+"/status", nil)
+	statusReq.Header.Set("Authorization", "Bearer "+workerToken)
+	resp, err = http.DefaultClient.Do(statusReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("worker status check failed: %v %v", resp, err)
+	}
+	var statusResp struct {
+		Status string `json:"status"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&statusResp); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if statusResp.Status != "cancelled" {
+		t.Fatalf("expected cancelled status, got %q", statusResp.Status)
+	}
 }

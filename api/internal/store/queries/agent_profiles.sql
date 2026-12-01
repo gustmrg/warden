@@ -35,6 +35,14 @@ FROM agent_profile
 WHERE id = $1 AND organization_id = $2
 LIMIT 1;
 
+-- name: GetDefaultAgentProfileByOrg :one
+SELECT
+    id, organization_id, name, preset, cli_binary, model, extra_args,
+    timeout_seconds, is_default, enabled, created_at, updated_at
+FROM agent_profile
+WHERE organization_id = $1 AND is_default = true AND enabled = true
+LIMIT 1;
+
 -- name: ClearDefaultAgentProfileByOrg :exec
 UPDATE agent_profile
 SET is_default = false, updated_at = now()

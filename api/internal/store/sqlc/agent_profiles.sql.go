@@ -165,6 +165,35 @@ func (q *Queries) GetAgentProfileByIDAndOrg(ctx context.Context, arg GetAgentPro
 	return i, err
 }
 
+const getDefaultAgentProfileByOrg = `-- name: GetDefaultAgentProfileByOrg :one
+SELECT
+    id, organization_id, name, preset, cli_binary, model, extra_args,
+    timeout_seconds, is_default, enabled, created_at, updated_at
+FROM agent_profile
+WHERE organization_id = $1 AND is_default = true AND enabled = true
+LIMIT 1
+`
+
+func (q *Queries) GetDefaultAgentProfileByOrg(ctx context.Context, organizationID uuid.UUID) (AgentProfile, error) {
+	row := q.db.QueryRow(ctx, getDefaultAgentProfileByOrg, organizationID)
+	var i AgentProfile
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Name,
+		&i.Preset,
+		&i.CliBinary,
+		&i.Model,
+		&i.ExtraArgs,
+		&i.TimeoutSeconds,
+		&i.IsDefault,
+		&i.Enabled,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const listAgentProfilesByOrg = `-- name: ListAgentProfilesByOrg :many
 SELECT
     ap.id,
