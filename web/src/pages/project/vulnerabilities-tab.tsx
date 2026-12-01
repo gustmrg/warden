@@ -94,7 +94,7 @@ export function VulnerabilitiesTab({ project }: { project: Project }) {
         </div>
       )}
       <div className="not-empty:mb-4">
-        <RemediationRunsPanel filter={{ projectId: project.id }} canManage={isMaintainer} />
+        <RemediationRunsPanel key={project.id} filter={{ projectId: project.id }} canManage={isMaintainer} />
       </div>
       <ListCard>
         {open.length ? open.map((f) => <FindingRow key={f.id} finding={f} from={from} />) : <Empty>No open vulnerabilities.</Empty>}
