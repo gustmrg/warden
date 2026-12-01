@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import {
   BellIcon,
+  BotIcon,
   ChartColumnIcon,
   DatabaseIcon,
   FolderIcon,
@@ -48,6 +49,7 @@ export function AppLayout() {
   const monitoring: NavItem[] = [
     { to: '/projects', label: 'Projects', icon: FolderIcon },
     { to: '/vulnerabilities', label: 'Vulnerabilities', icon: ListOrderedIcon, badge: openCount ? <NavCount value={openCount} /> : null, alsoActiveOn: '/vulnerabilities' },
+    { to: '/agent-runs', label: 'Agent runs', icon: BotIcon },
     ...(isMaintainerSomewhere(me) ? [{ to: '/reports', label: 'Reports', icon: ChartColumnIcon }] : []),
   ]
   const config: NavItem[] = [
