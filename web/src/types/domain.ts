@@ -26,18 +26,83 @@ export interface Project {
   staleDays: number
   repoRef?: string | null
   gitCredentialId?: string | null
+  remediationGitCredentialId?: string | null
+  defaultAgentProfileId?: string | null
+  defaultBaseBranch?: string | null
+  branchPrefix?: string
+  openPrAsDraft?: boolean
   lastEvaluatedAt?: string | null
   lastPullError?: string | null
   lastPullAttemptAt?: string | null
   componentsCount?: number
 }
 
+export type GitAccessScope = 'read' | 'read_write'
+
 export interface GitCredential {
   id: string
   provider: 'github'
   name: string
+  accessScope: GitAccessScope
   tokenHint: string
   projectCount: number
+  createdAt: string
+  updatedAt: string
+}
+
+export type AgentPreset = 'claude' | 'codex' | 'opencode' | 'gemini' | 'custom'
+
+export interface AgentProfile {
+  id: string
+  name: string
+  preset: AgentPreset
+  binary: string
+  model: string | null
+  extraArgs: string[]
+  timeoutSeconds: number
+  isDefault: boolean
+  enabled: boolean
+  projectCount: number
+  createdAt: string
+  updatedAt: string
+}
+
+export type RemediationScopeType = 'finding' | 'package'
+export type RemediationStatus =
+  | 'queued'
+  | 'cloning'
+  | 'running'
+  | 'verifying'
+  | 'opening_pr'
+  | 'succeeded'
+  | 'failed'
+  | 'cancelled'
+
+export interface RemediationRun {
+  id: string
+  projectId: string
+  projectName: string
+  agentProfileId: string | null
+  agentProfileName: string | null
+  triggeredByUserId: string | null
+  triggeredByName: string | null
+  scopeType: RemediationScopeType
+  packageKey: string
+  status: RemediationStatus
+  baseBranch: string
+  branchName: string
+  openAsDraft: boolean
+  workspacePath: string | null
+  commitSha: string | null
+  prUrl: string | null
+  prNumber: number | null
+  summary: string | null
+  errorMessage: string | null
+  promptSnapshot?: string
+  logTail?: string | null
+  findingIds: string[]
+  startedAt: string | null
+  finishedAt: string | null
   createdAt: string
   updatedAt: string
 }

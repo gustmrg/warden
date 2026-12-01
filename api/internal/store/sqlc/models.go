@@ -12,6 +12,51 @@ import (
 	"github.com/google/uuid"
 )
 
+type AgentPreset string
+
+const (
+	AgentPresetClaude   AgentPreset = "claude"
+	AgentPresetCodex    AgentPreset = "codex"
+	AgentPresetOpencode AgentPreset = "opencode"
+	AgentPresetGemini   AgentPreset = "gemini"
+	AgentPresetCustom   AgentPreset = "custom"
+)
+
+func (e *AgentPreset) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = AgentPreset(s)
+	case string:
+		*e = AgentPreset(s)
+	default:
+		return fmt.Errorf("unsupported scan type for AgentPreset: %T", src)
+	}
+	return nil
+}
+
+type NullAgentPreset struct {
+	AgentPreset AgentPreset `json:"agent_preset"`
+	Valid       bool        `json:"valid"` // Valid is true if AgentPreset is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullAgentPreset) Scan(value interface{}) error {
+	if value == nil {
+		ns.AgentPreset, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.AgentPreset.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullAgentPreset) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.AgentPreset), nil
+}
+
 type ChannelType string
 
 const (
@@ -138,6 +183,138 @@ func (ns NullFindingStatus) Value() (driver.Value, error) {
 		return nil, nil
 	}
 	return string(ns.FindingStatus), nil
+}
+
+type GitAccessScope string
+
+const (
+	GitAccessScopeRead      GitAccessScope = "read"
+	GitAccessScopeReadWrite GitAccessScope = "read_write"
+)
+
+func (e *GitAccessScope) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = GitAccessScope(s)
+	case string:
+		*e = GitAccessScope(s)
+	default:
+		return fmt.Errorf("unsupported scan type for GitAccessScope: %T", src)
+	}
+	return nil
+}
+
+type NullGitAccessScope struct {
+	GitAccessScope GitAccessScope `json:"git_access_scope"`
+	Valid          bool           `json:"valid"` // Valid is true if GitAccessScope is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullGitAccessScope) Scan(value interface{}) error {
+	if value == nil {
+		ns.GitAccessScope, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.GitAccessScope.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullGitAccessScope) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.GitAccessScope), nil
+}
+
+type RemediationScopeType string
+
+const (
+	RemediationScopeTypeFinding RemediationScopeType = "finding"
+	RemediationScopeTypePackage RemediationScopeType = "package"
+)
+
+func (e *RemediationScopeType) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = RemediationScopeType(s)
+	case string:
+		*e = RemediationScopeType(s)
+	default:
+		return fmt.Errorf("unsupported scan type for RemediationScopeType: %T", src)
+	}
+	return nil
+}
+
+type NullRemediationScopeType struct {
+	RemediationScopeType RemediationScopeType `json:"remediation_scope_type"`
+	Valid                bool                 `json:"valid"` // Valid is true if RemediationScopeType is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullRemediationScopeType) Scan(value interface{}) error {
+	if value == nil {
+		ns.RemediationScopeType, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.RemediationScopeType.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullRemediationScopeType) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.RemediationScopeType), nil
+}
+
+type RemediationStatus string
+
+const (
+	RemediationStatusQueued    RemediationStatus = "queued"
+	RemediationStatusCloning   RemediationStatus = "cloning"
+	RemediationStatusRunning   RemediationStatus = "running"
+	RemediationStatusVerifying RemediationStatus = "verifying"
+	RemediationStatusOpeningPr RemediationStatus = "opening_pr"
+	RemediationStatusSucceeded RemediationStatus = "succeeded"
+	RemediationStatusFailed    RemediationStatus = "failed"
+	RemediationStatusCancelled RemediationStatus = "cancelled"
+)
+
+func (e *RemediationStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = RemediationStatus(s)
+	case string:
+		*e = RemediationStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for RemediationStatus: %T", src)
+	}
+	return nil
+}
+
+type NullRemediationStatus struct {
+	RemediationStatus RemediationStatus `json:"remediation_status"`
+	Valid             bool              `json:"valid"` // Valid is true if RemediationStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullRemediationStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.RemediationStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.RemediationStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullRemediationStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.RemediationStatus), nil
 }
 
 type RoleScopeType string
@@ -291,6 +468,21 @@ type Advisory struct {
 	Raw         []byte     `json:"raw"`
 }
 
+type AgentProfile struct {
+	ID             uuid.UUID   `json:"id"`
+	OrganizationID uuid.UUID   `json:"organization_id"`
+	Name           string      `json:"name"`
+	Preset         AgentPreset `json:"preset"`
+	CliBinary      string      `json:"cli_binary"`
+	Model          *string     `json:"model"`
+	ExtraArgs      []string    `json:"extra_args"`
+	TimeoutSeconds int32       `json:"timeout_seconds"`
+	IsDefault      bool        `json:"is_default"`
+	Enabled        bool        `json:"enabled"`
+	CreatedAt      time.Time   `json:"created_at"`
+	UpdatedAt      time.Time   `json:"updated_at"`
+}
+
 type AlertDelivery struct {
 	ID            uuid.UUID  `json:"id"`
 	ChannelID     uuid.UUID  `json:"channel_id"`
@@ -361,14 +553,15 @@ type FindingEvent struct {
 }
 
 type GitCredential struct {
-	ID             uuid.UUID `json:"id"`
-	OrganizationID uuid.UUID `json:"organization_id"`
-	Provider       string    `json:"provider"`
-	Name           string    `json:"name"`
-	TokenEncrypted string    `json:"token_encrypted"`
-	TokenHint      string    `json:"token_hint"`
-	CreatedAt      time.Time `json:"created_at"`
-	UpdatedAt      time.Time `json:"updated_at"`
+	ID             uuid.UUID      `json:"id"`
+	OrganizationID uuid.UUID      `json:"organization_id"`
+	Provider       string         `json:"provider"`
+	Name           string         `json:"name"`
+	TokenEncrypted string         `json:"token_encrypted"`
+	TokenHint      string         `json:"token_hint"`
+	CreatedAt      time.Time      `json:"created_at"`
+	UpdatedAt      time.Time      `json:"updated_at"`
+	AccessScope    GitAccessScope `json:"access_scope"`
 }
 
 type IngestToken struct {
@@ -415,20 +608,56 @@ type PackageVersion struct {
 }
 
 type Project struct {
-	ID                     uuid.UUID      `json:"id"`
-	OrganizationID         uuid.UUID      `json:"organization_id"`
-	GroupID                uuid.UUID      `json:"group_id"`
-	Name                   string         `json:"name"`
-	CollectionMode         CollectionMode `json:"collection_mode"`
-	ScanIntervalHours      int32          `json:"scan_interval_hours"`
-	StaleAfterDays         *int32         `json:"stale_after_days"`
-	PrivatePackagePatterns []string       `json:"private_package_patterns"`
-	RepoRef                *string        `json:"repo_ref"`
-	LastEvaluatedAt        *time.Time     `json:"last_evaluated_at"`
-	CreatedAt              time.Time      `json:"created_at"`
-	GitCredentialID        *uuid.UUID     `json:"git_credential_id"`
-	LastPullError          *string        `json:"last_pull_error"`
-	LastPullAttemptAt      *time.Time     `json:"last_pull_attempt_at"`
+	ID                         uuid.UUID      `json:"id"`
+	OrganizationID             uuid.UUID      `json:"organization_id"`
+	GroupID                    uuid.UUID      `json:"group_id"`
+	Name                       string         `json:"name"`
+	CollectionMode             CollectionMode `json:"collection_mode"`
+	ScanIntervalHours          int32          `json:"scan_interval_hours"`
+	StaleAfterDays             *int32         `json:"stale_after_days"`
+	PrivatePackagePatterns     []string       `json:"private_package_patterns"`
+	RepoRef                    *string        `json:"repo_ref"`
+	LastEvaluatedAt            *time.Time     `json:"last_evaluated_at"`
+	CreatedAt                  time.Time      `json:"created_at"`
+	GitCredentialID            *uuid.UUID     `json:"git_credential_id"`
+	LastPullError              *string        `json:"last_pull_error"`
+	LastPullAttemptAt          *time.Time     `json:"last_pull_attempt_at"`
+	RemediationGitCredentialID *uuid.UUID     `json:"remediation_git_credential_id"`
+	DefaultAgentProfileID      *uuid.UUID     `json:"default_agent_profile_id"`
+	DefaultBaseBranch          *string        `json:"default_base_branch"`
+	BranchPrefix               string         `json:"branch_prefix"`
+	OpenPrAsDraft              bool           `json:"open_pr_as_draft"`
+}
+
+type RemediationRun struct {
+	ID                uuid.UUID            `json:"id"`
+	OrganizationID    uuid.UUID            `json:"organization_id"`
+	ProjectID         uuid.UUID            `json:"project_id"`
+	AgentProfileID    *uuid.UUID           `json:"agent_profile_id"`
+	TriggeredByUserID *uuid.UUID           `json:"triggered_by_user_id"`
+	ScopeType         RemediationScopeType `json:"scope_type"`
+	PackageKey        string               `json:"package_key"`
+	Status            RemediationStatus    `json:"status"`
+	PromptSnapshot    string               `json:"prompt_snapshot"`
+	BaseBranch        string               `json:"base_branch"`
+	BranchName        string               `json:"branch_name"`
+	OpenAsDraft       bool                 `json:"open_as_draft"`
+	WorkspacePath     *string              `json:"workspace_path"`
+	CommitSha         *string              `json:"commit_sha"`
+	PrUrl             *string              `json:"pr_url"`
+	PrNumber          *int32               `json:"pr_number"`
+	Summary           *string              `json:"summary"`
+	ErrorMessage      *string              `json:"error_message"`
+	LogTail           *string              `json:"log_tail"`
+	StartedAt         *time.Time           `json:"started_at"`
+	FinishedAt        *time.Time           `json:"finished_at"`
+	CreatedAt         time.Time            `json:"created_at"`
+	UpdatedAt         time.Time            `json:"updated_at"`
+}
+
+type RemediationRunFinding struct {
+	RunID     uuid.UUID `json:"run_id"`
+	FindingID uuid.UUID `json:"finding_id"`
 }
 
 type RoleAssignment struct {

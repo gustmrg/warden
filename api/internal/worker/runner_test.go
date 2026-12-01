@@ -1,0 +1,269 @@
+package worker
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"warden/api/internal/remediation"
+	"warden/api/internal/store/sqlc"
+)
+
+type fakeAPIClient struct {
+	mu       sync.Mutex
+	updates  []ProgressPayload
+	status   sqlc.RemediationStatus
+	claimJob *remediation.ClaimedJob
+}
+
+func (f *fakeAPIClient) ClaimNext(_ context.Context) (*remediation.ClaimedJob, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	j := f.claimJob
+	f.claimJob = nil
+	return j, nil
+}
+
+func (f *fakeAPIClient) UpdateProgress(_ context.Context, _ uuid.UUID, payload ProgressPayload) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.updates = append(f.updates, payload)
+	return nil
+}
+
+func (f *fakeAPIClient) GetStatus(_ context.Context, _ uuid.UUID) (sqlc.RemediationStatus, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.status == "" {
+		return sqlc.RemediationStatusRunning, nil
+	}
+	return f.status, nil
+}
+
+type fakeGitOps struct {
+	defaultBranch string
+	commitSHA     string
+	commitErr     error
+	pushedBranch  string
+	removedWT     bool
+}
+
+func (g *fakeGitOps) ResolveDefaultBranch(_ context.Context, _, _ string) (string, error) {
+	if g.defaultBranch == "" {
+		return "main", nil
+	}
+	return g.defaultBranch, nil
+}
+func (g *fakeGitOps) EnsureBareRepo(_ context.Context, _, _, _ string) error    { return nil }
+func (g *fakeGitOps) CreateWorktree(_ context.Context, _, _, _, _ string) error { return nil }
+func (g *fakeGitOps) RemoveWorktree(_ context.Context, _, _ string) error {
+	g.removedWT = true
+	return nil
+}
+func (g *fakeGitOps) CommitChanges(_ context.Context, _, _, _ string) (string, error) {
+	if g.commitErr != nil {
+		return "", g.commitErr
+	}
+	return g.commitSHA, nil
+}
+func (g *fakeGitOps) PushBranch(_ context.Context, _, _, branchName, _ string) error {
+	g.pushedBranch = branchName
+	return nil
+}
+
+type fakeCLIRunner struct {
+	fn func(ctx context.Context, req CLIRunRequest) (CLIRunResult, error)
+}
+
+func (c *fakeCLIRunner) Run(ctx context.Context, req CLIRunRequest) (CLIRunResult, error) {
+	return c.fn(ctx, req)
+}
+
+type fakePRCreator struct {
+	created []CreatePRInput
+	result  PRResult
+	err     error
+}
+
+func (p *fakePRCreator) CreatePR(_ context.Context, in CreatePRInput) (PRResult, error) {
+	p.created = append(p.created, in)
+	return p.result, p.err
+}
+
+func sampleJob() *remediation.ClaimedJob {
+	return &remediation.ClaimedJob{
+		RunID:          uuid.New(),
+		OrganizationID: uuid.New(),
+		ProjectID:      uuid.New(),
+		ProjectName:    "billing-api",
+		OrgSlug:        "acme",
+		GroupSlug:      "core",
+		ProjectSlug:    "billing-api",
+		RepoURL:        "https://github.com/acme/billing-api",
+		RepoOwner:      "acme",
+		RepoName:       "billing-api",
+		GitHubToken:    "github_pat_secret_xyz9876",
+		ScopeType:      sqlc.RemediationScopeTypeFinding,
+		PackageKey:     "npm:lodash",
+		BaseBranch:     "",
+		BranchName:     "warden/fix-lodash-12345678",
+		OpenAsDraft:    true,
+		Prompt:         "Fix lodash",
+		Agent: remediation.ClaimedAgentConfig{
+			ID:             uuid.New(),
+			Name:           "Claude Code",
+			Preset:         sqlc.AgentPresetClaude,
+			Binary:         "claude",
+			TimeoutSeconds: 60,
+		},
+		FindingIDs: []uuid.UUID{uuid.New()},
+	}
+}
+
+func TestRunnerProcessJobSuccess(t *testing.T) {
+	api := &fakeAPIClient{}
+	git := &fakeGitOps{defaultBranch: "main", commitSHA: "abcdef1234567890"}
+	cli := &fakeCLIRunner{
+		fn: func(_ context.Context, req CLIRunRequest) (CLIRunResult, error) {
+			if !strings.Contains(req.WorktreeDir, "workspaces") {
+				t.Fatalf("unexpected worktreeDir: %q", req.WorktreeDir)
+			}
+			return CLIRunResult{
+				OutputTail: "Upgraded lodash to 4.17.21\nAll tests passed.",
+				Summary:    "Upgraded lodash to 4.17.21.",
+			}, nil
+		},
+	}
+	prs := &fakePRCreator{
+		result: PRResult{URL: "https://github.com/acme/billing-api/pull/99", Number: 99},
+	}
+
+	runner := &Runner{
+		Client:       api,
+		Git:          git,
+		CLI:          cli,
+		PRs:          prs,
+		WorkspaceDir: t.TempDir(),
+	}
+
+	job := sampleJob()
+	runner.ProcessJob(context.Background(), job)
+
+	if !git.removedWT {
+		t.Fatal("expected worktree to be cleaned up after completion")
+	}
+	if git.pushedBranch != job.BranchName {
+		t.Fatalf("expected pushedBranch=%q, got %q", job.BranchName, git.pushedBranch)
+	}
+	if len(prs.created) != 1 || !prs.created[0].Draft || prs.created[0].Base != "main" {
+		t.Fatalf("unexpected PR creation payload: %+v", prs.created)
+	}
+
+	last := api.updates[len(api.updates)-1]
+	if last.Status != sqlc.RemediationStatusSucceeded || last.PRURL == nil || *last.PRURL != "https://github.com/acme/billing-api/pull/99" {
+		t.Fatalf("unexpected final update: %+v", last)
+	}
+}
+
+func TestRunnerProcessJobNoChangesDoesNotPushOrOpenPR(t *testing.T) {
+	api := &fakeAPIClient{}
+	git := &fakeGitOps{commitErr: ErrNoChanges}
+	cli := &fakeCLIRunner{
+		fn: func(_ context.Context, _ CLIRunRequest) (CLIRunResult, error) {
+			return CLIRunResult{OutputTail: "Vulnerability not reachable"}, nil
+		},
+	}
+	prs := &fakePRCreator{}
+
+	runner := &Runner{
+		Client:       api,
+		Git:          git,
+		CLI:          cli,
+		PRs:          prs,
+		WorkspaceDir: t.TempDir(),
+	}
+
+	runner.ProcessJob(context.Background(), sampleJob())
+
+	if git.pushedBranch != "" || len(prs.created) != 0 {
+		t.Fatal("expected no push or PR when agent produced no changes")
+	}
+	last := api.updates[len(api.updates)-1]
+	if last.Status != sqlc.RemediationStatusFailed || last.ErrorMessage == nil || !strings.Contains(*last.ErrorMessage, "without modifying") {
+		t.Fatalf("unexpected final update: %+v", last)
+	}
+}
+
+func TestRunnerProcessJobSanitizesTokenOnFailure(t *testing.T) {
+	job := sampleJob()
+	api := &fakeAPIClient{}
+	git := &fakeGitOps{}
+	cli := &fakeCLIRunner{
+		fn: func(_ context.Context, _ CLIRunRequest) (CLIRunResult, error) {
+			return CLIRunResult{OutputTail: "oops " + job.GitHubToken}, errors.New("boom " + job.GitHubToken)
+		},
+	}
+	prs := &fakePRCreator{}
+
+	runner := &Runner{
+		Client:               api,
+		Git:                  git,
+		CLI:                  cli,
+		PRs:                  prs,
+		WorkspaceDir:         t.TempDir(),
+		KeepFailedWorkspaces: true,
+	}
+
+	runner.ProcessJob(context.Background(), job)
+
+	if git.removedWT {
+		t.Fatal("expected failed worktree to be retained when KeepFailedWorkspaces=true")
+	}
+	last := api.updates[len(api.updates)-1]
+	if last.Status != sqlc.RemediationStatusFailed {
+		t.Fatalf("expected failed status, got %q", last.Status)
+	}
+	if last.ErrorMessage == nil || strings.Contains(*last.ErrorMessage, job.GitHubToken) {
+		t.Fatalf("token leaked in ErrorMessage: %v", last.ErrorMessage)
+	}
+	if last.LogTail == nil || strings.Contains(*last.LogTail, job.GitHubToken) {
+		t.Fatalf("token leaked in LogTail: %v", last.LogTail)
+	}
+}
+
+func TestRunnerProcessJobRespectsUserCancellation(t *testing.T) {
+	api := &fakeAPIClient{status: sqlc.RemediationStatusCancelled}
+	git := &fakeGitOps{commitSHA: "abc1234"}
+	cli := &fakeCLIRunner{
+		fn: func(ctx context.Context, _ CLIRunRequest) (CLIRunResult, error) {
+			<-ctx.Done()
+			return CLIRunResult{}, ctx.Err()
+		},
+	}
+	prs := &fakePRCreator{}
+
+	runner := &Runner{
+		Client:             api,
+		Git:                git,
+		CLI:                cli,
+		PRs:                prs,
+		WorkspaceDir:       t.TempDir(),
+		CancelPollInterval: 10 * time.Millisecond,
+	}
+
+	runner.ProcessJob(context.Background(), sampleJob())
+
+	if git.pushedBranch != "" || len(prs.created) != 0 {
+		t.Fatal("expected cancelled run not to push or open PR")
+	}
+	for _, u := range api.updates {
+		if u.Status == sqlc.RemediationStatusFailed || u.Status == sqlc.RemediationStatusSucceeded {
+			t.Fatalf("cancelled run should not overwrite terminal status with %q", u.Status)
+		}
+	}
+}

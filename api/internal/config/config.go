@@ -21,6 +21,7 @@ type Config struct {
 	EncryptionKey       []byte
 	PublicWebURL        string
 	GitHubToken         string
+	WorkerToken         string
 	WebDistDir          string
 	GoogleClientID      string
 	GoogleClientSecret  string
@@ -98,6 +99,13 @@ func Load() (Config, error) {
 			return Config{}, fmt.Errorf("GITHUB_TOKEN definida mas vazia; comente a variável em vez de deixá-la vazia")
 		}
 		cfg.GitHubToken = v
+	}
+
+	if v, ok := os.LookupEnv("WARDEN_WORKER_TOKEN"); ok {
+		if strings.TrimSpace(v) == "" {
+			return Config{}, fmt.Errorf("WARDEN_WORKER_TOKEN is set but empty; comment it out instead of leaving it blank")
+		}
+		cfg.WorkerToken = strings.TrimSpace(v)
 	}
 
 	if v, ok := os.LookupEnv("WEB_DIST_DIR"); ok {

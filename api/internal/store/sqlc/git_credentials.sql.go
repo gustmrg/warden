@@ -15,7 +15,7 @@ import (
 const countProjectsUsingGitCredential = `-- name: CountProjectsUsingGitCredential :one
 SELECT COUNT(*)::bigint
 FROM project
-WHERE git_credential_id = $1
+WHERE git_credential_id = $1 OR remediation_git_credential_id = $1
 `
 
 func (q *Queries) CountProjectsUsingGitCredential(ctx context.Context, gitCredentialID *uuid.UUID) (int64, error) {
@@ -25,34 +25,62 @@ func (q *Queries) CountProjectsUsingGitCredential(ctx context.Context, gitCreden
 	return column_1, err
 }
 
+const countProjectsUsingRemediationGitCredential = `-- name: CountProjectsUsingRemediationGitCredential :one
+SELECT COUNT(*)::bigint
+FROM project
+WHERE remediation_git_credential_id = $1
+`
+
+func (q *Queries) CountProjectsUsingRemediationGitCredential(ctx context.Context, remediationGitCredentialID *uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countProjectsUsingRemediationGitCredential, remediationGitCredentialID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createGitCredential = `-- name: CreateGitCredential :one
-INSERT INTO git_credential (organization_id, provider, name, token_encrypted, token_hint)
-VALUES ($1, $2, $3, $4, $5)
-RETURNING id, organization_id, provider, name, token_encrypted, token_hint, created_at, updated_at
+INSERT INTO git_credential (organization_id, provider, name, access_scope, token_encrypted, token_hint)
+VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING id, organization_id, provider, name, access_scope, token_encrypted, token_hint, created_at, updated_at
 `
 
 type CreateGitCredentialParams struct {
-	OrganizationID uuid.UUID `json:"organization_id"`
-	Provider       string    `json:"provider"`
-	Name           string    `json:"name"`
-	TokenEncrypted string    `json:"token_encrypted"`
-	TokenHint      string    `json:"token_hint"`
+	OrganizationID uuid.UUID      `json:"organization_id"`
+	Provider       string         `json:"provider"`
+	Name           string         `json:"name"`
+	AccessScope    GitAccessScope `json:"access_scope"`
+	TokenEncrypted string         `json:"token_encrypted"`
+	TokenHint      string         `json:"token_hint"`
 }
 
-func (q *Queries) CreateGitCredential(ctx context.Context, arg CreateGitCredentialParams) (GitCredential, error) {
+type CreateGitCredentialRow struct {
+	ID             uuid.UUID      `json:"id"`
+	OrganizationID uuid.UUID      `json:"organization_id"`
+	Provider       string         `json:"provider"`
+	Name           string         `json:"name"`
+	AccessScope    GitAccessScope `json:"access_scope"`
+	TokenEncrypted string         `json:"token_encrypted"`
+	TokenHint      string         `json:"token_hint"`
+	CreatedAt      time.Time      `json:"created_at"`
+	UpdatedAt      time.Time      `json:"updated_at"`
+}
+
+func (q *Queries) CreateGitCredential(ctx context.Context, arg CreateGitCredentialParams) (CreateGitCredentialRow, error) {
 	row := q.db.QueryRow(ctx, createGitCredential,
 		arg.OrganizationID,
 		arg.Provider,
 		arg.Name,
+		arg.AccessScope,
 		arg.TokenEncrypted,
 		arg.TokenHint,
 	)
-	var i GitCredential
+	var i CreateGitCredentialRow
 	err := row.Scan(
 		&i.ID,
 		&i.OrganizationID,
 		&i.Provider,
 		&i.Name,
+		&i.AccessScope,
 		&i.TokenEncrypted,
 		&i.TokenHint,
 		&i.CreatedAt,
@@ -76,20 +104,33 @@ func (q *Queries) DeleteGitCredential(ctx context.Context, id uuid.UUID) (uuid.U
 
 const getGitCredentialByID = `-- name: GetGitCredentialByID :one
 SELECT
-    id, organization_id, provider, name, token_encrypted, token_hint, created_at, updated_at
+    id, organization_id, provider, name, access_scope, token_encrypted, token_hint, created_at, updated_at
 FROM git_credential
 WHERE id = $1
 LIMIT 1
 `
 
-func (q *Queries) GetGitCredentialByID(ctx context.Context, id uuid.UUID) (GitCredential, error) {
+type GetGitCredentialByIDRow struct {
+	ID             uuid.UUID      `json:"id"`
+	OrganizationID uuid.UUID      `json:"organization_id"`
+	Provider       string         `json:"provider"`
+	Name           string         `json:"name"`
+	AccessScope    GitAccessScope `json:"access_scope"`
+	TokenEncrypted string         `json:"token_encrypted"`
+	TokenHint      string         `json:"token_hint"`
+	CreatedAt      time.Time      `json:"created_at"`
+	UpdatedAt      time.Time      `json:"updated_at"`
+}
+
+func (q *Queries) GetGitCredentialByID(ctx context.Context, id uuid.UUID) (GetGitCredentialByIDRow, error) {
 	row := q.db.QueryRow(ctx, getGitCredentialByID, id)
-	var i GitCredential
+	var i GetGitCredentialByIDRow
 	err := row.Scan(
 		&i.ID,
 		&i.OrganizationID,
 		&i.Provider,
 		&i.Name,
+		&i.AccessScope,
 		&i.TokenEncrypted,
 		&i.TokenHint,
 		&i.CreatedAt,
@@ -100,7 +141,7 @@ func (q *Queries) GetGitCredentialByID(ctx context.Context, id uuid.UUID) (GitCr
 
 const getGitCredentialByIDAndOrg = `-- name: GetGitCredentialByIDAndOrg :one
 SELECT
-    id, organization_id, provider, name, token_encrypted, token_hint, created_at, updated_at
+    id, organization_id, provider, name, access_scope, token_encrypted, token_hint, created_at, updated_at
 FROM git_credential
 WHERE id = $1 AND organization_id = $2
 LIMIT 1
@@ -111,14 +152,27 @@ type GetGitCredentialByIDAndOrgParams struct {
 	OrganizationID uuid.UUID `json:"organization_id"`
 }
 
-func (q *Queries) GetGitCredentialByIDAndOrg(ctx context.Context, arg GetGitCredentialByIDAndOrgParams) (GitCredential, error) {
+type GetGitCredentialByIDAndOrgRow struct {
+	ID             uuid.UUID      `json:"id"`
+	OrganizationID uuid.UUID      `json:"organization_id"`
+	Provider       string         `json:"provider"`
+	Name           string         `json:"name"`
+	AccessScope    GitAccessScope `json:"access_scope"`
+	TokenEncrypted string         `json:"token_encrypted"`
+	TokenHint      string         `json:"token_hint"`
+	CreatedAt      time.Time      `json:"created_at"`
+	UpdatedAt      time.Time      `json:"updated_at"`
+}
+
+func (q *Queries) GetGitCredentialByIDAndOrg(ctx context.Context, arg GetGitCredentialByIDAndOrgParams) (GetGitCredentialByIDAndOrgRow, error) {
 	row := q.db.QueryRow(ctx, getGitCredentialByIDAndOrg, arg.ID, arg.OrganizationID)
-	var i GitCredential
+	var i GetGitCredentialByIDAndOrgRow
 	err := row.Scan(
 		&i.ID,
 		&i.OrganizationID,
 		&i.Provider,
 		&i.Name,
+		&i.AccessScope,
 		&i.TokenEncrypted,
 		&i.TokenHint,
 		&i.CreatedAt,
@@ -133,26 +187,30 @@ SELECT
     gc.organization_id,
     gc.provider,
     gc.name,
+    gc.access_scope,
     gc.token_hint,
     gc.created_at,
     gc.updated_at,
-    COUNT(p.id)::bigint AS project_count
+    COUNT(DISTINCT p.id)::bigint AS project_count
 FROM git_credential gc
-LEFT JOIN project p ON p.git_credential_id = gc.id
+LEFT JOIN project p
+    ON p.git_credential_id = gc.id
+    OR p.remediation_git_credential_id = gc.id
 WHERE gc.organization_id = $1
 GROUP BY gc.id
 ORDER BY gc.name ASC
 `
 
 type ListGitCredentialsByOrgRow struct {
-	ID             uuid.UUID `json:"id"`
-	OrganizationID uuid.UUID `json:"organization_id"`
-	Provider       string    `json:"provider"`
-	Name           string    `json:"name"`
-	TokenHint      string    `json:"token_hint"`
-	CreatedAt      time.Time `json:"created_at"`
-	UpdatedAt      time.Time `json:"updated_at"`
-	ProjectCount   int64     `json:"project_count"`
+	ID             uuid.UUID      `json:"id"`
+	OrganizationID uuid.UUID      `json:"organization_id"`
+	Provider       string         `json:"provider"`
+	Name           string         `json:"name"`
+	AccessScope    GitAccessScope `json:"access_scope"`
+	TokenHint      string         `json:"token_hint"`
+	CreatedAt      time.Time      `json:"created_at"`
+	UpdatedAt      time.Time      `json:"updated_at"`
+	ProjectCount   int64          `json:"project_count"`
 }
 
 func (q *Queries) ListGitCredentialsByOrg(ctx context.Context, organizationID uuid.UUID) ([]ListGitCredentialsByOrgRow, error) {
@@ -169,6 +227,7 @@ func (q *Queries) ListGitCredentialsByOrg(ctx context.Context, organizationID uu
 			&i.OrganizationID,
 			&i.Provider,
 			&i.Name,
+			&i.AccessScope,
 			&i.TokenHint,
 			&i.CreatedAt,
 			&i.UpdatedAt,
@@ -188,33 +247,49 @@ const updateGitCredential = `-- name: UpdateGitCredential :one
 UPDATE git_credential
 SET
     name = $2,
-    token_encrypted = $3,
-    token_hint = $4,
+    access_scope = $3,
+    token_encrypted = $4,
+    token_hint = $5,
     updated_at = now()
 WHERE id = $1
-RETURNING id, organization_id, provider, name, token_encrypted, token_hint, created_at, updated_at
+RETURNING id, organization_id, provider, name, access_scope, token_encrypted, token_hint, created_at, updated_at
 `
 
 type UpdateGitCredentialParams struct {
-	ID             uuid.UUID `json:"id"`
-	Name           string    `json:"name"`
-	TokenEncrypted string    `json:"token_encrypted"`
-	TokenHint      string    `json:"token_hint"`
+	ID             uuid.UUID      `json:"id"`
+	Name           string         `json:"name"`
+	AccessScope    GitAccessScope `json:"access_scope"`
+	TokenEncrypted string         `json:"token_encrypted"`
+	TokenHint      string         `json:"token_hint"`
 }
 
-func (q *Queries) UpdateGitCredential(ctx context.Context, arg UpdateGitCredentialParams) (GitCredential, error) {
+type UpdateGitCredentialRow struct {
+	ID             uuid.UUID      `json:"id"`
+	OrganizationID uuid.UUID      `json:"organization_id"`
+	Provider       string         `json:"provider"`
+	Name           string         `json:"name"`
+	AccessScope    GitAccessScope `json:"access_scope"`
+	TokenEncrypted string         `json:"token_encrypted"`
+	TokenHint      string         `json:"token_hint"`
+	CreatedAt      time.Time      `json:"created_at"`
+	UpdatedAt      time.Time      `json:"updated_at"`
+}
+
+func (q *Queries) UpdateGitCredential(ctx context.Context, arg UpdateGitCredentialParams) (UpdateGitCredentialRow, error) {
 	row := q.db.QueryRow(ctx, updateGitCredential,
 		arg.ID,
 		arg.Name,
+		arg.AccessScope,
 		arg.TokenEncrypted,
 		arg.TokenHint,
 	)
-	var i GitCredential
+	var i UpdateGitCredentialRow
 	err := row.Scan(
 		&i.ID,
 		&i.OrganizationID,
 		&i.Provider,
 		&i.Name,
+		&i.AccessScope,
 		&i.TokenEncrypted,
 		&i.TokenHint,
 		&i.CreatedAt,

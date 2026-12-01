@@ -3,15 +3,18 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/joho/godotenv"
 
 	"warden/api/internal/alerts"
 	"warden/api/internal/auth"
@@ -21,17 +24,78 @@ import (
 	"warden/api/internal/httpapi"
 	"warden/api/internal/ingest"
 	"warden/api/internal/pull"
+	"warden/api/internal/remediation"
 	"warden/api/internal/scheduler"
 	"warden/api/internal/sources"
 	"warden/api/internal/store"
+	"warden/api/internal/worker"
 )
 
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	if len(os.Args) > 1 && os.Args[1] == "worker" {
+		if err := runWorker(logger, os.Args[2:]); err != nil {
+			logger.Error("warden worker exited with error", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(logger); err != nil {
 		logger.Error("warden encerrado com erro", "error", err)
 		os.Exit(1)
 	}
+}
+
+func runWorker(logger *slog.Logger, args []string) error {
+	_ = godotenv.Load()
+
+	defaultWS, _ := worker.DefaultWorkspaceDir()
+	if envWS := strings.TrimSpace(os.Getenv("WARDEN_WORKSPACE_DIR")); envWS != "" {
+		defaultWS = envWS
+	}
+	defaultAPIURL := strings.TrimSpace(os.Getenv("WARDEN_API_URL"))
+	if defaultAPIURL == "" {
+		defaultAPIURL = "http://127.0.0.1:3001"
+	}
+	defaultToken := strings.TrimSpace(os.Getenv("WARDEN_WORKER_TOKEN"))
+
+	fs := flag.NewFlagSet("worker", flag.ContinueOnError)
+	apiURL := fs.String("api-url", defaultAPIURL, "Warden API base URL (env: WARDEN_API_URL)")
+	token := fs.String("token", defaultToken, "Worker token or admin write API token (env: WARDEN_WORKER_TOKEN)")
+	workspaceDir := fs.String("workspace-dir", defaultWS, "Root directory for bare repo cache, worktrees, and logs (env: WARDEN_WORKSPACE_DIR)")
+	pollInterval := fs.Duration("poll-interval", 5*time.Second, "Polling interval when queue is empty")
+	keepFailed := fs.Bool("keep-failed-workspaces", false, "Retain worktree directory when a remediation run fails")
+	verifyTrivy := fs.Bool("verify-trivy", true, "Run trivy fs after agent edits when trivy is installed")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+
+	if strings.TrimSpace(*token) == "" {
+		return errors.New("missing worker token: set --token or WARDEN_WORKER_TOKEN")
+	}
+	if strings.TrimSpace(*workspaceDir) == "" {
+		return errors.New("missing workspace directory: set --workspace-dir or WARDEN_WORKSPACE_DIR")
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	httpClient := &http.Client{Timeout: 30 * time.Second}
+	runner := &worker.Runner{
+		Client:               worker.NewHTTPClient(*apiURL, *token, httpClient),
+		Git:                  &worker.ExecGitOps{},
+		CLI:                  &worker.ExecCLIRunner{},
+		PRs:                  worker.NewGitHubPRCreator(httpClient),
+		WorkspaceDir:         *workspaceDir,
+		PollInterval:         *pollInterval,
+		KeepFailedWorkspaces: *keepFailed,
+		VerifyWithTrivy:      *verifyTrivy,
+		Logger:               logger,
+	}
+	return runner.Run(ctx)
 }
 
 func run(logger *slog.Logger) error {
@@ -72,6 +136,7 @@ func run(logger *slog.Logger) error {
 	)
 	ingestSvc := ingest.NewService(st, evalSvc)
 	pullSvc := pull.NewService(st, ingestSvc, secrets, cfg.GitHubToken)
+	remediationSvc := remediation.NewService(st, secrets)
 
 	authSvc := auth.NewService(st, auth.Options{
 		GoogleClientID:      cfg.GoogleClientID,
@@ -87,7 +152,7 @@ func run(logger *slog.Logger) error {
 		logger.Warn("AUTH_DEV_LOGIN is enabled: anyone who can reach this server can sign in by typing an email. Use it only for local development or evaluation.")
 	}
 
-	apiServer := httpapi.NewServer(st, secrets, authSvc, ingestSvc, evalSvc, pullSvc, alertSvc, cfg.WebDistDir, logger)
+	apiServer := httpapi.NewServer(st, secrets, authSvc, ingestSvc, evalSvc, pullSvc, alertSvc, remediationSvc, cfg.WorkerToken, cfg.WebDistDir, logger)
 
 	schedulerDone := make(chan struct{})
 	if cfg.ScanIntervalHours > 0 {

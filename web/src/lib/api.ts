@@ -1,16 +1,22 @@
 import type {
   Advisory,
+  AgentPreset,
+  AgentProfile,
   AlertChannel,
   AlertRule,
   ChannelType,
   Finding,
   FindingStatus,
+  GitAccessScope,
   GitCredential,
   Group,
   Project,
   ProjectDependency,
   ProjectMember,
   ProjectToken,
+  RemediationRun,
+  RemediationScopeType,
+  RemediationStatus,
   ReportSummary,
   Role,
   RoleAssignment,
@@ -63,6 +69,11 @@ interface ApiProject {
   privatePackagePatterns: string[]
   repoRef: string | null
   gitCredentialId: string | null
+  remediationGitCredentialId: string | null
+  defaultAgentProfileId: string | null
+  defaultBaseBranch: string | null
+  branchPrefix: string
+  openPrAsDraft: boolean
   lastEvaluatedAt: string | null
   lastPullError?: string | null
   lastPullAttemptAt?: string | null
@@ -177,6 +188,11 @@ export async function fetchDashboardData(): Promise<{
       staleDays: p.staleAfterDays ?? 14,
       repoRef: p.repoRef,
       gitCredentialId: p.gitCredentialId,
+      remediationGitCredentialId: p.remediationGitCredentialId,
+      defaultAgentProfileId: p.defaultAgentProfileId,
+      defaultBaseBranch: p.defaultBaseBranch,
+      branchPrefix: p.branchPrefix || 'warden/fix-',
+      openPrAsDraft: p.openPrAsDraft ?? true,
       lastEvaluatedAt: p.lastEvaluatedAt,
       lastPullError: p.lastPullError ?? null,
       lastPullAttemptAt: p.lastPullAttemptAt ?? null,
@@ -292,6 +308,11 @@ export async function updateProjectApi(
     collectionMode?: 'push' | 'pull'
     repoRef?: string | null
     gitCredentialId?: string | null
+    remediationGitCredentialId?: string | null
+    defaultAgentProfileId?: string | null
+    defaultBaseBranch?: string | null
+    branchPrefix?: string
+    openPrAsDraft?: boolean
     scanIntervalHours?: 6 | 12 | 24
     staleAfterDays?: number
     privatePackagePatterns?: string[]
@@ -563,14 +584,22 @@ export async function fetchGitCredentialsApi() {
   }>('/api/v1/git-credentials')
 }
 
-export async function createGitCredentialApi(input: { name: string; provider?: 'github'; token: string }) {
+export async function createGitCredentialApi(input: {
+  name: string
+  provider?: 'github'
+  accessScope?: GitAccessScope
+  token: string
+}) {
   return request<{ credential: GitCredential }>('/api/v1/git-credentials', {
     method: 'POST',
     body: JSON.stringify(input),
   })
 }
 
-export async function updateGitCredentialApi(id: string, input: { name?: string; token?: string }) {
+export async function updateGitCredentialApi(
+  id: string,
+  input: { name?: string; accessScope?: GitAccessScope; token?: string },
+) {
   return request<{ credential: GitCredential }>(`/api/v1/git-credentials/${id}`, {
     method: 'PATCH',
     body: JSON.stringify(input),
@@ -581,6 +610,101 @@ export async function deleteGitCredentialApi(id: string) {
   return request<{ deleted: boolean; id: string }>(`/api/v1/git-credentials/${id}`, {
     method: 'DELETE',
   })
+}
+
+// --- Coding agent profiles ---
+
+export async function fetchAgentProfilesApi() {
+  const res = await request<{ profiles: AgentProfile[] }>('/api/v1/agent-profiles')
+  return res.profiles
+}
+
+export async function createAgentProfileApi(input: {
+  name: string
+  preset: AgentPreset
+  binary?: string
+  model?: string | null
+  extraArgs?: string[]
+  timeoutSeconds?: number
+  isDefault?: boolean
+  enabled?: boolean
+}) {
+  return request<{ profile: AgentProfile }>('/api/v1/agent-profiles', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+export async function updateAgentProfileApi(
+  id: string,
+  input: {
+    name?: string
+    preset?: AgentPreset
+    binary?: string
+    model?: string | null
+    extraArgs?: string[]
+    timeoutSeconds?: number
+    isDefault?: boolean
+    enabled?: boolean
+  },
+) {
+  return request<{ profile: AgentProfile }>(`/api/v1/agent-profiles/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  })
+}
+
+export async function deleteAgentProfileApi(id: string) {
+  return request<{ deleted: boolean; id: string }>(`/api/v1/agent-profiles/${id}`, {
+    method: 'DELETE',
+  })
+}
+
+// --- Automated remediation runs ---
+
+export async function triggerRemediationApi(
+  projectId: string,
+  input: {
+    scopeType: RemediationScopeType
+    findingId?: string
+    packageKey?: string
+    agentProfileId?: string
+    baseBranch?: string | null
+    openAsDraft?: boolean
+  },
+) {
+  return request<{ run: RemediationRun }>(`/api/v1/projects/${projectId}/remediations`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+export async function fetchRemediationsApi(params?: {
+  projectId?: string
+  findingId?: string
+  status?: RemediationStatus
+  limit?: number
+}): Promise<RemediationRun[]> {
+  const query = new URLSearchParams()
+  if (params?.projectId) query.set('projectId', params.projectId)
+  if (params?.findingId) query.set('findingId', params.findingId)
+  if (params?.status) query.set('status', params.status)
+  if (params?.limit) query.set('limit', String(params.limit))
+  const suffix = query.toString() ? `?${query.toString()}` : ''
+  const res = await request<{ runs: RemediationRun[] }>(`/api/v1/remediations${suffix}`)
+  return res.runs
+}
+
+export async function fetchRemediationDetailApi(runId: string): Promise<RemediationRun> {
+  const res = await request<{ run: RemediationRun }>(`/api/v1/remediations/${runId}`)
+  return res.run
+}
+
+export async function cancelRemediationApi(runId: string): Promise<RemediationRun> {
+  const res = await request<{ run: RemediationRun }>(`/api/v1/remediations/${runId}/cancel`, {
+    method: 'POST',
+  })
+  return res.run
 }
 
 // --- Reports ---

@@ -37,6 +37,8 @@ interface SessionContextValue {
   setAlertChannels: Dispatch<SetStateAction<AlertChannel[] | null>>
   loading: boolean
   apiError: string | null
+  remediationTick: number
+  notifyRemediationChange: () => void
   refresh: () => Promise<void>
   decide: (findingId: string, decision: Decision) => Promise<void>
   reopen: (findingId: string) => Promise<void>
@@ -55,6 +57,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [alertChannels, setAlertChannels] = useState<AlertChannel[] | null>(null)
   const [loading, setLoading] = useState(false)
   const [apiError, setApiError] = useState<string | null>(null)
+  const [remediationTick, setRemediationTick] = useState(0)
+  const notifyRemediationChange = useCallback(() => setRemediationTick((n) => n + 1), [])
 
   useEffect(() => {
     let active = true
@@ -135,7 +139,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
 
     const events = new EventSource('/api/v1/events', { withCredentials: true })
-    const handleUpdate = () => {
+    const handleUpdate = (ev: MessageEvent) => {
+      try {
+        const parsed = JSON.parse(String(ev.data)) as { type?: string }
+        if (parsed.type === 'remediation_updated') {
+          setRemediationTick((n) => n + 1)
+        }
+      } catch {
+        // ignore non-JSON payloads
+      }
       void loadDashboard(true)
     }
     events.addEventListener('update', handleUpdate)
@@ -224,6 +236,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         setAlertChannels,
         loading,
         apiError,
+        remediationTick,
+        notifyRemediationChange,
         refresh,
         decide,
         reopen,
@@ -263,6 +277,8 @@ export function useSession(): Omit<SessionContextValue, 'user' | 'authLoading' |
     setAlertChannels,
     loading,
     apiError,
+    remediationTick,
+    notifyRemediationChange,
     refresh,
     decide,
     reopen,
@@ -285,6 +301,8 @@ export function useSession(): Omit<SessionContextValue, 'user' | 'authLoading' |
     setAlertChannels,
     loading,
     apiError,
+    remediationTick,
+    notifyRemediationChange,
     refresh,
     myProjects,
     myFindings,

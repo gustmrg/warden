@@ -1,0 +1,667 @@
+package remediation
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"warden/api/internal/crypto"
+	"warden/api/internal/pull"
+	"warden/api/internal/store"
+	"warden/api/internal/store/sqlc"
+)
+
+var (
+	ErrProjectNotFound        = errors.New("project not found")
+	ErrFindingNotFound        = errors.New("open finding not found")
+	ErrInvalidScope           = errors.New("invalid remediation scope")
+	ErrRunConflict            = errors.New("a remediation run is already active for this package")
+	ErrMissingRepo            = errors.New("project has no repository configured")
+	ErrUnsupportedHost        = errors.New("automated pull requests are currently supported only for github.com repositories")
+	ErrMissingWriteCredential = errors.New("project has no read_write GitHub credential configured")
+	ErrEncryptionNotReady     = errors.New("ENCRYPTION_KEY is not configured on the server")
+	ErrMissingAgentProfile    = errors.New("no enabled coding agent profile configured")
+	ErrAgentProfileDisabled   = errors.New("selected coding agent profile is disabled")
+	ErrRunNotFound            = errors.New("remediation run not found")
+	ErrRunNotCancellable      = errors.New("remediation run is no longer active")
+	ErrInvalidStatus          = errors.New("invalid remediation status transition")
+)
+
+const maxLogTailBytes = 64 * 1024
+
+type Service struct {
+	store    *store.Store
+	secrets  *crypto.SecretBox
+	onUpdate func(orgID uuid.UUID, projectID uuid.UUID)
+}
+
+func NewService(st *store.Store, secrets *crypto.SecretBox) *Service {
+	return &Service{
+		store:   st,
+		secrets: secrets,
+	}
+}
+
+func (s *Service) SetOnUpdate(fn func(orgID uuid.UUID, projectID uuid.UUID)) {
+	s.onUpdate = fn
+}
+
+func (s *Service) notify(orgID, projectID uuid.UUID) {
+	if s.onUpdate != nil {
+		s.onUpdate(orgID, projectID)
+	}
+}
+
+type TriggerInput struct {
+	ProjectID      uuid.UUID
+	TriggeredByID  *uuid.UUID
+	ScopeType      sqlc.RemediationScopeType
+	FindingID      *uuid.UUID
+	PackageKey     *string
+	AgentProfileID *uuid.UUID
+	BaseBranch     *string
+	OpenAsDraft    *bool
+}
+
+type RunDetail struct {
+	Run              sqlc.RemediationRun
+	ProjectName      string
+	ProjectGroupID   uuid.UUID
+	AgentProfileName *string
+	TriggeredByName  *string
+	TriggeredByEmail *string
+	FindingIDs       []uuid.UUID
+}
+
+// ClaimedJob is the self-contained job payload handed to an authenticated worker.
+type ClaimedJob struct {
+	RunID          uuid.UUID                 `json:"runId"`
+	OrganizationID uuid.UUID                 `json:"organizationId"`
+	ProjectID      uuid.UUID                 `json:"projectId"`
+	ProjectName    string                    `json:"projectName"`
+	OrgSlug        string                    `json:"orgSlug"`
+	GroupSlug      string                    `json:"groupSlug"`
+	ProjectSlug    string                    `json:"projectSlug"`
+	RepoURL        string                    `json:"repoUrl"`
+	RepoOwner      string                    `json:"repoOwner"`
+	RepoName       string                    `json:"repoName"`
+	GitHubToken    string                    `json:"githubToken"`
+	ScopeType      sqlc.RemediationScopeType `json:"scopeType"`
+	PackageKey     string                    `json:"packageKey"`
+	BaseBranch     string                    `json:"baseBranch"`
+	BranchName     string                    `json:"branchName"`
+	OpenAsDraft    bool                      `json:"openAsDraft"`
+	Prompt         string                    `json:"prompt"`
+	Agent          ClaimedAgentConfig        `json:"agent"`
+	FindingIDs     []uuid.UUID               `json:"findingIds"`
+}
+
+type ClaimedAgentConfig struct {
+	ID             uuid.UUID        `json:"id"`
+	Name           string           `json:"name"`
+	Preset         sqlc.AgentPreset `json:"preset"`
+	Binary         string           `json:"binary"`
+	Model          *string          `json:"model"`
+	ExtraArgs      []string         `json:"extraArgs"`
+	TimeoutSeconds int32            `json:"timeoutSeconds"`
+}
+
+type ProgressUpdate struct {
+	Status        sqlc.RemediationStatus
+	BaseBranch    string
+	BranchName    string
+	WorkspacePath *string
+	CommitSHA     *string
+	PRURL         *string
+	PRNumber      *int32
+	Summary       *string
+	ErrorMessage  *string
+	LogTail       *string
+}
+
+func (s *Service) resolveWriteCredential(ctx context.Context, proj sqlc.Project) (sqlc.GetGitCredentialByIDAndOrgRow, error) {
+	if proj.RemediationGitCredentialID != nil {
+		cred, err := s.store.Queries.GetGitCredentialByIDAndOrg(ctx, sqlc.GetGitCredentialByIDAndOrgParams{
+			ID:             *proj.RemediationGitCredentialID,
+			OrganizationID: proj.OrganizationID,
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return sqlc.GetGitCredentialByIDAndOrgRow{}, ErrMissingWriteCredential
+		}
+		if err != nil {
+			return sqlc.GetGitCredentialByIDAndOrgRow{}, err
+		}
+		if cred.AccessScope != sqlc.GitAccessScopeReadWrite {
+			return sqlc.GetGitCredentialByIDAndOrgRow{}, ErrMissingWriteCredential
+		}
+		return cred, nil
+	}
+
+	if proj.GitCredentialID != nil {
+		cred, err := s.store.Queries.GetGitCredentialByIDAndOrg(ctx, sqlc.GetGitCredentialByIDAndOrgParams{
+			ID:             *proj.GitCredentialID,
+			OrganizationID: proj.OrganizationID,
+		})
+		if err == nil && cred.AccessScope == sqlc.GitAccessScopeReadWrite {
+			return cred, nil
+		}
+	}
+
+	return sqlc.GetGitCredentialByIDAndOrgRow{}, ErrMissingWriteCredential
+}
+
+func (s *Service) resolveAgentProfile(ctx context.Context, orgID uuid.UUID, requestedID, projectDefaultID *uuid.UUID) (sqlc.AgentProfile, error) {
+	if requestedID != nil {
+		ap, err := s.store.Queries.GetAgentProfileByIDAndOrg(ctx, sqlc.GetAgentProfileByIDAndOrgParams{
+			ID:             *requestedID,
+			OrganizationID: orgID,
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return sqlc.AgentProfile{}, ErrMissingAgentProfile
+		}
+		if err != nil {
+			return sqlc.AgentProfile{}, err
+		}
+		if !ap.Enabled {
+			return sqlc.AgentProfile{}, ErrAgentProfileDisabled
+		}
+		return ap, nil
+	}
+
+	if projectDefaultID != nil {
+		ap, err := s.store.Queries.GetAgentProfileByIDAndOrg(ctx, sqlc.GetAgentProfileByIDAndOrgParams{
+			ID:             *projectDefaultID,
+			OrganizationID: orgID,
+		})
+		if err == nil && ap.Enabled {
+			return ap, nil
+		}
+	}
+
+	ap, err := s.store.Queries.GetDefaultAgentProfileByOrg(ctx, orgID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return sqlc.AgentProfile{}, ErrMissingAgentProfile
+	}
+	if err != nil {
+		return sqlc.AgentProfile{}, err
+	}
+	return ap, nil
+}
+
+// Trigger validates prerequisites, builds the server-side prompt, and queues a remediation run.
+func (s *Service) Trigger(ctx context.Context, in TriggerInput) (RunDetail, error) {
+	if in.ScopeType != sqlc.RemediationScopeTypeFinding && in.ScopeType != sqlc.RemediationScopeTypePackage {
+		return RunDetail{}, ErrInvalidScope
+	}
+	if in.ScopeType == sqlc.RemediationScopeTypeFinding && in.FindingID == nil {
+		return RunDetail{}, ErrInvalidScope
+	}
+	if in.ScopeType == sqlc.RemediationScopeTypePackage && in.FindingID == nil && (in.PackageKey == nil || strings.TrimSpace(*in.PackageKey) == "") {
+		return RunDetail{}, ErrInvalidScope
+	}
+
+	proj, err := s.store.Queries.GetProjectByID(ctx, in.ProjectID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return RunDetail{}, ErrProjectNotFound
+	}
+	if err != nil {
+		return RunDetail{}, err
+	}
+
+	repoURL, ok := pull.ResolveRepoURL(proj.RepoRef)
+	if !ok {
+		return RunDetail{}, ErrMissingRepo
+	}
+	if _, _, ok := ParseGitHubOwnerRepo(repoURL); !ok {
+		return RunDetail{}, ErrUnsupportedHost
+	}
+
+	if s.secrets == nil || !s.secrets.Configured() {
+		return RunDetail{}, ErrEncryptionNotReady
+	}
+	if _, err := s.resolveWriteCredential(ctx, proj); err != nil {
+		return RunDetail{}, err
+	}
+
+	agentProfile, err := s.resolveAgentProfile(ctx, proj.OrganizationID, in.AgentProfileID, proj.DefaultAgentProfileID)
+	if err != nil {
+		return RunDetail{}, err
+	}
+
+	var rows []sqlc.ListEnrichedOpenFindingsForRemediationRow
+	switch in.ScopeType {
+	case sqlc.RemediationScopeTypeFinding:
+		rows, err = s.store.Queries.ListEnrichedOpenFindingsForRemediation(ctx, sqlc.ListEnrichedOpenFindingsForRemediationParams{
+			ProjectID: proj.ID,
+			FindingID: in.FindingID,
+		})
+	case sqlc.RemediationScopeTypePackage:
+		pkgKey := ""
+		if in.PackageKey != nil {
+			pkgKey = strings.TrimSpace(*in.PackageKey)
+		}
+		if pkgKey == "" && in.FindingID != nil {
+			f, ferr := s.store.Queries.GetFindingByID(ctx, *in.FindingID)
+			if errors.Is(ferr, pgx.ErrNoRows) || (ferr == nil && f.ProjectID != proj.ID) {
+				return RunDetail{}, ErrFindingNotFound
+			}
+			if ferr != nil {
+				return RunDetail{}, ferr
+			}
+			pkgKey = f.PackageKey
+		}
+		rows, err = s.store.Queries.ListEnrichedOpenFindingsForRemediation(ctx, sqlc.ListEnrichedOpenFindingsForRemediationParams{
+			ProjectID:  proj.ID,
+			PackageKey: &pkgKey,
+		})
+	}
+	if err != nil {
+		return RunDetail{}, err
+	}
+	if len(rows) == 0 {
+		return RunDetail{}, ErrFindingNotFound
+	}
+
+	contexts := make([]FindingContext, 0, len(rows))
+	findingIDs := make([]uuid.UUID, 0, len(rows))
+	for _, r := range rows {
+		contexts = append(contexts, FindingContext{
+			FindingID:    r.ID,
+			ProjectName:  proj.Name,
+			RepoRef:      proj.RepoRef,
+			PackageKey:   r.PackageKey,
+			PackageName:  r.PkgName,
+			Ecosystem:    r.Ecosystem,
+			Version:      r.PkgVersion,
+			FixedVersion: r.FixedVersion,
+			Direct:       r.IsDirect,
+			Dev:          r.IsDev,
+			IntroducedBy: r.IntroducedBy,
+			ManifestPath: r.ManifestPath,
+			AdvisoryID:   r.CanonicalID,
+			Aliases:      r.Aliases,
+			Title:        r.AdvTitle,
+			Summary:      r.AdvSummary,
+			Severity:     r.Severity,
+			CVSSScore:    r.CvssScore,
+			EPSS:         r.Epss,
+			InKEV:        r.InKev,
+			DueAt:        r.DueAt,
+			SourceURL:    r.SourceUrl,
+		})
+		findingIDs = append(findingIDs, r.ID)
+	}
+
+	var prompt string
+	if in.ScopeType == sqlc.RemediationScopeTypeFinding {
+		prompt = BuildFindingPrompt(contexts[0])
+	} else {
+		prompt = BuildPackagePrompt(proj.Name, proj.RepoRef, contexts)
+	}
+
+	baseBranch := ""
+	if in.BaseBranch != nil && strings.TrimSpace(*in.BaseBranch) != "" {
+		baseBranch = strings.TrimSpace(*in.BaseBranch)
+	} else if proj.DefaultBaseBranch != nil {
+		baseBranch = strings.TrimSpace(*proj.DefaultBaseBranch)
+	}
+
+	openAsDraft := proj.OpenPrAsDraft
+	if in.OpenAsDraft != nil {
+		openAsDraft = *in.OpenAsDraft
+	}
+
+	runID := uuid.New()
+	branchName := BuildBranchName(proj.BranchPrefix, contexts[0].PackageName, runID)
+	pkgKey := contexts[0].PackageKey
+
+	var created sqlc.RemediationRun
+	err = s.store.WithTx(ctx, func(q *sqlc.Queries) error {
+		var err error
+		created, err = q.CreateRemediationRun(ctx, sqlc.CreateRemediationRunParams{
+			ID:                runID,
+			OrganizationID:    proj.OrganizationID,
+			ProjectID:         proj.ID,
+			AgentProfileID:    &agentProfile.ID,
+			TriggeredByUserID: in.TriggeredByID,
+			ScopeType:         in.ScopeType,
+			PackageKey:        pkgKey,
+			PromptSnapshot:    prompt,
+			BaseBranch:        baseBranch,
+			BranchName:        branchName,
+			OpenAsDraft:       openAsDraft,
+		})
+		if err != nil {
+			var pgErr *pgconn.PgError
+			if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+				return ErrRunConflict
+			}
+			return err
+		}
+
+		note := fmt.Sprintf("Queued automated remediation with %s (branch %s)", agentProfile.Name, branchName)
+		for _, fid := range findingIDs {
+			if err := q.AddRemediationRunFinding(ctx, sqlc.AddRemediationRunFindingParams{
+				RunID:     created.ID,
+				FindingID: fid,
+			}); err != nil {
+				return err
+			}
+			if err := q.CreateFindingEvent(ctx, sqlc.CreateFindingEventParams{
+				OrganizationID: proj.OrganizationID,
+				FindingID:      fid,
+				ActorUserID:    in.TriggeredByID,
+				EventType:      "remediation_started",
+				Note:           &note,
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return RunDetail{}, err
+	}
+
+	s.notify(proj.OrganizationID, proj.ID)
+
+	return s.GetByID(ctx, created.ID)
+}
+
+func (s *Service) GetByID(ctx context.Context, runID uuid.UUID) (RunDetail, error) {
+	row, err := s.store.Queries.GetRemediationRunDetailByID(ctx, runID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return RunDetail{}, ErrRunNotFound
+	}
+	if err != nil {
+		return RunDetail{}, err
+	}
+
+	links, err := s.store.Queries.ListRemediationRunFindingIDs(ctx, []uuid.UUID{runID})
+	if err != nil {
+		return RunDetail{}, err
+	}
+	fids := make([]uuid.UUID, 0, len(links))
+	for _, l := range links {
+		fids = append(fids, l.FindingID)
+	}
+
+	return RunDetail{
+		Run: sqlc.RemediationRun{
+			ID:                row.ID,
+			OrganizationID:    row.OrganizationID,
+			ProjectID:         row.ProjectID,
+			AgentProfileID:    row.AgentProfileID,
+			TriggeredByUserID: row.TriggeredByUserID,
+			ScopeType:         row.ScopeType,
+			PackageKey:        row.PackageKey,
+			Status:            row.Status,
+			PromptSnapshot:    row.PromptSnapshot,
+			BaseBranch:        row.BaseBranch,
+			BranchName:        row.BranchName,
+			OpenAsDraft:       row.OpenAsDraft,
+			WorkspacePath:     row.WorkspacePath,
+			CommitSha:         row.CommitSha,
+			PrUrl:             row.PrUrl,
+			PrNumber:          row.PrNumber,
+			Summary:           row.Summary,
+			ErrorMessage:      row.ErrorMessage,
+			LogTail:           row.LogTail,
+			StartedAt:         row.StartedAt,
+			FinishedAt:        row.FinishedAt,
+			CreatedAt:         row.CreatedAt,
+			UpdatedAt:         row.UpdatedAt,
+		},
+		ProjectName:      row.ProjectName,
+		ProjectGroupID:   row.ProjectGroupID,
+		AgentProfileName: row.AgentProfileName,
+		TriggeredByName:  row.TriggeredByName,
+		TriggeredByEmail: row.TriggeredByEmail,
+		FindingIDs:       fids,
+	}, nil
+}
+
+func (s *Service) Cancel(ctx context.Context, runID uuid.UUID, actorUserID *uuid.UUID) (RunDetail, error) {
+	detail, err := s.GetByID(ctx, runID)
+	if err != nil {
+		return RunDetail{}, err
+	}
+
+	reason := "Cancelled by user"
+	updated, err := s.store.Queries.CancelRemediationRun(ctx, sqlc.CancelRemediationRunParams{
+		ID:           runID,
+		ErrorMessage: &reason,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return RunDetail{}, ErrRunNotCancellable
+	}
+	if err != nil {
+		return RunDetail{}, err
+	}
+
+	note := fmt.Sprintf("Cancelled automated remediation (branch %s)", updated.BranchName)
+	for _, fid := range detail.FindingIDs {
+		_ = s.store.Queries.CreateFindingEvent(ctx, sqlc.CreateFindingEventParams{
+			OrganizationID: updated.OrganizationID,
+			FindingID:      fid,
+			ActorUserID:    actorUserID,
+			EventType:      "remediation_cancelled",
+			Note:           &note,
+		})
+	}
+
+	s.notify(updated.OrganizationID, updated.ProjectID)
+	return s.GetByID(ctx, runID)
+}
+
+// ClaimNext atomically claims the oldest queued remediation run and prepares the worker job payload.
+func (s *Service) ClaimNext(ctx context.Context) (*ClaimedJob, error) {
+	run, err := s.store.Queries.ClaimNextQueuedRemediationRun(ctx)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	failRun := func(cause error) error {
+		msg := cause.Error()
+		now := time.Now().UTC()
+		_, _ = s.store.Queries.UpdateRemediationRunProgress(ctx, sqlc.UpdateRemediationRunProgressParams{
+			ID:           run.ID,
+			Status:       sqlc.RemediationStatusFailed,
+			ErrorMessage: &msg,
+			FinishedAt:   &now,
+		})
+		s.notify(run.OrganizationID, run.ProjectID)
+		return cause
+	}
+
+	row, err := s.store.Queries.GetRemediationRunDetailByID(ctx, run.ID)
+	if err != nil {
+		return nil, failRun(err)
+	}
+	proj, err := s.store.Queries.GetProjectByID(ctx, run.ProjectID)
+	if err != nil {
+		return nil, failRun(err)
+	}
+	repoURL, ok := pull.ResolveRepoURL(proj.RepoRef)
+	if !ok {
+		return nil, failRun(ErrMissingRepo)
+	}
+	owner, repo, ok := ParseGitHubOwnerRepo(repoURL)
+	if !ok {
+		return nil, failRun(ErrUnsupportedHost)
+	}
+
+	if s.secrets == nil || !s.secrets.Configured() {
+		return nil, failRun(ErrEncryptionNotReady)
+	}
+	cred, err := s.resolveWriteCredential(ctx, proj)
+	if err != nil {
+		return nil, failRun(err)
+	}
+	token, err := s.secrets.Decrypt(cred.TokenEncrypted)
+	if err != nil {
+		return nil, failRun(errors.New("failed to decrypt GitHub write credential"))
+	}
+
+	agentProfile, err := s.resolveAgentProfile(ctx, proj.OrganizationID, run.AgentProfileID, proj.DefaultAgentProfileID)
+	if err != nil {
+		return nil, failRun(err)
+	}
+
+	links, err := s.store.Queries.ListRemediationRunFindingIDs(ctx, []uuid.UUID{run.ID})
+	if err != nil {
+		return nil, failRun(err)
+	}
+	fids := make([]uuid.UUID, 0, len(links))
+	for _, l := range links {
+		fids = append(fids, l.FindingID)
+	}
+
+	extraArgs := agentProfile.ExtraArgs
+	if extraArgs == nil {
+		extraArgs = []string{}
+	}
+
+	s.notify(run.OrganizationID, run.ProjectID)
+
+	return &ClaimedJob{
+		RunID:          run.ID,
+		OrganizationID: run.OrganizationID,
+		ProjectID:      run.ProjectID,
+		ProjectName:    proj.Name,
+		OrgSlug:        SlugifySegment(row.OrgName),
+		GroupSlug:      SlugifySegment(row.GroupName),
+		ProjectSlug:    SlugifySegment(proj.Name),
+		RepoURL:        repoURL,
+		RepoOwner:      owner,
+		RepoName:       repo,
+		GitHubToken:    token,
+		ScopeType:      run.ScopeType,
+		PackageKey:     run.PackageKey,
+		BaseBranch:     run.BaseBranch,
+		BranchName:     run.BranchName,
+		OpenAsDraft:    run.OpenAsDraft,
+		Prompt:         run.PromptSnapshot,
+		Agent: ClaimedAgentConfig{
+			ID:             agentProfile.ID,
+			Name:           agentProfile.Name,
+			Preset:         agentProfile.Preset,
+			Binary:         agentProfile.CliBinary,
+			Model:          agentProfile.Model,
+			ExtraArgs:      extraArgs,
+			TimeoutSeconds: agentProfile.TimeoutSeconds,
+		},
+		FindingIDs: fids,
+	}, nil
+}
+
+func isTerminalStatus(st sqlc.RemediationStatus) bool {
+	return st == sqlc.RemediationStatusSucceeded || st == sqlc.RemediationStatusFailed || st == sqlc.RemediationStatusCancelled
+}
+
+func isValidWorkerStatus(st sqlc.RemediationStatus) bool {
+	switch st {
+	case sqlc.RemediationStatusCloning,
+		sqlc.RemediationStatusRunning,
+		sqlc.RemediationStatusVerifying,
+		sqlc.RemediationStatusOpeningPr,
+		sqlc.RemediationStatusSucceeded,
+		sqlc.RemediationStatusFailed:
+		return true
+	default:
+		return false
+	}
+}
+
+// UpdateProgress persists worker status updates, logs, PR links, and finding audit events.
+func (s *Service) UpdateProgress(ctx context.Context, runID uuid.UUID, up ProgressUpdate) (RunDetail, error) {
+	if !isValidWorkerStatus(up.Status) {
+		return RunDetail{}, ErrInvalidStatus
+	}
+
+	detail, err := s.GetByID(ctx, runID)
+	if err != nil {
+		return RunDetail{}, err
+	}
+	if isTerminalStatus(detail.Run.Status) {
+		return detail, nil
+	}
+
+	var logTail *string
+	if up.LogTail != nil {
+		trimmed := *up.LogTail
+		if len(trimmed) > maxLogTailBytes {
+			trimmed = trimmed[len(trimmed)-maxLogTailBytes:]
+		}
+		logTail = &trimmed
+	}
+
+	var finishedAt *time.Time
+	if isTerminalStatus(up.Status) {
+		now := time.Now().UTC()
+		finishedAt = &now
+	}
+
+	updated, err := s.store.Queries.UpdateRemediationRunProgress(ctx, sqlc.UpdateRemediationRunProgressParams{
+		ID:            runID,
+		Status:        up.Status,
+		BaseBranch:    strings.TrimSpace(up.BaseBranch),
+		BranchName:    strings.TrimSpace(up.BranchName),
+		WorkspacePath: up.WorkspacePath,
+		CommitSha:     up.CommitSHA,
+		PrUrl:         up.PRURL,
+		PrNumber:      up.PRNumber,
+		Summary:       up.Summary,
+		ErrorMessage:  up.ErrorMessage,
+		LogTail:       logTail,
+		FinishedAt:    finishedAt,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return s.GetByID(ctx, runID)
+	}
+	if err != nil {
+		return RunDetail{}, err
+	}
+
+	if up.Status == sqlc.RemediationStatusSucceeded {
+		note := fmt.Sprintf("Automated remediation finished (branch %s)", updated.BranchName)
+		if updated.PrUrl != nil && strings.TrimSpace(*updated.PrUrl) != "" {
+			note = fmt.Sprintf("Opened pull request %s", strings.TrimSpace(*updated.PrUrl))
+		}
+		for _, fid := range detail.FindingIDs {
+			_ = s.store.Queries.CreateFindingEvent(ctx, sqlc.CreateFindingEventParams{
+				OrganizationID: updated.OrganizationID,
+				FindingID:      fid,
+				ActorUserID:    updated.TriggeredByUserID,
+				EventType:      "remediation_pr_opened",
+				Note:           &note,
+			})
+		}
+	} else if up.Status == sqlc.RemediationStatusFailed {
+		note := "Automated remediation failed"
+		if updated.ErrorMessage != nil && strings.TrimSpace(*updated.ErrorMessage) != "" {
+			note = "Automated remediation failed: " + trimSummary(*updated.ErrorMessage, 240)
+		}
+		for _, fid := range detail.FindingIDs {
+			_ = s.store.Queries.CreateFindingEvent(ctx, sqlc.CreateFindingEventParams{
+				OrganizationID: updated.OrganizationID,
+				FindingID:      fid,
+				ActorUserID:    updated.TriggeredByUserID,
+				EventType:      "remediation_failed",
+				Note:           &note,
+			})
+		}
+	}
+
+	s.notify(updated.OrganizationID, updated.ProjectID)
+	return s.GetByID(ctx, runID)
+}

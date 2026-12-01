@@ -44,3 +44,7 @@ sql:
             go_type:
               type: "string"
               slice: true
+          - column: "agent_profile.extra_args"
+            go_type:
+              type: "string"
+              slice: true

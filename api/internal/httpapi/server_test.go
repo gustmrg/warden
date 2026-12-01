@@ -24,6 +24,7 @@ import (
 	"warden/api/internal/evaluator"
 	"warden/api/internal/ingest"
 	"warden/api/internal/pull"
+	"warden/api/internal/remediation"
 	"warden/api/internal/sbom"
 	"warden/api/internal/sources"
 	"warden/api/internal/store"
@@ -130,7 +131,9 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 		return authedClient.Do(req)
 	}
 
-	srv := NewServer(st, secrets, authSvc, ingestSvc, evalSvc, pullSvc, alertSvc, "", nil)
+	remediationSvc := remediation.NewService(st, secrets)
+	workerToken := "wdn_worker_test_secret_123456"
+	srv := NewServer(st, secrets, authSvc, ingestSvc, evalSvc, pullSvc, alertSvc, remediationSvc, workerToken, "", nil)
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
 
@@ -409,7 +412,7 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 		BootstrapAdminEmail: "admin@test.local",
 		DevLogin:            true,
 	})
-	devTS := httptest.NewServer(NewServer(st, secrets, devAuthSvc, ingestSvc, evalSvc, pullSvc, alertSvc, "", nil).Handler())
+	devTS := httptest.NewServer(NewServer(st, secrets, devAuthSvc, ingestSvc, evalSvc, pullSvc, alertSvc, remediationSvc, workerToken, "", nil).Handler())
 	defer devTS.Close()
 
 	resp, err = http.Get(devTS.URL + "/api/v1/auth/providers")
@@ -743,5 +746,404 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 	resp.Body.Close()
 	if switchedPush.Project.LastPullError != nil || switchedPush.Project.LastPullAttemptAt != nil {
 		t.Fatalf("expected pull status cleared on switch to push, got %+v", switchedPush.Project)
+	}
+
+	// 9. Write-scoped Git credentials, coding agent profiles, and project remediation settings
+	createReadOnlyReq, _ := http.NewRequest(
+		http.MethodPost,
+		ts.URL+"/api/v1/git-credentials",
+		strings.NewReader(`{"name":"Read Only PAT","accessScope":"read","token":"github_pat_readonly_1234567890"}`),
+	)
+	createReadOnlyReq.Header.Set("Content-Type", "application/json")
+	resp, err = doAuthed(createReadOnlyReq)
+	if err != nil || resp.StatusCode != 201 {
+		t.Fatalf("create read-only git credential failed: %v %v", resp, err)
+	}
+	var roCred struct {
+		Credential struct {
+			ID          string `json:"id"`
+			AccessScope string `json:"accessScope"`
+		} `json:"credential"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&roCred); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if roCred.Credential.AccessScope != "read" {
+		t.Fatalf("expected accessScope=read, got %q", roCred.Credential.AccessScope)
+	}
+
+	// Assigning a read-only credential for PR remediation must be rejected with 400
+	badRemCredReq, _ := http.NewRequest(
+		http.MethodPatch,
+		ts.URL+"/api/v1/projects/"+createdProj.Project.ID,
+		strings.NewReader(`{"remediationGitCredentialId":"`+roCred.Credential.ID+`"}`),
+	)
+	badRemCredReq.Header.Set("Content-Type", "application/json")
+	resp, err = doAuthed(badRemCredReq)
+	if err != nil || resp.StatusCode != 400 {
+		t.Fatalf("expected 400 assigning read-only credential for remediation, got %v %v", resp, err)
+	}
+	resp.Body.Close()
+
+	createWriteReq, _ := http.NewRequest(
+		http.MethodPost,
+		ts.URL+"/api/v1/git-credentials",
+		strings.NewReader(`{"name":"PR Bot PAT","accessScope":"read_write","token":"github_pat_write_1234567890"}`),
+	)
+	createWriteReq.Header.Set("Content-Type", "application/json")
+	resp, err = doAuthed(createWriteReq)
+	if err != nil || resp.StatusCode != 201 {
+		t.Fatalf("create write git credential failed: %v %v", resp, err)
+	}
+	var rwCred struct {
+		Credential struct {
+			ID          string `json:"id"`
+			AccessScope string `json:"accessScope"`
+		} `json:"credential"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&rwCred); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if rwCred.Credential.AccessScope != "read_write" {
+		t.Fatalf("expected accessScope=read_write, got %q", rwCred.Credential.AccessScope)
+	}
+
+	// Create two coding agent profiles and verify default switching works atomically
+	createClaudeReq, _ := http.NewRequest(
+		http.MethodPost,
+		ts.URL+"/api/v1/agent-profiles",
+		strings.NewReader(`{"name":"Claude Code","preset":"claude","model":"claude-sonnet-4-6","extraArgs":["--max-turns","15"],"timeoutSeconds":600,"isDefault":true}`),
+	)
+	createClaudeReq.Header.Set("Content-Type", "application/json")
+	resp, err = doAuthed(createClaudeReq)
+	if err != nil || resp.StatusCode != 201 {
+		t.Fatalf("create claude agent profile failed: %v %v", resp, err)
+	}
+	var claudeProfile struct {
+		Profile struct {
+			ID        string   `json:"id"`
+			Binary    string   `json:"binary"`
+			IsDefault bool     `json:"isDefault"`
+			ExtraArgs []string `json:"extraArgs"`
+		} `json:"profile"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&claudeProfile); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if claudeProfile.Profile.Binary != "claude" || !claudeProfile.Profile.IsDefault || len(claudeProfile.Profile.ExtraArgs) != 2 {
+		t.Fatalf("unexpected claude profile: %+v", claudeProfile.Profile)
+	}
+
+	createCodexReq, _ := http.NewRequest(
+		http.MethodPost,
+		ts.URL+"/api/v1/agent-profiles",
+		strings.NewReader(`{"name":"Codex CLI","preset":"codex","isDefault":true}`),
+	)
+	createCodexReq.Header.Set("Content-Type", "application/json")
+	resp, err = doAuthed(createCodexReq)
+	if err != nil || resp.StatusCode != 201 {
+		t.Fatalf("create codex agent profile failed: %v %v", resp, err)
+	}
+	var codexProfile struct {
+		Profile struct {
+			ID        string `json:"id"`
+			Binary    string `json:"binary"`
+			IsDefault bool   `json:"isDefault"`
+		} `json:"profile"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&codexProfile); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if codexProfile.Profile.Binary != "codex" || !codexProfile.Profile.IsDefault {
+		t.Fatalf("unexpected codex profile: %+v", codexProfile.Profile)
+	}
+
+	// Assign remediation settings to the project
+	updateRemProjReq, _ := http.NewRequest(
+		http.MethodPatch,
+		ts.URL+"/api/v1/projects/"+createdProj.Project.ID,
+		strings.NewReader(`{
+			"remediationGitCredentialId":"`+rwCred.Credential.ID+`",
+			"defaultAgentProfileId":"`+claudeProfile.Profile.ID+`",
+			"defaultBaseBranch":"main",
+			"branchPrefix":"sec/fix-",
+			"openPrAsDraft":false
+		}`),
+	)
+	updateRemProjReq.Header.Set("Content-Type", "application/json")
+	resp, err = doAuthed(updateRemProjReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("update project remediation settings failed: %v %v", resp, err)
+	}
+	var remProj struct {
+		Project struct {
+			RemediationGitCredentialID *string `json:"remediationGitCredentialId"`
+			DefaultAgentProfileID      *string `json:"defaultAgentProfileId"`
+			DefaultBaseBranch          *string `json:"defaultBaseBranch"`
+			BranchPrefix               string  `json:"branchPrefix"`
+			OpenPrAsDraft              bool    `json:"openPrAsDraft"`
+		} `json:"project"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&remProj); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if remProj.Project.RemediationGitCredentialID == nil || *remProj.Project.RemediationGitCredentialID != rwCred.Credential.ID ||
+		remProj.Project.DefaultAgentProfileID == nil || *remProj.Project.DefaultAgentProfileID != claudeProfile.Profile.ID ||
+		remProj.Project.DefaultBaseBranch == nil || *remProj.Project.DefaultBaseBranch != "main" ||
+		remProj.Project.BranchPrefix != "sec/fix-" || remProj.Project.OpenPrAsDraft {
+		t.Fatalf("unexpected project remediation settings: %+v", remProj.Project)
+	}
+
+	// Downgrading an assigned remediation credential to read-only must fail with 409 Conflict
+	downgradeReq, _ := http.NewRequest(
+		http.MethodPatch,
+		ts.URL+"/api/v1/git-credentials/"+rwCred.Credential.ID,
+		strings.NewReader(`{"accessScope":"read"}`),
+	)
+	downgradeReq.Header.Set("Content-Type", "application/json")
+	resp, err = doAuthed(downgradeReq)
+	if err != nil || resp.StatusCode != 409 {
+		t.Fatalf("expected 409 downgrading in-use remediation credential, got %v %v", resp, err)
+	}
+	resp.Body.Close()
+
+	// List agent profiles and verify only codex is default and claude shows projectCount=1
+	listAgentsReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/agent-profiles", nil)
+	resp, err = doAuthed(listAgentsReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("list agent profiles failed: %v %v", resp, err)
+	}
+	var listedAgents struct {
+		Profiles []struct {
+			ID           string `json:"id"`
+			IsDefault    bool   `json:"isDefault"`
+			ProjectCount int64  `json:"projectCount"`
+		} `json:"profiles"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&listedAgents); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if len(listedAgents.Profiles) != 2 {
+		t.Fatalf("expected 2 agent profiles, got %d", len(listedAgents.Profiles))
+	}
+	defaultCount := 0
+	for _, ap := range listedAgents.Profiles {
+		if ap.IsDefault {
+			defaultCount++
+		}
+		if ap.ID == claudeProfile.Profile.ID && ap.ProjectCount != 1 {
+			t.Fatalf("expected claude profile projectCount=1, got %d", ap.ProjectCount)
+		}
+	}
+	if defaultCount != 1 {
+		t.Fatalf("expected exactly 1 default agent profile, got %d", defaultCount)
+	}
+
+	// Deleting an agent profile succeeds and clears project.defaultAgentProfileId via ON DELETE SET NULL
+	delAgentReq, _ := http.NewRequest(http.MethodDelete, ts.URL+"/api/v1/agent-profiles/"+claudeProfile.Profile.ID, nil)
+	resp, err = doAuthed(delAgentReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("delete agent profile failed: %v %v", resp, err)
+	}
+	resp.Body.Close()
+
+	// 10. Remediation run lifecycle: trigger, conflict guard, worker claim/progress, and cancel
+	reopenReq, _ := http.NewRequest(http.MethodPatch, ts.URL+"/api/v1/findings/"+findingID, strings.NewReader(`{"status":"open","note":"Reopen for automated fix"}`))
+	reopenReq.Header.Set("Content-Type", "application/json")
+	resp, err = doAuthed(reopenReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("reopen finding failed: %v %v", resp, err)
+	}
+	resp.Body.Close()
+
+	triggerReq, _ := http.NewRequest(
+		http.MethodPost,
+		ts.URL+"/api/v1/projects/"+createdProj.Project.ID+"/remediations",
+		strings.NewReader(`{"scopeType":"finding","findingId":"`+findingID+`"}`),
+	)
+	triggerReq.Header.Set("Content-Type", "application/json")
+	resp, err = doAuthed(triggerReq)
+	if err != nil || resp.StatusCode != 202 {
+		t.Fatalf("trigger remediation failed: %v %v", resp, err)
+	}
+	var triggered struct {
+		Run struct {
+			ID               string   `json:"id"`
+			Status           string   `json:"status"`
+			BranchName       string   `json:"branchName"`
+			BaseBranch       string   `json:"baseBranch"`
+			OpenAsDraft      bool     `json:"openAsDraft"`
+			AgentProfileName *string  `json:"agentProfileName"`
+			PromptSnapshot   string   `json:"promptSnapshot"`
+			FindingIDs       []string `json:"findingIds"`
+		} `json:"run"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&triggered); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if triggered.Run.Status != "queued" || !strings.HasPrefix(triggered.Run.BranchName, "sec/fix-lodash-") ||
+		triggered.Run.BaseBranch != "main" || triggered.Run.OpenAsDraft ||
+		triggered.Run.AgentProfileName == nil || *triggered.Run.AgentProfileName != "Codex CLI" ||
+		!strings.Contains(triggered.Run.PromptSnapshot, "CVE-2026-9999") || len(triggered.Run.FindingIDs) != 1 {
+		t.Fatalf("unexpected triggered remediation run: %+v", triggered.Run)
+	}
+
+	// Second concurrent run for the same package must fail with 409 Conflict
+	dupTriggerReq, _ := http.NewRequest(
+		http.MethodPost,
+		ts.URL+"/api/v1/projects/"+createdProj.Project.ID+"/remediations",
+		strings.NewReader(`{"scopeType":"package","findingId":"`+findingID+`"}`),
+	)
+	dupTriggerReq.Header.Set("Content-Type", "application/json")
+	resp, err = doAuthed(dupTriggerReq)
+	if err != nil || resp.StatusCode != 409 {
+		t.Fatalf("expected 409 for duplicate active package run, got %v %v", resp, err)
+	}
+	resp.Body.Close()
+
+	// Unauthenticated worker claim is rejected
+	unauthClaimReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/worker/remediations/claim", nil)
+	resp, err = http.DefaultClient.Do(unauthClaimReq)
+	if err != nil || resp.StatusCode != 401 {
+		t.Fatalf("expected 401 for unauthenticated worker claim, got %v %v", resp, err)
+	}
+	resp.Body.Close()
+
+	// Authenticated worker claims the queued run
+	claimReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/worker/remediations/claim", nil)
+	claimReq.Header.Set("Authorization", "Bearer "+workerToken)
+	resp, err = http.DefaultClient.Do(claimReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("worker claim failed: %v %v", resp, err)
+	}
+	var claimed struct {
+		Job struct {
+			RunID       string `json:"runId"`
+			RepoOwner   string `json:"repoOwner"`
+			RepoName    string `json:"repoName"`
+			GitHubToken string `json:"githubToken"`
+			OrgSlug     string `json:"orgSlug"`
+			GroupSlug   string `json:"groupSlug"`
+			ProjectSlug string `json:"projectSlug"`
+			Agent       struct {
+				Binary string `json:"binary"`
+				Preset string `json:"preset"`
+			} `json:"agent"`
+		} `json:"job"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&claimed); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if claimed.Job.RunID != triggered.Run.ID || claimed.Job.RepoOwner != "org" || claimed.Job.RepoName != "payments-api" ||
+		claimed.Job.GitHubToken != "github_pat_write_1234567890" || claimed.Job.Agent.Binary != "codex" ||
+		claimed.Job.ProjectSlug != "payments-api" {
+		t.Fatalf("unexpected claimed worker job: %+v", claimed.Job)
+	}
+
+	// Queue is now empty -> 204 No Content
+	emptyClaimReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/worker/remediations/claim", nil)
+	emptyClaimReq.Header.Set("Authorization", "Bearer "+workerToken)
+	resp, err = http.DefaultClient.Do(emptyClaimReq)
+	if err != nil || resp.StatusCode != 204 {
+		t.Fatalf("expected 204 when queue empty, got %v %v", resp, err)
+	}
+	resp.Body.Close()
+
+	// Worker reports success with PR URL
+	finishReq, _ := http.NewRequest(
+		http.MethodPatch,
+		ts.URL+"/api/v1/worker/remediations/"+triggered.Run.ID,
+		strings.NewReader(`{
+			"status":"succeeded",
+			"workspacePath":"/home/warden/.warden/workspaces/org/pessoal/payments-api/abc12345",
+			"commitSha":"deadbeef1234567890",
+			"prUrl":"https://github.com/org/payments-api/pull/42",
+			"prNumber":42,
+			"summary":"Upgraded lodash to 4.17.21 and verified tests."
+		}`),
+	)
+	finishReq.Header.Set("Authorization", "Bearer "+workerToken)
+	finishReq.Header.Set("Content-Type", "application/json")
+	resp, err = http.DefaultClient.Do(finishReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("worker update succeeded failed: %v %v", resp, err)
+	}
+	resp.Body.Close()
+
+	// List remediations filtered by findingId returns the succeeded run
+	listRemReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/remediations?findingId="+findingID, nil)
+	resp, err = doAuthed(listRemReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("list remediations failed: %v %v", resp, err)
+	}
+	var listedRem struct {
+		Runs []struct {
+			ID       string  `json:"id"`
+			Status   string  `json:"status"`
+			PRURL    *string `json:"prUrl"`
+			PRNumber *int32  `json:"prNumber"`
+		} `json:"runs"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&listedRem); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if len(listedRem.Runs) != 1 || listedRem.Runs[0].Status != "succeeded" ||
+		listedRem.Runs[0].PRURL == nil || *listedRem.Runs[0].PRURL != "https://github.com/org/payments-api/pull/42" ||
+		listedRem.Runs[0].PRNumber == nil || *listedRem.Runs[0].PRNumber != 42 {
+		t.Fatalf("unexpected listed remediation runs: %+v", listedRem.Runs)
+	}
+
+	// Trigger a package-scoped run and cancel it while queued
+	pkgTriggerReq, _ := http.NewRequest(
+		http.MethodPost,
+		ts.URL+"/api/v1/projects/"+createdProj.Project.ID+"/remediations",
+		strings.NewReader(`{"scopeType":"package","findingId":"`+findingID+`","openAsDraft":true}`),
+	)
+	pkgTriggerReq.Header.Set("Content-Type", "application/json")
+	resp, err = doAuthed(pkgTriggerReq)
+	if err != nil || resp.StatusCode != 202 {
+		t.Fatalf("trigger package remediation failed: %v %v", resp, err)
+	}
+	var pkgRun struct {
+		Run struct {
+			ID string `json:"id"`
+		} `json:"run"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&pkgRun); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+
+	cancelReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/remediations/"+pkgRun.Run.ID+"/cancel", nil)
+	resp, err = doAuthed(cancelReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("cancel remediation failed: %v %v", resp, err)
+	}
+	resp.Body.Close()
+
+	statusReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/worker/remediations/"+pkgRun.Run.ID+"/status", nil)
+	statusReq.Header.Set("Authorization", "Bearer "+workerToken)
+	resp, err = http.DefaultClient.Do(statusReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("worker status check failed: %v %v", resp, err)
+	}
+	var statusResp struct {
+		Status string `json:"status"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&statusResp); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if statusResp.Status != "cancelled" {
+		t.Fatalf("expected cancelled status, got %q", statusResp.Status)
 	}
 }
