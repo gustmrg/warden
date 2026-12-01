@@ -22,6 +22,7 @@ import {
   updateGitCredentialApi,
 } from '@/lib/api'
 import { formatDate } from '@/lib/dates'
+import { buildAgentCommand, formatArgs, parseArgs } from '@/lib/agent-command'
 import { isAdmin } from '@/lib/domain'
 import { useSession } from '@/providers/session'
 import type { AgentPreset, AgentProfile, GitAccessScope, GitCredential } from '@/types/domain'
@@ -42,13 +43,6 @@ const AGENT_PRESET_META: Record<AgentPreset, { label: string; defaultBinary: str
 const AGENT_PRESET_OPTIONS: [AgentPreset, string][] = (
   Object.entries(AGENT_PRESET_META) as [AgentPreset, (typeof AGENT_PRESET_META)[AgentPreset]][]
 ).map(([key, meta]) => [key, meta.label])
-
-function parseArgsInput(raw: string): string[] {
-  return raw
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean)
-}
 
 function formatTimeoutMinutes(seconds: number): string {
   const mins = Math.round(seconds / 60)
@@ -569,7 +563,7 @@ function EditAgentProfileDialog({
               preset: profile.preset,
               binary: profile.binary,
               model: profile.model ?? '',
-              extraArgs: profile.extraArgs.join('\n'),
+              extraArgs: formatArgs(profile.extraArgs),
               timeoutMinutes: String(Math.round(profile.timeoutSeconds / 60)),
               isDefault: profile.isDefault,
               enabled: profile.enabled,
@@ -611,6 +605,9 @@ function AgentProfileForm({
   const [saving, setSaving] = useState(false)
 
   const presetMeta = AGENT_PRESET_META[form.preset]
+  const parsedArgs = parseArgs(form.extraArgs)
+  const commandBinary = form.binary.trim() || presetMeta.defaultBinary || 'agent'
+  const commandArgs = parsedArgs.ok ? buildAgentCommand(form.preset, form.model, parsedArgs.args) : null
 
   const handlePresetChange = (next: AgentPreset) => {
     setForm((prev) => {
@@ -627,6 +624,10 @@ function AgentProfileForm({
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
+    if (!parsedArgs.ok) {
+      toast.error(`Extra CLI arguments: ${parsedArgs.error}`)
+      return
+    }
     const mins = Number(form.timeoutMinutes)
     if (!Number.isFinite(mins) || mins < 1 || mins > 60) {
       toast.error('Timeout must be between 1 and 60 minutes')
@@ -637,7 +638,7 @@ function AgentProfileForm({
       preset: form.preset,
       binary: form.binary.trim(),
       model: form.model.trim() || null,
-      extraArgs: parseArgsInput(form.extraArgs),
+      extraArgs: parsedArgs.args,
       timeoutSeconds: Math.round(mins * 60),
       isDefault: form.enabled ? form.isDefault : false,
       enabled: form.enabled,
@@ -728,19 +729,46 @@ function AgentProfileForm({
           </Field>
         </div>
 
-        <Field label="Extra CLI arguments (optional, one per line)" htmlFor="agent-extra-args">
+        <Field label="Extra CLI arguments (optional)" htmlFor="agent-extra-args">
           <Textarea
             id="agent-extra-args"
-            rows={3}
-            placeholder={'--max-turns\n15'}
+            rows={2}
+            placeholder="--max-turns 15"
             value={form.extraArgs}
             onChange={(e) => setForm((f) => ({ ...f, extraArgs: e.target.value }))}
+            aria-invalid={!parsedArgs.ok}
             className="font-mono text-xs"
           />
-          <p className="mt-1 text-[11.5px] text-muted-foreground">
-            Passed directly as process arguments (never interpreted by a shell). Prompts are supplied over stdin.
-          </p>
+          {parsedArgs.ok ? (
+            <p className="mt-1 text-[11.5px] text-muted-foreground">
+              Write them as on a command line. Quote a value that has spaces, for example{' '}
+              <Mono className="text-[11px]">-c &apos;model=&quot;a b&quot;&apos;</Mono>. Warden never runs them through a
+              shell.
+            </p>
+          ) : (
+            <p className="mt-1 text-[11.5px] text-danger-text">{parsedArgs.error}</p>
+          )}
         </Field>
+
+        {commandArgs && (
+          <div className="mb-3 grid gap-1.5 rounded-md border bg-subtle/40 px-3 py-2.5">
+            <div className="text-xs font-medium text-muted-foreground">Command the worker runs</div>
+            <Mono className="block text-[11.5px] break-all text-foreground">{formatArgs([commandBinary, ...commandArgs])}</Mono>
+            {parsedArgs.ok && parsedArgs.args.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1">
+                <span className="text-[11px] text-muted-foreground">
+                  {parsedArgs.args.length} extra {parsedArgs.args.length === 1 ? 'argument' : 'arguments'}:
+                </span>
+                {parsedArgs.args.map((arg, i) => (
+                  <Mono key={i} className="rounded border bg-card px-1.5 py-px text-[11px]">
+                    {arg === '' ? '""' : arg}
+                  </Mono>
+                ))}
+              </div>
+            )}
+            <p className="text-[11px] text-muted-foreground">The remediation prompt is sent on stdin.</p>
+          </div>
+        )}
 
         <div className="flex flex-wrap gap-4 pt-1">
           <label className="inline-flex cursor-pointer items-center gap-2 text-[13px]">
