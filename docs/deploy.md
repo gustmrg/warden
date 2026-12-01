@@ -130,6 +130,8 @@ warden worker \
   --workspace-dir ~/.warden
 ```
 
+Each coding agent CLI uses the sign-in that exists on the worker host. The worker passes the host environment to the CLI, except Warden's own secrets. If more than one person can trigger runs, authenticate the CLI with an API key, not a personal subscription login. Provider terms tie subscription plans (such as Claude Pro or Max, or ChatGPT plans) to the individual account holder, and [Anthropic does not allow third-party tools](https://code.claude.com/docs/en/legal-and-compliance) such as OpenCode to use Claude subscription credentials. For example, set `ANTHROPIC_API_KEY` for `claude`, set `GEMINI_API_KEY` for `gemini`, or run `codex login --with-api-key` for `codex`. Check each provider's current terms before you rely on a subscription login.
+
 The worker organizes bare Git caches under `~/.warden/repos/`, creates an isolated Git worktree per run under `~/.warden/workspaces/`, and writes CLI output to `~/.warden/logs/`. Configure write-scoped GitHub credentials and coding agent profiles under **Integrations**, then assign them under **Project → Settings → Automated remediation**.
 
 Before cloning, the worker checks that the profile's CLI binary is on its `PATH`. If it is missing, the run fails right away with a message naming the binary.
