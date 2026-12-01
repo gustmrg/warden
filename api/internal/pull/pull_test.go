@@ -1,7 +1,9 @@
 package pull
 
 import (
+	"context"
 	"encoding/base64"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -58,5 +60,80 @@ func TestHasDefaultToken(t *testing.T) {
 	}
 	if !NewService(nil, nil, nil, "ghp_123").HasDefaultToken() {
 		t.Fatal("expected HasDefaultToken=true when set")
+	}
+}
+
+func TestFormatPullError(t *testing.T) {
+	authRaw := "fatal: could not read Username for 'https://github.com': terminal prompts disabled"
+
+	noTok := formatPullError(authRaw, false)
+	if !strings.Contains(noTok, "Attach a GitHub credential") {
+		t.Fatalf("expected credential hint when no token, got %q", noTok)
+	}
+
+	withTok := formatPullError(authRaw, true)
+	if !strings.Contains(withTok, "configured Git credential") {
+		t.Fatalf("expected token permission hint when token set, got %q", withTok)
+	}
+
+	other := formatPullError("  remote: internal server error  ", false)
+	if other != "remote: internal server error" {
+		t.Fatalf("expected trimmed error for non-auth failure, got %q", other)
+	}
+
+	long := strings.Repeat("a", 600)
+	if got := formatPullError(long, false); len(got) != 500 {
+		t.Fatalf("expected truncation to 500 chars, got %d", len(got))
+	}
+}
+
+func TestCheckRepoAccess(t *testing.T) {
+	str := func(s string) *string { return &s }
+
+	var gotURL, gotToken string
+	svc := NewService(nil, nil, nil, "ghp_default")
+	svc.HeadResolver = func(_ context.Context, repoURL, token string) (string, error) {
+		gotURL = repoURL
+		gotToken = token
+		return "abc1234", nil
+	}
+
+	if err := svc.CheckRepoAccess(context.Background(), str("org/repo"), nil); err != nil {
+		t.Fatalf("expected access check to succeed, got %v", err)
+	}
+	if gotURL != "https://github.com/org/repo" || gotToken != "ghp_default" {
+		t.Fatalf("unexpected resolver args: url=%q token=%q", gotURL, gotToken)
+	}
+
+	// Auth failure without token produces actionable message.
+	svcNoTok := NewService(nil, nil, nil, "")
+	svcNoTok.HeadResolver = func(context.Context, string, string) (string, error) {
+		return "", errors.New("fatal: could not read Username for 'https://github.com': terminal prompts disabled")
+	}
+	err := svcNoTok.CheckRepoAccess(context.Background(), str("org/private-repo"), nil)
+	if err == nil || !strings.Contains(err.Error(), "Attach a GitHub credential") {
+		t.Fatalf("expected auth error without token, got %v", err)
+	}
+
+	// Auth failure with token produces credential permissions message.
+	svc.HeadResolver = func(context.Context, string, string) (string, error) {
+		return "", errors.New("remote: Repository not found.")
+	}
+	err = svc.CheckRepoAccess(context.Background(), str("org/private-repo"), nil)
+	if err == nil || !strings.Contains(err.Error(), "configured Git credential") {
+		t.Fatalf("expected credential permission error, got %v", err)
+	}
+
+	// Invalid repo ref fails before invoking resolver.
+	called := false
+	svc.HeadResolver = func(context.Context, string, string) (string, error) {
+		called = true
+		return "", nil
+	}
+	if err := svc.CheckRepoAccess(context.Background(), str("not-a-repo"), nil); err == nil {
+		t.Fatal("expected error for invalid repoRef")
+	}
+	if called {
+		t.Fatal("expected HeadResolver not to be called for invalid repoRef")
 	}
 }

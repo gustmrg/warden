@@ -27,6 +27,8 @@ export interface Project {
   repoRef?: string | null
   gitCredentialId?: string | null
   lastEvaluatedAt?: string | null
+  lastPullError?: string | null
+  lastPullAttemptAt?: string | null
   componentsCount?: number
 }
 

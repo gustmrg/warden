@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -23,6 +24,7 @@ import (
 	"warden/api/internal/evaluator"
 	"warden/api/internal/ingest"
 	"warden/api/internal/pull"
+	"warden/api/internal/sbom"
 	"warden/api/internal/sources"
 	"warden/api/internal/store"
 )
@@ -587,4 +589,159 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 		t.Fatalf("delete unused git credential failed: %v %v", resp, err)
 	}
 	resp.Body.Close()
+
+	// Pull project access validation on create/update and pull error persistence
+	headErr := errors.New("fatal: could not read Username for 'https://github.com': terminal prompts disabled")
+	headCalls := 0
+	pullSvc.HeadResolver = func(_ context.Context, _ string, _ string) (string, error) {
+		headCalls++
+		if headErr != nil {
+			return "", headErr
+		}
+		return "deadbeef1234567890", nil
+	}
+	pullSvc.InventoryGenerator = func(_ context.Context, _ string, _ string) (sbom.TrivyReport, error) {
+		return sbom.TrivyReport{}, nil
+	}
+
+	// Creating a pull project when repo access fails returns 400 with actionable error
+	badPullReq, _ := http.NewRequest(
+		http.MethodPost,
+		ts.URL+"/api/v1/projects",
+		strings.NewReader(`{"name":"Private Pull","collectionMode":"pull","repoRef":"acme/private-repo"}`),
+	)
+	badPullReq.Header.Set("Content-Type", "application/json")
+	resp, err = doAuthed(badPullReq)
+	if err != nil || resp.StatusCode != 400 {
+		t.Fatalf("expected 400 when pull repo access fails, got %v %v", resp, err)
+	}
+	badPullBody, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if !strings.Contains(string(badPullBody), "Attach a GitHub credential") {
+		t.Fatalf("expected actionable auth message, got %s", badPullBody)
+	}
+
+	// Creating a pull project succeeds once repo is reachable
+	headErr = nil
+	okPullReq, _ := http.NewRequest(
+		http.MethodPost,
+		ts.URL+"/api/v1/projects",
+		strings.NewReader(`{"name":"Public Pull","collectionMode":"pull","repoRef":"acme/public-repo"}`),
+	)
+	okPullReq.Header.Set("Content-Type", "application/json")
+	resp, err = doAuthed(okPullReq)
+	if err != nil || resp.StatusCode != 201 {
+		t.Fatalf("create pull project failed: %v %v", resp, err)
+	}
+	var createdPull struct {
+		Project struct {
+			ID            string  `json:"id"`
+			LastPullError *string `json:"lastPullError"`
+		} `json:"project"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&createdPull); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if createdPull.Project.LastPullError != nil {
+		t.Fatalf("expected nil lastPullError on create, got %q", *createdPull.Project.LastPullError)
+	}
+
+	// Failing manual collect persists lastPullError and lastPullAttemptAt
+	headErr = errors.New("fatal: could not read Username for 'https://github.com': terminal prompts disabled")
+	failCollectReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/projects/"+createdPull.Project.ID+"/collect", nil)
+	resp, err = doAuthed(failCollectReq)
+	if err != nil || resp.StatusCode != 502 {
+		t.Fatalf("expected 502 on failed collect, got %v %v", resp, err)
+	}
+	resp.Body.Close()
+
+	getPullReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/projects/"+createdPull.Project.ID, nil)
+	resp, err = doAuthed(getPullReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("get pull project failed: %v %v", resp, err)
+	}
+	var fetchedPull struct {
+		Project struct {
+			LastPullError     *string `json:"lastPullError"`
+			LastPullAttemptAt *string `json:"lastPullAttemptAt"`
+		} `json:"project"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&fetchedPull); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if fetchedPull.Project.LastPullError == nil || !strings.Contains(*fetchedPull.Project.LastPullError, "Attach a GitHub credential") {
+		t.Fatalf("expected persisted lastPullError, got %+v", fetchedPull.Project)
+	}
+	if fetchedPull.Project.LastPullAttemptAt == nil {
+		t.Fatal("expected persisted lastPullAttemptAt")
+	}
+
+	// Updating an unrelated setting does not re-check repo access and preserves lastPullError
+	callsBefore := headCalls
+	patchUnrelatedReq, _ := http.NewRequest(
+		http.MethodPatch,
+		ts.URL+"/api/v1/projects/"+createdPull.Project.ID,
+		strings.NewReader(`{"staleAfterDays":30}`),
+	)
+	patchUnrelatedReq.Header.Set("Content-Type", "application/json")
+	resp, err = doAuthed(patchUnrelatedReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("patch unrelated setting failed: %v %v", resp, err)
+	}
+	resp.Body.Close()
+	if headCalls != callsBefore {
+		t.Fatalf("expected HeadResolver not to be called for unrelated patch, calls=%d->%d", callsBefore, headCalls)
+	}
+
+	// Updating repoRef when access succeeds clears lastPullError
+	headErr = nil
+	patchRepoReq, _ := http.NewRequest(
+		http.MethodPatch,
+		ts.URL+"/api/v1/projects/"+createdPull.Project.ID,
+		strings.NewReader(`{"repoRef":"acme/fixed-repo"}`),
+	)
+	patchRepoReq.Header.Set("Content-Type", "application/json")
+	resp, err = doAuthed(patchRepoReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("patch repoRef failed: %v %v", resp, err)
+	}
+	var updatedPull struct {
+		Project struct {
+			LastPullError *string `json:"lastPullError"`
+		} `json:"project"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&updatedPull); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if updatedPull.Project.LastPullError != nil {
+		t.Fatalf("expected lastPullError to be cleared after valid repoRef update, got %q", *updatedPull.Project.LastPullError)
+	}
+
+	// Switching to push clears pull status
+	patchPushReq, _ := http.NewRequest(
+		http.MethodPatch,
+		ts.URL+"/api/v1/projects/"+createdPull.Project.ID,
+		strings.NewReader(`{"collectionMode":"push"}`),
+	)
+	patchPushReq.Header.Set("Content-Type", "application/json")
+	resp, err = doAuthed(patchPushReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("switch to push failed: %v %v", resp, err)
+	}
+	var switchedPush struct {
+		Project struct {
+			LastPullError     *string `json:"lastPullError"`
+			LastPullAttemptAt *string `json:"lastPullAttemptAt"`
+		} `json:"project"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&switchedPush); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if switchedPush.Project.LastPullError != nil || switchedPush.Project.LastPullAttemptAt != nil {
+		t.Fatalf("expected pull status cleared on switch to push, got %+v", switchedPush.Project)
+	}
 }

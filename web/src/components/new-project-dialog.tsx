@@ -378,6 +378,7 @@ function PullStep({ project, onClose }: { project: Extract<CreatedProject, { mod
       await refresh()
     } catch (err) {
       setError(apiMessage(err, 'Collection failed'))
+      await refresh()
     } finally {
       setCollecting(false)
     }

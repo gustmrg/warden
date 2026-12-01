@@ -12,6 +12,17 @@ import (
 	"github.com/google/uuid"
 )
 
+const clearProjectPullError = `-- name: ClearProjectPullError :exec
+UPDATE project
+SET last_pull_error = NULL
+WHERE id = $1
+`
+
+func (q *Queries) ClearProjectPullError(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, clearProjectPullError, id)
+	return err
+}
+
 const createProject = `-- name: CreateProject :one
 INSERT INTO project (
     organization_id, group_id, name, repo_ref, git_credential_id,
@@ -21,7 +32,8 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 RETURNING
     id, organization_id, group_id, name, collection_mode,
     scan_interval_hours, stale_after_days, private_package_patterns,
-    repo_ref, last_evaluated_at, created_at, git_credential_id
+    repo_ref, last_evaluated_at, created_at, git_credential_id,
+    last_pull_error, last_pull_attempt_at
 `
 
 type CreateProjectParams struct {
@@ -62,6 +74,8 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		&i.LastEvaluatedAt,
 		&i.CreatedAt,
 		&i.GitCredentialID,
+		&i.LastPullError,
+		&i.LastPullAttemptAt,
 	)
 	return i, err
 }
@@ -70,7 +84,8 @@ const getProjectByID = `-- name: GetProjectByID :one
 SELECT
     id, organization_id, group_id, name, collection_mode,
     scan_interval_hours, stale_after_days, private_package_patterns,
-    repo_ref, last_evaluated_at, created_at, git_credential_id
+    repo_ref, last_evaluated_at, created_at, git_credential_id,
+    last_pull_error, last_pull_attempt_at
 FROM project
 WHERE id = $1
 LIMIT 1
@@ -92,6 +107,8 @@ func (q *Queries) GetProjectByID(ctx context.Context, id uuid.UUID) (Project, er
 		&i.LastEvaluatedAt,
 		&i.CreatedAt,
 		&i.GitCredentialID,
+		&i.LastPullError,
+		&i.LastPullAttemptAt,
 	)
 	return i, err
 }
@@ -153,6 +170,8 @@ SELECT
     p.last_evaluated_at,
     p.created_at,
     p.git_credential_id,
+    p.last_pull_error,
+    p.last_pull_attempt_at,
     g.name AS group_name
 FROM project p
 INNER JOIN client_group g ON g.id = p.group_id
@@ -172,6 +191,8 @@ type ListProjectsWithGroupRow struct {
 	LastEvaluatedAt        *time.Time     `json:"last_evaluated_at"`
 	CreatedAt              time.Time      `json:"created_at"`
 	GitCredentialID        *uuid.UUID     `json:"git_credential_id"`
+	LastPullError          *string        `json:"last_pull_error"`
+	LastPullAttemptAt      *time.Time     `json:"last_pull_attempt_at"`
 	GroupName              string         `json:"group_name"`
 }
 
@@ -197,6 +218,8 @@ func (q *Queries) ListProjectsWithGroup(ctx context.Context) ([]ListProjectsWith
 			&i.LastEvaluatedAt,
 			&i.CreatedAt,
 			&i.GitCredentialID,
+			&i.LastPullError,
+			&i.LastPullAttemptAt,
 			&i.GroupName,
 		); err != nil {
 			return nil, err
@@ -213,7 +236,8 @@ const listPullProjects = `-- name: ListPullProjects :many
 SELECT
     id, organization_id, group_id, name, collection_mode,
     scan_interval_hours, stale_after_days, private_package_patterns,
-    repo_ref, last_evaluated_at, created_at, git_credential_id
+    repo_ref, last_evaluated_at, created_at, git_credential_id,
+    last_pull_error, last_pull_attempt_at
 FROM project
 WHERE collection_mode = 'pull' AND repo_ref IS NOT NULL
 `
@@ -240,6 +264,8 @@ func (q *Queries) ListPullProjects(ctx context.Context) ([]Project, error) {
 			&i.LastEvaluatedAt,
 			&i.CreatedAt,
 			&i.GitCredentialID,
+			&i.LastPullError,
+			&i.LastPullAttemptAt,
 		); err != nil {
 			return nil, err
 		}
@@ -263,6 +289,25 @@ func (q *Queries) LockProjectForUpdate(ctx context.Context, id uuid.UUID) (uuid.
 	var id_2 uuid.UUID
 	err := row.Scan(&id_2)
 	return id_2, err
+}
+
+const recordProjectPullResult = `-- name: RecordProjectPullResult :exec
+UPDATE project
+SET
+    last_pull_error = $2,
+    last_pull_attempt_at = $3
+WHERE id = $1
+`
+
+type RecordProjectPullResultParams struct {
+	ID                uuid.UUID  `json:"id"`
+	LastPullError     *string    `json:"last_pull_error"`
+	LastPullAttemptAt *time.Time `json:"last_pull_attempt_at"`
+}
+
+func (q *Queries) RecordProjectPullResult(ctx context.Context, arg RecordProjectPullResultParams) error {
+	_, err := q.db.Exec(ctx, recordProjectPullResult, arg.ID, arg.LastPullError, arg.LastPullAttemptAt)
+	return err
 }
 
 const touchProjectEvaluated = `-- name: TouchProjectEvaluated :exec
@@ -295,7 +340,8 @@ WHERE id = $1
 RETURNING
     id, organization_id, group_id, name, collection_mode,
     scan_interval_hours, stale_after_days, private_package_patterns,
-    repo_ref, last_evaluated_at, created_at, git_credential_id
+    repo_ref, last_evaluated_at, created_at, git_credential_id,
+    last_pull_error, last_pull_attempt_at
 `
 
 type UpdateProjectParams struct {
@@ -334,6 +380,8 @@ func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (P
 		&i.LastEvaluatedAt,
 		&i.CreatedAt,
 		&i.GitCredentialID,
+		&i.LastPullError,
+		&i.LastPullAttemptAt,
 	)
 	return i, err
 }
