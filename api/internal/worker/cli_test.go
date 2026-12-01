@@ -32,16 +32,27 @@ func TestBuildAgentCommandPresets(t *testing.T) {
 			wantArgs: []string{"-p", "--permission-mode", "acceptEdits", "--model", "claude-sonnet-4-6", "--max-turns", "12"},
 		},
 		{
-			name: "codex ends with stdin dash",
+			name: "codex uses workspace-write sandbox and ends with stdin dash",
 			agent: remediation.ClaimedAgentConfig{
 				Name:      "Codex",
 				Preset:    sqlc.AgentPresetCodex,
 				Binary:    "codex",
 				Model:     strPtr("o3"),
-				ExtraArgs: []string{"--sandbox", "workspace-write"},
+				ExtraArgs: []string{"-c", "sandbox_workspace_write.network_access=true"},
 			},
 			wantBin:  "codex",
-			wantArgs: []string{"exec", "--full-auto", "--model", "o3", "--sandbox", "workspace-write", "-"},
+			wantArgs: []string{"exec", "--sandbox", "workspace-write", "--model", "o3", "-c", "sandbox_workspace_write.network_access=true", "-"},
+		},
+		{
+			name: "codex keeps a sandbox mode set in extra args",
+			agent: remediation.ClaimedAgentConfig{
+				Name:      "Codex",
+				Preset:    sqlc.AgentPresetCodex,
+				Binary:    "codex",
+				ExtraArgs: []string{"--sandbox=danger-full-access"},
+			},
+			wantBin:  "codex",
+			wantArgs: []string{"exec", "--sandbox=danger-full-access", "-"},
 		},
 		{
 			name: "opencode",
