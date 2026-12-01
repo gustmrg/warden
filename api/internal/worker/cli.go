@@ -49,7 +49,12 @@ func BuildAgentCommand(agent remediation.ClaimedAgentConfig) (string, []string, 
 		}
 		args = append(args, agent.ExtraArgs...)
 	case sqlc.AgentPresetCodex:
-		args = append(args, "exec", "--full-auto")
+		// Codex CLI dropped --full-auto from `codex exec`; workspace-write is its non-interactive
+		// equivalent. Repeating --sandbox makes the CLI exit, so a mode set in extra args wins.
+		args = append(args, "exec")
+		if !hasCodexSandboxArg(agent.ExtraArgs) {
+			args = append(args, "--sandbox", "workspace-write")
+		}
 		if model != "" {
 			args = append(args, "--model", model)
 		}
@@ -77,6 +82,16 @@ func BuildAgentCommand(agent remediation.ClaimedAgentConfig) (string, []string, 
 	}
 
 	return binary, args, nil
+}
+
+func hasCodexSandboxArg(args []string) bool {
+	for _, a := range args {
+		if a == "-s" || a == "--sandbox" || strings.HasPrefix(a, "--sandbox=") ||
+			a == "--dangerously-bypass-approvals-and-sandbox" {
+			return true
+		}
+	}
+	return false
 }
 
 // SanitizedAgentEnv returns os.Environ() with Warden's own secret variables removed.
