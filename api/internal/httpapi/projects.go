@@ -76,6 +76,7 @@ type projectDTO struct {
 	DefaultBaseBranch          *string             `json:"defaultBaseBranch"`
 	BranchPrefix               string              `json:"branchPrefix"`
 	OpenPrAsDraft              bool                `json:"openPrAsDraft"`
+	RemediationTimeoutSeconds  *int32              `json:"remediationTimeoutSeconds"`
 	LastEvaluatedAt            *time.Time          `json:"lastEvaluatedAt"`
 	LastPullError              *string             `json:"lastPullError"`
 	LastPullAttemptAt          *time.Time          `json:"lastPullAttemptAt"`
@@ -137,6 +138,7 @@ func toProjectDTO(p sqlc.Project, groupName string) projectDTO {
 		DefaultBaseBranch:          p.DefaultBaseBranch,
 		BranchPrefix:               p.BranchPrefix,
 		OpenPrAsDraft:              p.OpenPrAsDraft,
+		RemediationTimeoutSeconds:  p.RemediationTimeoutSeconds,
 		LastEvaluatedAt:            p.LastEvaluatedAt,
 		LastPullError:              p.LastPullError,
 		LastPullAttemptAt:          p.LastPullAttemptAt,
@@ -191,6 +193,7 @@ func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
 			DefaultBaseBranch:          row.DefaultBaseBranch,
 			BranchPrefix:               row.BranchPrefix,
 			OpenPrAsDraft:              row.OpenPrAsDraft,
+			RemediationTimeoutSeconds:  row.RemediationTimeoutSeconds,
 			LastEvaluatedAt:            row.LastEvaluatedAt,
 			LastPullError:              row.LastPullError,
 			LastPullAttemptAt:          row.LastPullAttemptAt,
@@ -477,6 +480,25 @@ func (o *optionalNullableString) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+type optionalNullableInt32 struct {
+	Set   bool
+	Value *int32
+}
+
+func (o *optionalNullableInt32) UnmarshalJSON(data []byte) error {
+	o.Set = true
+	if string(data) == "null" {
+		o.Value = nil
+		return nil
+	}
+	var v int32
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	o.Value = &v
+	return nil
+}
+
 func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
@@ -493,6 +515,7 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 		DefaultBaseBranch          optionalNullableString `json:"defaultBaseBranch"`
 		BranchPrefix               *string                `json:"branchPrefix"`
 		OpenPrAsDraft              *bool                  `json:"openPrAsDraft"`
+		RemediationTimeoutSeconds  optionalNullableInt32  `json:"remediationTimeoutSeconds"`
 		CollectionMode             *string                `json:"collectionMode"`
 		ScanIntervalHours          *int32                 `json:"scanIntervalHours"`
 		StaleAfterDays             *int32                 `json:"staleAfterDays"`
@@ -696,6 +719,15 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	if body.OpenPrAsDraft != nil {
 		openPrAsDraft = *body.OpenPrAsDraft
 	}
+
+	remediationTimeout := current.RemediationTimeoutSeconds
+	if body.RemediationTimeoutSeconds.Set {
+		if v := body.RemediationTimeoutSeconds.Value; v != nil && !validateTimeoutSeconds(*v) {
+			writeError(w, http.StatusBadRequest, "Agent timeout must be between 1 and 60 minutes")
+			return
+		}
+		remediationTimeout = body.RemediationTimeoutSeconds.Value
+	}
 	updated, err := s.store.Queries.UpdateProject(ctx, sqlc.UpdateProjectParams{
 		ID:                         id,
 		Name:                       name,
@@ -710,6 +742,7 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 		DefaultBaseBranch:          defaultBaseBranch,
 		BranchPrefix:               branchPrefix,
 		OpenPrAsDraft:              openPrAsDraft,
+		RemediationTimeoutSeconds:  remediationTimeout,
 	})
 	if err != nil {
 		s.logger.Error("atualizar projeto", "error", err)

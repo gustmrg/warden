@@ -31,6 +31,7 @@ export interface Project {
   defaultBaseBranch?: string | null
   branchPrefix?: string
   openPrAsDraft?: boolean
+  remediationTimeoutSeconds?: number | null
   lastEvaluatedAt?: string | null
   lastPullError?: string | null
   lastPullAttemptAt?: string | null

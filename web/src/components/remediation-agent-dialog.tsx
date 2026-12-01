@@ -202,7 +202,8 @@ function RemediationAgentForm({
           {selectedAgent && (
             <p className="mt-1 text-[11.5px] text-muted-foreground">
               Invokes <Mono className="text-[11.5px]">{selectedAgent.binary}</Mono> with a{' '}
-              {Math.round(selectedAgent.timeoutSeconds / 60)} min timeout. Prompt is built on the server.
+              {Math.round((project.remediationTimeoutSeconds ?? selectedAgent.timeoutSeconds) / 60)} min timeout
+              {project.remediationTimeoutSeconds ? ' (project setting)' : ''}. Prompt is built on the server.
             </p>
           )}
         </Field>

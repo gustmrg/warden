@@ -35,7 +35,7 @@ RETURNING
     repo_ref, last_evaluated_at, created_at, git_credential_id,
     last_pull_error, last_pull_attempt_at,
     remediation_git_credential_id, default_agent_profile_id,
-    default_base_branch, branch_prefix, open_pr_as_draft
+    default_base_branch, branch_prefix, open_pr_as_draft, remediation_timeout_seconds
 `
 
 type CreateProjectParams struct {
@@ -83,6 +83,7 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		&i.DefaultBaseBranch,
 		&i.BranchPrefix,
 		&i.OpenPrAsDraft,
+		&i.RemediationTimeoutSeconds,
 	)
 	return i, err
 }
@@ -94,7 +95,7 @@ SELECT
     repo_ref, last_evaluated_at, created_at, git_credential_id,
     last_pull_error, last_pull_attempt_at,
     remediation_git_credential_id, default_agent_profile_id,
-    default_base_branch, branch_prefix, open_pr_as_draft
+    default_base_branch, branch_prefix, open_pr_as_draft, remediation_timeout_seconds
 FROM project
 WHERE id = $1
 LIMIT 1
@@ -123,6 +124,7 @@ func (q *Queries) GetProjectByID(ctx context.Context, id uuid.UUID) (Project, er
 		&i.DefaultBaseBranch,
 		&i.BranchPrefix,
 		&i.OpenPrAsDraft,
+		&i.RemediationTimeoutSeconds,
 	)
 	return i, err
 }
@@ -191,6 +193,7 @@ SELECT
     p.default_base_branch,
     p.branch_prefix,
     p.open_pr_as_draft,
+    p.remediation_timeout_seconds,
     g.name AS group_name
 FROM project p
 INNER JOIN client_group g ON g.id = p.group_id
@@ -217,6 +220,7 @@ type ListProjectsWithGroupRow struct {
 	DefaultBaseBranch          *string        `json:"default_base_branch"`
 	BranchPrefix               string         `json:"branch_prefix"`
 	OpenPrAsDraft              bool           `json:"open_pr_as_draft"`
+	RemediationTimeoutSeconds  *int32         `json:"remediation_timeout_seconds"`
 	GroupName                  string         `json:"group_name"`
 }
 
@@ -249,6 +253,7 @@ func (q *Queries) ListProjectsWithGroup(ctx context.Context) ([]ListProjectsWith
 			&i.DefaultBaseBranch,
 			&i.BranchPrefix,
 			&i.OpenPrAsDraft,
+			&i.RemediationTimeoutSeconds,
 			&i.GroupName,
 		); err != nil {
 			return nil, err
@@ -268,7 +273,7 @@ SELECT
     repo_ref, last_evaluated_at, created_at, git_credential_id,
     last_pull_error, last_pull_attempt_at,
     remediation_git_credential_id, default_agent_profile_id,
-    default_base_branch, branch_prefix, open_pr_as_draft
+    default_base_branch, branch_prefix, open_pr_as_draft, remediation_timeout_seconds
 FROM project
 WHERE collection_mode = 'pull' AND repo_ref IS NOT NULL
 `
@@ -302,6 +307,7 @@ func (q *Queries) ListPullProjects(ctx context.Context) ([]Project, error) {
 			&i.DefaultBaseBranch,
 			&i.BranchPrefix,
 			&i.OpenPrAsDraft,
+			&i.RemediationTimeoutSeconds,
 		); err != nil {
 			return nil, err
 		}
@@ -376,7 +382,8 @@ SET
     default_agent_profile_id = $10,
     default_base_branch = $11,
     branch_prefix = $12,
-    open_pr_as_draft = $13
+    open_pr_as_draft = $13,
+    remediation_timeout_seconds = $14
 WHERE id = $1
 RETURNING
     id, organization_id, group_id, name, collection_mode,
@@ -384,7 +391,7 @@ RETURNING
     repo_ref, last_evaluated_at, created_at, git_credential_id,
     last_pull_error, last_pull_attempt_at,
     remediation_git_credential_id, default_agent_profile_id,
-    default_base_branch, branch_prefix, open_pr_as_draft
+    default_base_branch, branch_prefix, open_pr_as_draft, remediation_timeout_seconds
 `
 
 type UpdateProjectParams struct {
@@ -401,6 +408,7 @@ type UpdateProjectParams struct {
 	DefaultBaseBranch          *string        `json:"default_base_branch"`
 	BranchPrefix               string         `json:"branch_prefix"`
 	OpenPrAsDraft              bool           `json:"open_pr_as_draft"`
+	RemediationTimeoutSeconds  *int32         `json:"remediation_timeout_seconds"`
 }
 
 func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (Project, error) {
@@ -418,6 +426,7 @@ func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (P
 		arg.DefaultBaseBranch,
 		arg.BranchPrefix,
 		arg.OpenPrAsDraft,
+		arg.RemediationTimeoutSeconds,
 	)
 	var i Project
 	err := row.Scan(
@@ -440,6 +449,7 @@ func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (P
 		&i.DefaultBaseBranch,
 		&i.BranchPrefix,
 		&i.OpenPrAsDraft,
+		&i.RemediationTimeoutSeconds,
 	)
 	return i, err
 }

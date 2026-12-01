@@ -628,6 +628,7 @@ type Project struct {
 	DefaultBaseBranch          *string        `json:"default_base_branch"`
 	BranchPrefix               string         `json:"branch_prefix"`
 	OpenPrAsDraft              bool           `json:"open_pr_as_draft"`
+	RemediationTimeoutSeconds  *int32         `json:"remediation_timeout_seconds"`
 }
 
 type RemediationRun struct {
