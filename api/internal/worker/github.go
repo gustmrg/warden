@@ -143,37 +143,209 @@ func BuildPRTitle(job *remediation.ClaimedJob) string {
 	return fmt.Sprintf("fix(deps): remediate vulnerability in %s", pkg)
 }
 
-func BuildPRBody(job *remediation.ClaimedJob, summary, trivyNote string) string {
-	pkg := "`" + packageDisplayName(job.PackageKey) + "`"
-	if job.ScopeType == sqlc.RemediationScopeTypeProject {
-		pkg = "All packages with open findings"
+// PRBodyInput is what the worker knows after committing: the agent's report (nil when it did not
+// write a valid one), per-file line counts, the Trivy note, and the raw agent output as a fallback.
+type PRBodyInput struct {
+	Report      *AgentReport
+	Files       []FileStat
+	TrivyNote   string
+	AgentOutput string
+}
+
+const (
+	maxPRCellRunes   = 300
+	maxPRTextRunes   = 4000
+	maxPRBodyRunes   = 60000
+	maxAgentOutRunes = 6000
+)
+
+func truncateRunes(s string, max int) string {
+	r := []rune(s)
+	if len(r) <= max {
+		return s
 	}
-	lines := []string{
-		"## Automated vulnerability remediation",
-		"",
-		fmt.Sprintf("Opened automatically by **Warden** using **%s** (`%s`).", job.Agent.Name, job.Agent.Binary),
+	return string(r[:max]) + "…"
+}
+
+// cell makes free text safe inside a Markdown table cell.
+func cell(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	s = strings.ReplaceAll(s, "|", `\|`)
+	if s == "" {
+		return "—"
+	}
+	return truncateRunes(s, maxPRCellRunes)
+}
+
+var severityLabels = map[sqlc.Severity]string{
+	sqlc.SeverityCritical: "Critical",
+	sqlc.SeverityHigh:     "High",
+	sqlc.SeverityMedium:   "Medium",
+	sqlc.SeverityLow:      "Low",
+}
+
+func packageStatusLabel(p *ReportPackage) string {
+	if p == nil {
+		return "—"
+	}
+	label := "—"
+	switch p.Status {
+	case "fixed":
+		label = "✅ Fixed"
+	case "not_fixed":
+		label = "⚠️ Not fixed"
+	case "not_applicable":
+		label = "➖ Not applicable"
+	}
+	if strings.TrimSpace(p.Note) != "" && p.Status != "fixed" {
+		label += " · " + cell(p.Note)
+	}
+	return label
+}
+
+func checkResultLabel(result string) string {
+	switch result {
+	case "passed":
+		return "✅ Passed"
+	case "failed":
+		return "❌ Failed"
+	case "skipped":
+		return "⏭️ Skipped"
+	default:
+		return "❔ " + cell(result)
+	}
+}
+
+func BuildPRBody(job *remediation.ClaimedJob, in PRBodyInput) string {
+	report := in.Report
+	var lines []string
+	section := func(title string, body ...string) {
+		lines = append(lines, "", "## "+title, "")
+		lines = append(lines, body...)
+	}
+
+	if report != nil && strings.TrimSpace(report.Summary) != "" {
+		section("Summary", truncateRunes(strings.TrimSpace(report.Summary), maxPRTextRunes))
+	} else {
+		section("Summary", "The coding agent did not write a structured report. Its output is under **Agent output** below.")
+	}
+
+	packages := map[string]*ReportPackage{}
+	if report != nil {
+		for i := range report.Packages {
+			packages[strings.ToLower(strings.TrimSpace(report.Packages[i].Name))] = &report.Packages[i]
+		}
+	}
+	if len(job.Findings) > 0 {
+		rows := []string{"| Advisory | Severity | Package | Before → After | Status |", "| --- | --- | --- | --- | --- |"}
+		for _, f := range job.Findings {
+			advisory := cell(f.AdvisoryID)
+			if f.SourceURL != nil && strings.HasPrefix(*f.SourceURL, "https://") {
+				advisory = fmt.Sprintf("[%s](%s)", advisory, *f.SourceURL)
+			}
+			severity := severityLabels[f.Severity]
+			if severity == "" {
+				severity = "Unknown"
+			}
+			if f.InKEV {
+				severity += " · KEV"
+			}
+			pkg := packages[strings.ToLower(f.PackageName)]
+			after := "—"
+			if pkg != nil && strings.TrimSpace(pkg.To) != "" {
+				after = "`" + cell(pkg.To) + "`"
+			}
+			rows = append(rows, fmt.Sprintf("| %s | %s | `%s` | `%s` → %s | %s |",
+				advisory, severity, cell(f.PackageName), cell(f.Version), after, packageStatusLabel(pkg)))
+		}
+		section("Vulnerabilities", rows...)
+	}
+
+	if report != nil && strings.TrimSpace(report.Approach) != "" {
+		section("Walkthrough", truncateRunes(strings.TrimSpace(report.Approach), maxPRTextRunes))
+	}
+
+	fileNotes := map[string]string{}
+	if report != nil {
+		for _, f := range report.Files {
+			fileNotes[strings.TrimSpace(f.Path)] = f.Summary
+		}
+	}
+	if len(in.Files) > 0 {
+		rows := []string{"| File | +/− | Summary |", "| --- | --- | --- |"}
+		for _, f := range in.Files {
+			counts := fmt.Sprintf("+%d −%d", f.Added, f.Deleted)
+			if f.Binary {
+				counts = "binary"
+			}
+			rows = append(rows, fmt.Sprintf("| `%s` | %s | %s |", cell(f.Path), counts, cell(fileNotes[f.Path])))
+		}
+		section("Changes", rows...)
+	}
+
+	var checks []string
+	if note := strings.TrimSpace(in.TrivyNote); note != "" {
+		checks = append(checks, fmt.Sprintf("| Trivy lockfile scan | ✅ %s |", cell(strings.TrimPrefix(note, "Trivy lockfile scan: "))))
+	}
+	if report != nil {
+		for _, c := range report.Checks {
+			result := checkResultLabel(c.Result)
+			if strings.TrimSpace(c.Details) != "" {
+				result += " · " + cell(c.Details)
+			}
+			checks = append(checks, fmt.Sprintf("| `%s` | %s |", cell(c.Command), result))
+		}
+	}
+	if len(checks) > 0 {
+		section("Verification", append([]string{"| Check | Result |", "| --- | --- |"}, checks...)...)
+	}
+
+	if report != nil && len(report.FollowUps) > 0 {
+		var items []string
+		for _, fu := range report.FollowUps {
+			if strings.TrimSpace(fu) != "" {
+				items = append(items, "- "+truncateRunes(strings.Join(strings.Fields(fu), " "), maxPRCellRunes))
+			}
+		}
+		if len(items) > 0 {
+			section("Follow-ups", items...)
+		}
+	}
+
+	if report == nil && strings.TrimSpace(in.AgentOutput) != "" {
+		lines = append(lines, "",
+			"<details>",
+			"<summary>Agent output</summary>",
+			"",
+			"~~~~text",
+			truncateRunes(strings.TrimSpace(in.AgentOutput), maxAgentOutRunes),
+			"~~~~",
+			"",
+			"</details>",
+		)
+	}
+
+	agent := fmt.Sprintf("%s · `%s`", cell(job.Agent.Name), cell(job.Agent.Binary))
+	if job.Agent.Model != nil && strings.TrimSpace(*job.Agent.Model) != "" {
+		agent += fmt.Sprintf(" · `%s`", cell(*job.Agent.Model))
+	}
+	lines = append(lines, "",
+		"<details>",
+		"<summary>Run details</summary>",
 		"",
 		"| Field | Value |",
 		"| --- | --- |",
-		fmt.Sprintf("| **Project** | %s |", job.ProjectName),
-		fmt.Sprintf("| **Package** | %s |", pkg),
+		fmt.Sprintf("| **Project** | %s |", cell(job.ProjectName)),
 		fmt.Sprintf("| **Scope** | %s (%d finding(s)) |", job.ScopeType, len(job.FindingIDs)),
+		fmt.Sprintf("| **Agent** | %s |", agent),
 		fmt.Sprintf("| **Branch** | `%s` → `%s` |", job.BranchName, job.BaseBranch),
 		fmt.Sprintf("| **Run ID** | `%s` |", job.RunID),
-	}
-
-	if strings.TrimSpace(trivyNote) != "" {
-		lines = append(lines, "", "## Lockfile verification", "", trivyNote)
-	}
-
-	if strings.TrimSpace(summary) != "" {
-		lines = append(lines, "", "## Agent summary", "", strings.TrimSpace(summary))
-	}
-
-	lines = append(lines,
+		"",
+		"</details>",
 		"",
 		"---",
-		"_Review the diff and CI checks before merging. Warden will mark the finding as resolved automatically on the next SBOM ingest after merge._",
+		"_Opened by **Warden**. Review the diff and CI checks before merging. Warden marks the findings as resolved on the next SBOM ingest after merge._",
 	)
-	return strings.Join(lines, "\n")
+
+	return truncateRunes(strings.TrimSpace(strings.Join(lines, "\n")), maxPRBodyRunes)
 }

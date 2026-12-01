@@ -5,8 +5,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"warden/api/internal/remediation"
+	"warden/api/internal/store/sqlc"
 )
 
 func TestGitHubPRCreatorCreatePR(t *testing.T) {
@@ -80,5 +85,118 @@ func TestGitHubPRCreatorRedactsTokenOnError(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "[REDACTED]") {
 		t.Fatalf("expected [REDACTED] in error: %v", err)
+	}
+}
+
+func reportJob() *remediation.ClaimedJob {
+	job := sampleJob()
+	job.ScopeType = sqlc.RemediationScopeTypePackage
+	job.PackageKey = "npm:cross-spawn"
+	job.BaseBranch = "main"
+	job.Agent.Model = strPtr("gpt-6.2-astra")
+	job.Findings = []remediation.ClaimedFinding{{
+		AdvisoryID:   "CVE-2026-137199",
+		Title:        "Command injection | via batch files",
+		Severity:     sqlc.SeverityHigh,
+		InKEV:        true,
+		SourceURL:    strPtr("https://osv.dev/vulnerability/CVE-2026-137199"),
+		PackageName:  "cross-spawn",
+		Ecosystem:    "npm",
+		Version:      "7.0.6",
+		FixedVersion: strPtr("7.1.0"),
+	}}
+	return job
+}
+
+func TestBuildPRBodyWithAgentReport(t *testing.T) {
+	body := BuildPRBody(reportJob(), PRBodyInput{
+		Report: &AgentReport{
+			Summary:  "Pins `cross-spawn` to 7.1.0 via an npm override.",
+			Approach: "Upgrading electron-builder still resolved 7.0.6, so an override was used.",
+			Packages: []ReportPackage{{Name: "cross-spawn", From: "7.0.6", To: "7.1.0", Status: "fixed"}},
+			Files:    []ReportFile{{Path: "package.json", Summary: "Adds a cross-spawn override"}},
+			Checks: []ReportCheck{
+				{Command: "npm test", Result: "passed", Details: "114 passed, 1 skipped"},
+				{Command: "npm run lint", Result: "failed", Details: "2 errors"},
+			},
+			FollowUps: []string{"Remove the override once electron-builder ships cross-spawn >= 7.1.0."},
+		},
+		Files: []FileStat{
+			{Path: "package-lock.json", Added: 3, Deleted: 1},
+			{Path: "package.json", Added: 1},
+		},
+		TrivyNote: "Trivy lockfile scan: `cross-spawn` now resolves to `7.1.0`.",
+	})
+
+	for _, want := range []string{
+		"## Summary\n\nPins `cross-spawn` to 7.1.0 via an npm override.",
+		"| [CVE-2026-137199](https://osv.dev/vulnerability/CVE-2026-137199) | High · KEV | `cross-spawn` | `7.0.6` → `7.1.0` | ✅ Fixed |",
+		"## Walkthrough\n\nUpgrading electron-builder still resolved 7.0.6",
+		"| `package-lock.json` | +3 −1 | — |",
+		"| `package.json` | +1 −0 | Adds a cross-spawn override |",
+		"| Trivy lockfile scan | ✅ `cross-spawn` now resolves to `7.1.0`. |",
+		"| `npm test` | ✅ Passed · 114 passed, 1 skipped |",
+		"| `npm run lint` | ❌ Failed · 2 errors |",
+		"## Follow-ups\n\n- Remove the override",
+		"<details>\n<summary>Run details</summary>",
+		"| **Agent** | Claude Code · `claude` · `gpt-6.2-astra` |",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("PR body missing %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "Agent output") {
+		t.Fatalf("PR body should not include raw agent output when a report exists:\n%s", body)
+	}
+}
+
+func TestBuildPRBodyWithoutReportFallsBackToAgentOutput(t *testing.T) {
+	body := BuildPRBody(reportJob(), PRBodyInput{
+		Files:       []FileStat{{Path: "package.json", Added: 1}},
+		AgentOutput: "Upgraded cross-spawn.\n```\nnpm test ok\n```",
+	})
+	for _, want := range []string{
+		"The coding agent did not write a structured report",
+		"| [CVE-2026-137199](https://osv.dev/vulnerability/CVE-2026-137199) | High · KEV | `cross-spawn` | `7.0.6` → — | — |",
+		"| `package.json` | +1 −0 | — |",
+		"<summary>Agent output</summary>",
+		"~~~~text\nUpgraded cross-spawn.",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("PR body missing %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "## Verification") || strings.Contains(body, "## Walkthrough") {
+		t.Fatalf("PR body should omit empty sections:\n%s", body)
+	}
+}
+
+func TestReadAgentReportRemovesFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, remediation.ReportFileName)
+
+	if err := os.WriteFile(path, []byte(`{"summary":"ok","packages":[{"name":"x","status":"FIXED"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	report, err := ReadAgentReport(dir)
+	if err != nil || report == nil || report.Summary != "ok" || report.Packages[0].Status != "fixed" {
+		t.Fatalf("ReadAgentReport = (%+v, %v)", report, err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("expected report file to be removed after reading")
+	}
+
+	if err := os.WriteFile(path, []byte(`{not json`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if report, err := ReadAgentReport(dir); err == nil || report != nil {
+		t.Fatalf("expected error for invalid JSON, got (%+v, %v)", report, err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("expected invalid report file to be removed so it is never committed")
+	}
+
+	if report, err := ReadAgentReport(dir); err != nil || report != nil {
+		t.Fatalf("missing report should return (nil, nil), got (%+v, %v)", report, err)
 	}
 }

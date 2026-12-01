@@ -105,6 +105,11 @@ func TestExecGitOpsBareWorktreeCommitAndPushLocal(t *testing.T) {
 		t.Fatalf("CommitChanges = (%q, %v)", sha, err)
 	}
 
+	stats, err := gitOps.DiffNumstat(ctx, wtDir, "main")
+	if err != nil || len(stats) != 1 || stats[0] != (FileStat{Path: "package.json", Added: 1, Deleted: 1}) {
+		t.Fatalf("DiffNumstat = (%+v, %v)", stats, err)
+	}
+
 	if err := gitOps.PushBranch(ctx, wtDir, remoteDir, "warden/fix-lodash-test", ""); err != nil {
 		t.Fatalf("PushBranch failed: %v", err)
 	}

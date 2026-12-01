@@ -92,6 +92,8 @@ func TestBuildFindingPromptDirectAndTransitive(t *testing.T) {
 		"CISA KEV (active exploitation)",
 		"aliases: GHSA-test-1",
 		"Do **not** run `git push`",
+		"write `.warden-report.json` at the repository root",
+		`"status": "fixed"`,
 	} {
 		if !strings.Contains(directPrompt, want) {
 			t.Fatalf("direct prompt missing %q:\n%s", want, directPrompt)

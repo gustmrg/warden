@@ -105,6 +105,21 @@ type ClaimedJob struct {
 	Prompt         string                    `json:"prompt"`
 	Agent          ClaimedAgentConfig        `json:"agent"`
 	FindingIDs     []uuid.UUID               `json:"findingIds"`
+	Findings       []ClaimedFinding          `json:"findings"`
+}
+
+// ClaimedFinding carries the advisory details the worker shows in the pull request description.
+type ClaimedFinding struct {
+	FindingID    uuid.UUID     `json:"findingId"`
+	AdvisoryID   string        `json:"advisoryId"`
+	Title        string        `json:"title"`
+	Severity     sqlc.Severity `json:"severity"`
+	InKEV        bool          `json:"inKev"`
+	SourceURL    *string       `json:"sourceUrl"`
+	PackageName  string        `json:"packageName"`
+	Ecosystem    string        `json:"ecosystem"`
+	Version      string        `json:"version"`
+	FixedVersion *string       `json:"fixedVersion"`
 }
 
 type ClaimedAgentConfig struct {
@@ -554,8 +569,35 @@ func (s *Service) ClaimNext(ctx context.Context) (*ClaimedJob, error) {
 		return nil, failRun(err)
 	}
 	fids := make([]uuid.UUID, 0, len(links))
+	inRun := make(map[uuid.UUID]bool, len(links))
 	for _, l := range links {
 		fids = append(fids, l.FindingID)
+		inRun[l.FindingID] = true
+	}
+
+	rows, err := s.store.Queries.ListEnrichedOpenFindingsForRemediation(ctx, sqlc.ListEnrichedOpenFindingsForRemediationParams{
+		ProjectID: proj.ID,
+	})
+	if err != nil {
+		return nil, failRun(err)
+	}
+	findings := make([]ClaimedFinding, 0, len(fids))
+	for _, r := range rows {
+		if !inRun[r.ID] {
+			continue
+		}
+		findings = append(findings, ClaimedFinding{
+			FindingID:    r.ID,
+			AdvisoryID:   r.CanonicalID,
+			Title:        r.AdvTitle,
+			Severity:     r.Severity,
+			InKEV:        r.InKev,
+			SourceURL:    r.SourceUrl,
+			PackageName:  r.PkgName,
+			Ecosystem:    r.Ecosystem,
+			Version:      r.PkgVersion,
+			FixedVersion: r.FixedVersion,
+		})
 	}
 
 	extraArgs := agentProfile.ExtraArgs
@@ -597,6 +639,7 @@ func (s *Service) ClaimNext(ctx context.Context) (*ClaimedJob, error) {
 			TimeoutSeconds: timeoutSeconds,
 		},
 		FindingIDs: fids,
+		Findings:   findings,
 	}, nil
 }
 

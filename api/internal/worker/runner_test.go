@@ -3,6 +3,8 @@ package worker
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -46,12 +48,14 @@ func (f *fakeAPIClient) GetStatus(_ context.Context, _ uuid.UUID) (sqlc.Remediat
 }
 
 type fakeGitOps struct {
-	defaultBranch string
-	commitSHA     string
-	commitErr     error
-	pushedBranch  string
-	removedWT     bool
-	ensuredRepo   bool
+	defaultBranch  string
+	commitSHA      string
+	commitErr      error
+	pushedBranch   string
+	removedWT      bool
+	ensuredRepo    bool
+	diffStats      []FileStat
+	reportAtCommit bool
 }
 
 func (g *fakeGitOps) ResolveDefaultBranch(_ context.Context, _, _ string) (string, error) {
@@ -69,11 +73,16 @@ func (g *fakeGitOps) RemoveWorktree(_ context.Context, _, _ string) error {
 	g.removedWT = true
 	return nil
 }
-func (g *fakeGitOps) CommitChanges(_ context.Context, _, _, _ string) (string, error) {
+func (g *fakeGitOps) CommitChanges(_ context.Context, worktreeDir, _, _ string) (string, error) {
+	_, statErr := os.Stat(filepath.Join(worktreeDir, remediation.ReportFileName))
+	g.reportAtCommit = statErr == nil
 	if g.commitErr != nil {
 		return "", g.commitErr
 	}
 	return g.commitSHA, nil
+}
+func (g *fakeGitOps) DiffNumstat(_ context.Context, _, _ string) ([]FileStat, error) {
+	return g.diffStats, nil
 }
 func (g *fakeGitOps) PushBranch(_ context.Context, _, _, branchName, _ string) error {
 	g.pushedBranch = branchName
@@ -176,6 +185,46 @@ func TestRunnerProcessJobSuccess(t *testing.T) {
 	last := api.updates[len(api.updates)-1]
 	if last.Status != sqlc.RemediationStatusSucceeded || last.PRURL == nil || *last.PRURL != "https://github.com/acme/billing-api/pull/99" {
 		t.Fatalf("unexpected final update: %+v", last)
+	}
+}
+
+func TestRunnerProcessJobBuildsPRBodyFromAgentReport(t *testing.T) {
+	api := &fakeAPIClient{}
+	git := &fakeGitOps{
+		commitSHA: "abcdef1234567890",
+		diffStats: []FileStat{{Path: "package.json", Added: 1}},
+	}
+	cli := &fakeCLIRunner{
+		fn: func(_ context.Context, req CLIRunRequest) (CLIRunResult, error) {
+			if err := os.MkdirAll(req.WorktreeDir, 0o755); err != nil {
+				return CLIRunResult{}, err
+			}
+			report := `{"summary":"Pins lodash to 4.17.21.","files":[{"path":"package.json","summary":"Bumps lodash"}]}`
+			if err := os.WriteFile(filepath.Join(req.WorktreeDir, remediation.ReportFileName), []byte(report), 0o644); err != nil {
+				return CLIRunResult{}, err
+			}
+			return CLIRunResult{OutputTail: "build output noise", Summary: "build output noise"}, nil
+		},
+	}
+	prs := &fakePRCreator{result: PRResult{URL: "https://github.com/acme/billing-api/pull/100", Number: 100}}
+
+	runner := &Runner{Client: api, Git: git, CLI: cli, PRs: prs, WorkspaceDir: t.TempDir()}
+	runner.ProcessJob(context.Background(), sampleJob())
+
+	if git.reportAtCommit {
+		t.Fatal("expected the agent report to be removed before committing")
+	}
+	if len(prs.created) != 1 {
+		t.Fatalf("expected one PR, got %d", len(prs.created))
+	}
+	body := prs.created[0].Body
+	if !strings.Contains(body, "Pins lodash to 4.17.21.") || !strings.Contains(body, "| `package.json` | +1 −0 | Bumps lodash |") ||
+		strings.Contains(body, "build output noise") {
+		t.Fatalf("unexpected PR body:\n%s", body)
+	}
+	last := api.updates[len(api.updates)-1]
+	if last.Summary == nil || *last.Summary != "Pins lodash to 4.17.21." {
+		t.Fatalf("expected run summary from the agent report, got %v", last.Summary)
 	}
 }
 
