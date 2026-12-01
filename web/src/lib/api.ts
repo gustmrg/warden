@@ -64,6 +64,8 @@ interface ApiProject {
   repoRef: string | null
   gitCredentialId: string | null
   lastEvaluatedAt: string | null
+  lastPullError?: string | null
+  lastPullAttemptAt?: string | null
   primaryEcosystem?: string | null
   componentsCount?: number
   latestSnapshot?: {
@@ -176,6 +178,8 @@ export async function fetchDashboardData(): Promise<{
       repoRef: p.repoRef,
       gitCredentialId: p.gitCredentialId,
       lastEvaluatedAt: p.lastEvaluatedAt,
+      lastPullError: p.lastPullError ?? null,
+      lastPullAttemptAt: p.lastPullAttemptAt ?? null,
       componentsCount: p.componentsCount ?? 0,
     }
   })

@@ -262,14 +262,21 @@ function ProjectTableRow({
         toast.success(
           `${p.name}: ${res.componentsCount} components, ${res.evaluation.findingsOpened} opened, ${res.evaluation.findingsResolved} resolved`,
         )
-        await refresh()
       }
+      await refresh()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : `Failed to collect ${p.name}`)
+      await refresh()
     } finally {
       setCollecting(false)
     }
   }
+  const hasPullError = p.mode === 'pull' && Boolean(p.lastPullError)
+  const pullErrorTitle = p.lastPullError
+    ? p.lastPullAttemptAt
+      ? `Last pull failed (${formatDateTime(p.lastPullAttemptAt)}): ${p.lastPullError}`
+      : `Last pull failed: ${p.lastPullError}`
+    : undefined
   const counts = (Object.keys(SEVERITY_LABEL) as Severity[])
     .map((sev) => [sev, risk.bySev[sev]] as const)
     .filter(([, n]) => n > 0)
@@ -303,7 +310,13 @@ function ProjectTableRow({
       <TableCell className="px-3.5 py-3">
         <Chips>
           {!p.inventory ? (
-            <Tag tone="muted">Awaiting SBOM</Tag>
+            hasPullError ? (
+              <Tag tone="danger" title={pullErrorTitle}>
+                Pull failed
+              </Tag>
+            ) : (
+              <Tag tone="muted">Awaiting SBOM</Tag>
+            )
           ) : counts.length ? (
             <>
               {risk.kev > 0 && <KevTag>{risk.kev} KEV</KevTag>}
@@ -321,7 +334,18 @@ function ProjectTableRow({
       </TableCell>
       <TableCell className="px-3.5 py-3 whitespace-nowrap">
         {!p.inventory ? (
-          <span className="text-muted-foreground">No inventory yet</span>
+          hasPullError ? (
+            <div className="grid gap-0.5" title={pullErrorTitle}>
+              <span className="font-medium text-danger-text">No inventory yet</span>
+              {p.lastPullAttemptAt && (
+                <span className="text-[11.5px] text-muted-foreground">
+                  Failed {relativeTime(p.lastPullAttemptAt).toLowerCase()}
+                </span>
+              )}
+            </div>
+          ) : (
+            <span className="text-muted-foreground">No inventory yet</span>
+          )
         ) : (
           <div className="grid gap-0.5">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -339,6 +363,11 @@ function ProjectTableRow({
                   <GitCommitHorizontalIcon className="size-3" />
                   <Mono className="text-[11px]">{p.commit}</Mono>
                 </span>
+              )}
+              {hasPullError && (
+                <Tag tone="danger" title={pullErrorTitle}>
+                  Pull failed
+                </Tag>
               )}
               {isStale(p) && <Tag tone="warn">Stale</Tag>}
             </div>

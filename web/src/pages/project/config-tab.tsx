@@ -148,7 +148,11 @@ export function ConfigTab({ project: p }: { project: Project }) {
       await refresh()
       toast.success('Settings saved')
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to save settings')
+      const msg = err instanceof Error ? err.message.replace(/^API error \(\d+\): /, '') : 'Failed to save settings'
+      if (form.mode === 'pull' && err instanceof Error && err.message.startsWith('API error (400)')) {
+        setRepoRefError(msg)
+      }
+      toast.error(msg)
     } finally {
       setSaving(false)
     }
@@ -171,10 +175,11 @@ export function ConfigTab({ project: p }: { project: Project }) {
           `New snapshot from ${res.commitSha.slice(0, 7)}: ${res.componentsCount} components, ` +
             `${res.evaluation.findingsOpened} findings opened, ${res.evaluation.findingsResolved} resolved`,
         )
-        await refresh()
       }
+      await refresh()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Collection failed')
+      await refresh()
     } finally {
       setCollecting(false)
     }
@@ -331,6 +336,12 @@ export function ConfigTab({ project: p }: { project: Project }) {
               dependency inventory and discards the clone. Private GitHub repositories need a GitHub credential selected
               above or a global <Mono>GITHUB_TOKEN</Mono> configured on the server.
             </Note>
+            {p.lastPullError && (
+              <Note tone="warn" className="mt-3 mb-0">
+                <b>Last pull failed</b>
+                {p.lastPullAttemptAt && <> ({formatDateTime(p.lastPullAttemptAt)})</>}: {p.lastPullError}
+              </Note>
+            )}
             <Button
               type="button"
               variant="outline"

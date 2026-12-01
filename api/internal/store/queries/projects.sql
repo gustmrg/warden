@@ -12,6 +12,8 @@ SELECT
     p.last_evaluated_at,
     p.created_at,
     p.git_credential_id,
+    p.last_pull_error,
+    p.last_pull_attempt_at,
     g.name AS group_name
 FROM project p
 INNER JOIN client_group g ON g.id = p.group_id
@@ -21,7 +23,8 @@ ORDER BY p.created_at DESC;
 SELECT
     id, organization_id, group_id, name, collection_mode,
     scan_interval_hours, stale_after_days, private_package_patterns,
-    repo_ref, last_evaluated_at, created_at, git_credential_id
+    repo_ref, last_evaluated_at, created_at, git_credential_id,
+    last_pull_error, last_pull_attempt_at
 FROM project
 WHERE collection_mode = 'pull' AND repo_ref IS NOT NULL;
 
@@ -32,7 +35,8 @@ SELECT id FROM project;
 SELECT
     id, organization_id, group_id, name, collection_mode,
     scan_interval_hours, stale_after_days, private_package_patterns,
-    repo_ref, last_evaluated_at, created_at, git_credential_id
+    repo_ref, last_evaluated_at, created_at, git_credential_id,
+    last_pull_error, last_pull_attempt_at
 FROM project
 WHERE id = $1
 LIMIT 1;
@@ -58,7 +62,8 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 RETURNING
     id, organization_id, group_id, name, collection_mode,
     scan_interval_hours, stale_after_days, private_package_patterns,
-    repo_ref, last_evaluated_at, created_at, git_credential_id;
+    repo_ref, last_evaluated_at, created_at, git_credential_id,
+    last_pull_error, last_pull_attempt_at;
 
 -- name: UpdateProject :one
 UPDATE project
@@ -74,9 +79,22 @@ WHERE id = $1
 RETURNING
     id, organization_id, group_id, name, collection_mode,
     scan_interval_hours, stale_after_days, private_package_patterns,
-    repo_ref, last_evaluated_at, created_at, git_credential_id;
+    repo_ref, last_evaluated_at, created_at, git_credential_id,
+    last_pull_error, last_pull_attempt_at;
 
 -- name: TouchProjectEvaluated :exec
 UPDATE project
 SET last_evaluated_at = $2
+WHERE id = $1;
+
+-- name: RecordProjectPullResult :exec
+UPDATE project
+SET
+    last_pull_error = $2,
+    last_pull_attempt_at = $3
+WHERE id = $1;
+
+-- name: ClearProjectPullError :exec
+UPDATE project
+SET last_pull_error = NULL
 WHERE id = $1;

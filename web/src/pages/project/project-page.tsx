@@ -49,6 +49,24 @@ export function ProjectPage() {
           </>
         }
       />
+      {p.mode === 'pull' && p.lastPullError && (
+        <Note tone="warn">
+          <b>Last repository pull failed</b>
+          {p.lastPullAttemptAt && <> ({formatDateTime(p.lastPullAttemptAt)})</>}: {p.lastPullError}
+          {hasRole(me, p, 'maintainer') && active !== 'settings' && (
+            <>
+              {' '}
+              <button
+                type="button"
+                onClick={() => navigate(`/projects/${p.id}/settings`)}
+                className="font-medium underline hover:no-underline"
+              >
+                Check settings
+              </button>
+            </>
+          )}
+        </Note>
+      )}
       {isStale(p) && (
         <Note tone="warn">
           Inventory is {age} days old (above the {p.staleDays}-day threshold). Sources were checked, but against an outdated build:

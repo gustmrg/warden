@@ -28,6 +28,8 @@ type projectDTO struct {
 	RepoRef                *string             `json:"repoRef"`
 	GitCredentialID        *uuid.UUID          `json:"gitCredentialId"`
 	LastEvaluatedAt        *time.Time          `json:"lastEvaluatedAt"`
+	LastPullError          *string             `json:"lastPullError"`
+	LastPullAttemptAt      *time.Time          `json:"lastPullAttemptAt"`
 	CreatedAt              time.Time           `json:"createdAt"`
 	GroupName              string              `json:"groupName,omitempty"`
 }
@@ -82,6 +84,8 @@ func toProjectDTO(p sqlc.Project, groupName string) projectDTO {
 		RepoRef:                p.RepoRef,
 		GitCredentialID:        p.GitCredentialID,
 		LastEvaluatedAt:        p.LastEvaluatedAt,
+		LastPullError:          p.LastPullError,
+		LastPullAttemptAt:      p.LastPullAttemptAt,
 		CreatedAt:              p.CreatedAt,
 		GroupName:              groupName,
 	}
@@ -129,6 +133,8 @@ func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
 			RepoRef:                row.RepoRef,
 			GitCredentialID:        row.GitCredentialID,
 			LastEvaluatedAt:        row.LastEvaluatedAt,
+			LastPullError:          row.LastPullError,
+			LastPullAttemptAt:      row.LastPullAttemptAt,
 			CreatedAt:              row.CreatedAt,
 			GroupName:              row.GroupName,
 		}
@@ -268,6 +274,13 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		gitCredentialID = &cid
+	}
+
+	if mode == sqlc.CollectionModePull && s.pull != nil {
+		if err := s.pull.CheckRepoAccess(ctx, body.RepoRef, gitCredentialID); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 	}
 
 	created, err := s.store.Queries.CreateProject(ctx, sqlc.CreateProjectParams{
@@ -528,6 +541,17 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	pullTargetChanged := mode != current.CollectionMode ||
+		!equalStringPtr(repoRef, current.RepoRef) ||
+		!equalUUIDPtr(gitCredentialID, current.GitCredentialID)
+
+	if mode == sqlc.CollectionModePull && pullTargetChanged && s.pull != nil {
+		if err := s.pull.CheckRepoAccess(ctx, repoRef, gitCredentialID); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+
 	updated, err := s.store.Queries.UpdateProject(ctx, sqlc.UpdateProjectParams{
 		ID:                     id,
 		Name:                   name,
@@ -544,7 +568,42 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if mode == sqlc.CollectionModePush && (updated.LastPullError != nil || updated.LastPullAttemptAt != nil) {
+		if err := s.store.Queries.RecordProjectPullResult(ctx, sqlc.RecordProjectPullResultParams{
+			ID:                id,
+			LastPullError:     nil,
+			LastPullAttemptAt: nil,
+		}); err == nil {
+			updated.LastPullError = nil
+			updated.LastPullAttemptAt = nil
+		}
+	} else if mode == sqlc.CollectionModePull && pullTargetChanged && updated.LastPullError != nil {
+		if err := s.store.Queries.ClearProjectPullError(ctx, id); err == nil {
+			updated.LastPullError = nil
+		}
+	}
+
 	writeJSON(w, http.StatusOK, map[string]any{"project": toProjectDTO(updated, "")})
+}
+
+func equalStringPtr(a, b *string) bool {
+	if a == nil && b == nil {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return *a == *b
+}
+
+func equalUUIDPtr(a, b *uuid.UUID) bool {
+	if a == nil && b == nil {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return *a == *b
 }
 
 func (s *Server) handleCollectProject(w http.ResponseWriter, r *http.Request) {

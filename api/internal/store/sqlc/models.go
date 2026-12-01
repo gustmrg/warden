@@ -427,6 +427,8 @@ type Project struct {
 	LastEvaluatedAt        *time.Time     `json:"last_evaluated_at"`
 	CreatedAt              time.Time      `json:"created_at"`
 	GitCredentialID        *uuid.UUID     `json:"git_credential_id"`
+	LastPullError          *string        `json:"last_pull_error"`
+	LastPullAttemptAt      *time.Time     `json:"last_pull_attempt_at"`
 }
 
 type RoleAssignment struct {

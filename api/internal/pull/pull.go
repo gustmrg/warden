@@ -36,6 +36,10 @@ type Service struct {
 	ingest      *ingest.Service
 	secrets     *crypto.SecretBox
 	githubToken string
+
+	// Optional test hooks to stub external git/trivy binaries.
+	HeadResolver       func(ctx context.Context, repoURL, token string) (string, error)
+	InventoryGenerator func(ctx context.Context, repoURL, token string) (sbom.TrivyReport, error)
 }
 
 func NewService(st *store.Store, ing *ingest.Service, secrets *crypto.SecretBox, githubToken string) *Service {
@@ -52,10 +56,17 @@ func (s *Service) HasDefaultToken() bool {
 }
 
 func (s *Service) resolveToken(ctx context.Context, proj sqlc.Project) (string, error) {
-	if proj.GitCredentialID == nil {
+	return s.resolveTokenByID(ctx, proj.GitCredentialID)
+}
+
+func (s *Service) resolveTokenByID(ctx context.Context, gitCredentialID *uuid.UUID) (string, error) {
+	if gitCredentialID == nil {
 		return s.githubToken, nil
 	}
-	cred, err := s.store.Queries.GetGitCredentialByID(ctx, *proj.GitCredentialID)
+	if s.store == nil {
+		return "", errors.New("Configured Git credential not found")
+	}
+	cred, err := s.store.Queries.GetGitCredentialByID(ctx, *gitCredentialID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", errors.New("Configured Git credential not found")
 	}
@@ -70,6 +81,76 @@ func (s *Service) resolveToken(ctx context.Context, proj sqlc.Project) (string, 
 		return "", errors.New("failed to decrypt Git credential")
 	}
 	return tok, nil
+}
+
+func (s *Service) headSHA(ctx context.Context, repoURL, token string) (string, error) {
+	if s.HeadResolver != nil {
+		return s.HeadResolver(ctx, repoURL, token)
+	}
+	return s.resolveHeadSHA(ctx, repoURL, token)
+}
+
+func (s *Service) inventory(ctx context.Context, repoURL, token string) (sbom.TrivyReport, error) {
+	if s.InventoryGenerator != nil {
+		return s.InventoryGenerator(ctx, repoURL, token)
+	}
+	return s.generateInventory(ctx, repoURL, token)
+}
+
+func formatPullError(raw string, hasToken bool) string {
+	trimmed := strings.TrimSpace(raw)
+	lower := strings.ToLower(trimmed)
+	isAuthOrMissing := strings.Contains(lower, "could not read username") ||
+		strings.Contains(lower, "terminal prompts disabled") ||
+		strings.Contains(lower, "authentication failed") ||
+		strings.Contains(lower, "invalid username or token") ||
+		strings.Contains(lower, "invalid username or password") ||
+		strings.Contains(lower, "repository not found") ||
+		strings.Contains(lower, "the requested url returned error: 403") ||
+		strings.Contains(lower, "the requested url returned error: 401")
+
+	if isAuthOrMissing {
+		if hasToken {
+			return "Repository could not be accessed with the configured Git credential. Check the repository URL and token permissions."
+		}
+		return "Repository requires authentication or was not found. Attach a GitHub credential in Settings or verify the repository URL."
+	}
+	if len(trimmed) > 500 {
+		return trimmed[:500]
+	}
+	return trimmed
+}
+
+// CheckRepoAccess verifies that Warden can reach the repository HEAD with the
+// configured credential (or without one for public repos) before saving pull settings.
+func (s *Service) CheckRepoAccess(ctx context.Context, repoRef *string, gitCredentialID *uuid.UUID) error {
+	repoURL, ok := ResolveRepoURL(repoRef)
+	if !ok {
+		return errors.New("Pull mode requires a repository as owner/repo (GitHub) or an https URL")
+	}
+	token, err := s.resolveTokenByID(ctx, gitCredentialID)
+	if err != nil {
+		return err
+	}
+	checkCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+
+	if _, err := s.headSHA(checkCtx, repoURL, token); err != nil {
+		return errors.New(formatPullError(err.Error(), githubTokenForURL(repoURL, token) != ""))
+	}
+	return nil
+}
+
+func (s *Service) recordPullResult(ctx context.Context, projectID uuid.UUID, errMsg *string) {
+	if s.store == nil {
+		return
+	}
+	now := time.Now().UTC()
+	_ = s.store.Queries.RecordProjectPullResult(ctx, sqlc.RecordProjectPullResultParams{
+		ID:                projectID,
+		LastPullError:     errMsg,
+		LastPullAttemptAt: &now,
+	})
 }
 
 // sanitizeToken strips the raw token and its Basic Auth base64 encoding from command error messages.
@@ -174,22 +255,22 @@ func (s *Service) generateInventory(ctx context.Context, repoURL, token string) 
 }
 
 func (s *Service) CollectProject(ctx context.Context, proj sqlc.Project) CollectResult {
+	fail := func(msg string) CollectResult {
+		if len(msg) > 500 {
+			msg = msg[:500]
+		}
+		s.recordPullResult(ctx, proj.ID, &msg)
+		return CollectResult{OK: false, ProjectID: proj.ID, Error: msg}
+	}
+
 	repoURL, ok := ResolveRepoURL(proj.RepoRef)
 	if !ok {
-		return CollectResult{
-			OK:        false,
-			ProjectID: proj.ID,
-			Error:     "Repositório não configurado ou inválido",
-		}
+		return fail("Repository not configured or invalid")
 	}
 
 	token, err := s.resolveToken(ctx, proj)
 	if err != nil {
-		return CollectResult{
-			OK:        false,
-			ProjectID: proj.ID,
-			Error:     err.Error(),
-		}
+		return fail(err.Error())
 	}
 
 	var (
@@ -198,7 +279,7 @@ func (s *Service) CollectProject(ctx context.Context, proj sqlc.Project) Collect
 	)
 	g, gctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
-		sha, err := s.resolveHeadSHA(gctx, repoURL, token)
+		sha, err := s.headSHA(gctx, repoURL, token)
 		if err != nil {
 			return err
 		}
@@ -206,7 +287,7 @@ func (s *Service) CollectProject(ctx context.Context, proj sqlc.Project) Collect
 		return nil
 	})
 	g.Go(func() error {
-		rep, err := s.generateInventory(gctx, repoURL, token)
+		rep, err := s.inventory(gctx, repoURL, token)
 		if err != nil {
 			return err
 		}
@@ -214,23 +295,16 @@ func (s *Service) CollectProject(ctx context.Context, proj sqlc.Project) Collect
 		return nil
 	})
 	if err := g.Wait(); err != nil {
-		msg := err.Error()
-		if len(msg) > 500 {
-			msg = msg[:500]
-		}
-		return CollectResult{OK: false, ProjectID: proj.ID, Error: msg}
+		return fail(formatPullError(err.Error(), githubTokenForURL(repoURL, token) != ""))
 	}
 
 	components := sbom.ParseTrivyReport(report)
 	res, err := s.ingest.StoreInventory(ctx, proj.ID, proj.OrganizationID, components, commitSHA, sbom.FormatTrivyJSON)
 	if err != nil {
-		msg := err.Error()
-		if len(msg) > 500 {
-			msg = msg[:500]
-		}
-		return CollectResult{OK: false, ProjectID: proj.ID, Error: msg}
+		return fail(err.Error())
 	}
 
+	s.recordPullResult(ctx, proj.ID, nil)
 	return CollectResult{
 		OK:        true,
 		ProjectID: proj.ID,
