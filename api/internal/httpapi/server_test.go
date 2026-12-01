@@ -744,4 +744,209 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 	if switchedPush.Project.LastPullError != nil || switchedPush.Project.LastPullAttemptAt != nil {
 		t.Fatalf("expected pull status cleared on switch to push, got %+v", switchedPush.Project)
 	}
+
+	// 9. Write-scoped Git credentials, coding agent profiles, and project remediation settings
+	createReadOnlyReq, _ := http.NewRequest(
+		http.MethodPost,
+		ts.URL+"/api/v1/git-credentials",
+		strings.NewReader(`{"name":"Read Only PAT","accessScope":"read","token":"github_pat_readonly_1234567890"}`),
+	)
+	createReadOnlyReq.Header.Set("Content-Type", "application/json")
+	resp, err = doAuthed(createReadOnlyReq)
+	if err != nil || resp.StatusCode != 201 {
+		t.Fatalf("create read-only git credential failed: %v %v", resp, err)
+	}
+	var roCred struct {
+		Credential struct {
+			ID          string `json:"id"`
+			AccessScope string `json:"accessScope"`
+		} `json:"credential"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&roCred); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if roCred.Credential.AccessScope != "read" {
+		t.Fatalf("expected accessScope=read, got %q", roCred.Credential.AccessScope)
+	}
+
+	// Assigning a read-only credential for PR remediation must be rejected with 400
+	badRemCredReq, _ := http.NewRequest(
+		http.MethodPatch,
+		ts.URL+"/api/v1/projects/"+createdProj.Project.ID,
+		strings.NewReader(`{"remediationGitCredentialId":"`+roCred.Credential.ID+`"}`),
+	)
+	badRemCredReq.Header.Set("Content-Type", "application/json")
+	resp, err = doAuthed(badRemCredReq)
+	if err != nil || resp.StatusCode != 400 {
+		t.Fatalf("expected 400 assigning read-only credential for remediation, got %v %v", resp, err)
+	}
+	resp.Body.Close()
+
+	createWriteReq, _ := http.NewRequest(
+		http.MethodPost,
+		ts.URL+"/api/v1/git-credentials",
+		strings.NewReader(`{"name":"PR Bot PAT","accessScope":"read_write","token":"github_pat_write_1234567890"}`),
+	)
+	createWriteReq.Header.Set("Content-Type", "application/json")
+	resp, err = doAuthed(createWriteReq)
+	if err != nil || resp.StatusCode != 201 {
+		t.Fatalf("create write git credential failed: %v %v", resp, err)
+	}
+	var rwCred struct {
+		Credential struct {
+			ID          string `json:"id"`
+			AccessScope string `json:"accessScope"`
+		} `json:"credential"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&rwCred); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if rwCred.Credential.AccessScope != "read_write" {
+		t.Fatalf("expected accessScope=read_write, got %q", rwCred.Credential.AccessScope)
+	}
+
+	// Create two coding agent profiles and verify default switching works atomically
+	createClaudeReq, _ := http.NewRequest(
+		http.MethodPost,
+		ts.URL+"/api/v1/agent-profiles",
+		strings.NewReader(`{"name":"Claude Code","preset":"claude","model":"claude-sonnet-4-6","extraArgs":["--max-turns","15"],"timeoutSeconds":600,"isDefault":true}`),
+	)
+	createClaudeReq.Header.Set("Content-Type", "application/json")
+	resp, err = doAuthed(createClaudeReq)
+	if err != nil || resp.StatusCode != 201 {
+		t.Fatalf("create claude agent profile failed: %v %v", resp, err)
+	}
+	var claudeProfile struct {
+		Profile struct {
+			ID        string   `json:"id"`
+			Binary    string   `json:"binary"`
+			IsDefault bool     `json:"isDefault"`
+			ExtraArgs []string `json:"extraArgs"`
+		} `json:"profile"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&claudeProfile); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if claudeProfile.Profile.Binary != "claude" || !claudeProfile.Profile.IsDefault || len(claudeProfile.Profile.ExtraArgs) != 2 {
+		t.Fatalf("unexpected claude profile: %+v", claudeProfile.Profile)
+	}
+
+	createCodexReq, _ := http.NewRequest(
+		http.MethodPost,
+		ts.URL+"/api/v1/agent-profiles",
+		strings.NewReader(`{"name":"Codex CLI","preset":"codex","isDefault":true}`),
+	)
+	createCodexReq.Header.Set("Content-Type", "application/json")
+	resp, err = doAuthed(createCodexReq)
+	if err != nil || resp.StatusCode != 201 {
+		t.Fatalf("create codex agent profile failed: %v %v", resp, err)
+	}
+	var codexProfile struct {
+		Profile struct {
+			ID        string `json:"id"`
+			Binary    string `json:"binary"`
+			IsDefault bool   `json:"isDefault"`
+		} `json:"profile"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&codexProfile); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if codexProfile.Profile.Binary != "codex" || !codexProfile.Profile.IsDefault {
+		t.Fatalf("unexpected codex profile: %+v", codexProfile.Profile)
+	}
+
+	// Assign remediation settings to the project
+	updateRemProjReq, _ := http.NewRequest(
+		http.MethodPatch,
+		ts.URL+"/api/v1/projects/"+createdProj.Project.ID,
+		strings.NewReader(`{
+			"remediationGitCredentialId":"`+rwCred.Credential.ID+`",
+			"defaultAgentProfileId":"`+claudeProfile.Profile.ID+`",
+			"defaultBaseBranch":"main",
+			"branchPrefix":"sec/fix-",
+			"openPrAsDraft":false
+		}`),
+	)
+	updateRemProjReq.Header.Set("Content-Type", "application/json")
+	resp, err = doAuthed(updateRemProjReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("update project remediation settings failed: %v %v", resp, err)
+	}
+	var remProj struct {
+		Project struct {
+			RemediationGitCredentialID *string `json:"remediationGitCredentialId"`
+			DefaultAgentProfileID      *string `json:"defaultAgentProfileId"`
+			DefaultBaseBranch          *string `json:"defaultBaseBranch"`
+			BranchPrefix               string  `json:"branchPrefix"`
+			OpenPrAsDraft              bool    `json:"openPrAsDraft"`
+		} `json:"project"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&remProj); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if remProj.Project.RemediationGitCredentialID == nil || *remProj.Project.RemediationGitCredentialID != rwCred.Credential.ID ||
+		remProj.Project.DefaultAgentProfileID == nil || *remProj.Project.DefaultAgentProfileID != claudeProfile.Profile.ID ||
+		remProj.Project.DefaultBaseBranch == nil || *remProj.Project.DefaultBaseBranch != "main" ||
+		remProj.Project.BranchPrefix != "sec/fix-" || remProj.Project.OpenPrAsDraft {
+		t.Fatalf("unexpected project remediation settings: %+v", remProj.Project)
+	}
+
+	// Downgrading an assigned remediation credential to read-only must fail with 409 Conflict
+	downgradeReq, _ := http.NewRequest(
+		http.MethodPatch,
+		ts.URL+"/api/v1/git-credentials/"+rwCred.Credential.ID,
+		strings.NewReader(`{"accessScope":"read"}`),
+	)
+	downgradeReq.Header.Set("Content-Type", "application/json")
+	resp, err = doAuthed(downgradeReq)
+	if err != nil || resp.StatusCode != 409 {
+		t.Fatalf("expected 409 downgrading in-use remediation credential, got %v %v", resp, err)
+	}
+	resp.Body.Close()
+
+	// List agent profiles and verify only codex is default and claude shows projectCount=1
+	listAgentsReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/agent-profiles", nil)
+	resp, err = doAuthed(listAgentsReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("list agent profiles failed: %v %v", resp, err)
+	}
+	var listedAgents struct {
+		Profiles []struct {
+			ID           string `json:"id"`
+			IsDefault    bool   `json:"isDefault"`
+			ProjectCount int64  `json:"projectCount"`
+		} `json:"profiles"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&listedAgents); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if len(listedAgents.Profiles) != 2 {
+		t.Fatalf("expected 2 agent profiles, got %d", len(listedAgents.Profiles))
+	}
+	defaultCount := 0
+	for _, ap := range listedAgents.Profiles {
+		if ap.IsDefault {
+			defaultCount++
+		}
+		if ap.ID == claudeProfile.Profile.ID && ap.ProjectCount != 1 {
+			t.Fatalf("expected claude profile projectCount=1, got %d", ap.ProjectCount)
+		}
+	}
+	if defaultCount != 1 {
+		t.Fatalf("expected exactly 1 default agent profile, got %d", defaultCount)
+	}
+
+	// Deleting an agent profile succeeds and clears project.defaultAgentProfileId via ON DELETE SET NULL
+	delAgentReq, _ := http.NewRequest(http.MethodDelete, ts.URL+"/api/v1/agent-profiles/"+claudeProfile.Profile.ID, nil)
+	resp, err = doAuthed(delAgentReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("delete agent profile failed: %v %v", resp, err)
+	}
+	resp.Body.Close()
 }

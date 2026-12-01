@@ -14,6 +14,11 @@ SELECT
     p.git_credential_id,
     p.last_pull_error,
     p.last_pull_attempt_at,
+    p.remediation_git_credential_id,
+    p.default_agent_profile_id,
+    p.default_base_branch,
+    p.branch_prefix,
+    p.open_pr_as_draft,
     g.name AS group_name
 FROM project p
 INNER JOIN client_group g ON g.id = p.group_id
@@ -24,7 +29,9 @@ SELECT
     id, organization_id, group_id, name, collection_mode,
     scan_interval_hours, stale_after_days, private_package_patterns,
     repo_ref, last_evaluated_at, created_at, git_credential_id,
-    last_pull_error, last_pull_attempt_at
+    last_pull_error, last_pull_attempt_at,
+    remediation_git_credential_id, default_agent_profile_id,
+    default_base_branch, branch_prefix, open_pr_as_draft
 FROM project
 WHERE collection_mode = 'pull' AND repo_ref IS NOT NULL;
 
@@ -36,7 +43,9 @@ SELECT
     id, organization_id, group_id, name, collection_mode,
     scan_interval_hours, stale_after_days, private_package_patterns,
     repo_ref, last_evaluated_at, created_at, git_credential_id,
-    last_pull_error, last_pull_attempt_at
+    last_pull_error, last_pull_attempt_at,
+    remediation_git_credential_id, default_agent_profile_id,
+    default_base_branch, branch_prefix, open_pr_as_draft
 FROM project
 WHERE id = $1
 LIMIT 1;
@@ -63,7 +72,9 @@ RETURNING
     id, organization_id, group_id, name, collection_mode,
     scan_interval_hours, stale_after_days, private_package_patterns,
     repo_ref, last_evaluated_at, created_at, git_credential_id,
-    last_pull_error, last_pull_attempt_at;
+    last_pull_error, last_pull_attempt_at,
+    remediation_git_credential_id, default_agent_profile_id,
+    default_base_branch, branch_prefix, open_pr_as_draft;
 
 -- name: UpdateProject :one
 UPDATE project
@@ -74,13 +85,20 @@ SET
     collection_mode = $5,
     scan_interval_hours = $6,
     stale_after_days = $7,
-    private_package_patterns = $8
+    private_package_patterns = $8,
+    remediation_git_credential_id = $9,
+    default_agent_profile_id = $10,
+    default_base_branch = $11,
+    branch_prefix = $12,
+    open_pr_as_draft = $13
 WHERE id = $1
 RETURNING
     id, organization_id, group_id, name, collection_mode,
     scan_interval_hours, stale_after_days, private_package_patterns,
     repo_ref, last_evaluated_at, created_at, git_credential_id,
-    last_pull_error, last_pull_attempt_at;
+    last_pull_error, last_pull_attempt_at,
+    remediation_git_credential_id, default_agent_profile_id,
+    default_base_branch, branch_prefix, open_pr_as_draft;
 
 -- name: TouchProjectEvaluated :exec
 UPDATE project

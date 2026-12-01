@@ -33,7 +33,9 @@ RETURNING
     id, organization_id, group_id, name, collection_mode,
     scan_interval_hours, stale_after_days, private_package_patterns,
     repo_ref, last_evaluated_at, created_at, git_credential_id,
-    last_pull_error, last_pull_attempt_at
+    last_pull_error, last_pull_attempt_at,
+    remediation_git_credential_id, default_agent_profile_id,
+    default_base_branch, branch_prefix, open_pr_as_draft
 `
 
 type CreateProjectParams struct {
@@ -76,6 +78,11 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		&i.GitCredentialID,
 		&i.LastPullError,
 		&i.LastPullAttemptAt,
+		&i.RemediationGitCredentialID,
+		&i.DefaultAgentProfileID,
+		&i.DefaultBaseBranch,
+		&i.BranchPrefix,
+		&i.OpenPrAsDraft,
 	)
 	return i, err
 }
@@ -85,7 +92,9 @@ SELECT
     id, organization_id, group_id, name, collection_mode,
     scan_interval_hours, stale_after_days, private_package_patterns,
     repo_ref, last_evaluated_at, created_at, git_credential_id,
-    last_pull_error, last_pull_attempt_at
+    last_pull_error, last_pull_attempt_at,
+    remediation_git_credential_id, default_agent_profile_id,
+    default_base_branch, branch_prefix, open_pr_as_draft
 FROM project
 WHERE id = $1
 LIMIT 1
@@ -109,6 +118,11 @@ func (q *Queries) GetProjectByID(ctx context.Context, id uuid.UUID) (Project, er
 		&i.GitCredentialID,
 		&i.LastPullError,
 		&i.LastPullAttemptAt,
+		&i.RemediationGitCredentialID,
+		&i.DefaultAgentProfileID,
+		&i.DefaultBaseBranch,
+		&i.BranchPrefix,
+		&i.OpenPrAsDraft,
 	)
 	return i, err
 }
@@ -172,6 +186,11 @@ SELECT
     p.git_credential_id,
     p.last_pull_error,
     p.last_pull_attempt_at,
+    p.remediation_git_credential_id,
+    p.default_agent_profile_id,
+    p.default_base_branch,
+    p.branch_prefix,
+    p.open_pr_as_draft,
     g.name AS group_name
 FROM project p
 INNER JOIN client_group g ON g.id = p.group_id
@@ -179,21 +198,26 @@ ORDER BY p.created_at DESC
 `
 
 type ListProjectsWithGroupRow struct {
-	ID                     uuid.UUID      `json:"id"`
-	OrganizationID         uuid.UUID      `json:"organization_id"`
-	GroupID                uuid.UUID      `json:"group_id"`
-	Name                   string         `json:"name"`
-	CollectionMode         CollectionMode `json:"collection_mode"`
-	ScanIntervalHours      int32          `json:"scan_interval_hours"`
-	StaleAfterDays         *int32         `json:"stale_after_days"`
-	PrivatePackagePatterns []string       `json:"private_package_patterns"`
-	RepoRef                *string        `json:"repo_ref"`
-	LastEvaluatedAt        *time.Time     `json:"last_evaluated_at"`
-	CreatedAt              time.Time      `json:"created_at"`
-	GitCredentialID        *uuid.UUID     `json:"git_credential_id"`
-	LastPullError          *string        `json:"last_pull_error"`
-	LastPullAttemptAt      *time.Time     `json:"last_pull_attempt_at"`
-	GroupName              string         `json:"group_name"`
+	ID                         uuid.UUID      `json:"id"`
+	OrganizationID             uuid.UUID      `json:"organization_id"`
+	GroupID                    uuid.UUID      `json:"group_id"`
+	Name                       string         `json:"name"`
+	CollectionMode             CollectionMode `json:"collection_mode"`
+	ScanIntervalHours          int32          `json:"scan_interval_hours"`
+	StaleAfterDays             *int32         `json:"stale_after_days"`
+	PrivatePackagePatterns     []string       `json:"private_package_patterns"`
+	RepoRef                    *string        `json:"repo_ref"`
+	LastEvaluatedAt            *time.Time     `json:"last_evaluated_at"`
+	CreatedAt                  time.Time      `json:"created_at"`
+	GitCredentialID            *uuid.UUID     `json:"git_credential_id"`
+	LastPullError              *string        `json:"last_pull_error"`
+	LastPullAttemptAt          *time.Time     `json:"last_pull_attempt_at"`
+	RemediationGitCredentialID *uuid.UUID     `json:"remediation_git_credential_id"`
+	DefaultAgentProfileID      *uuid.UUID     `json:"default_agent_profile_id"`
+	DefaultBaseBranch          *string        `json:"default_base_branch"`
+	BranchPrefix               string         `json:"branch_prefix"`
+	OpenPrAsDraft              bool           `json:"open_pr_as_draft"`
+	GroupName                  string         `json:"group_name"`
 }
 
 func (q *Queries) ListProjectsWithGroup(ctx context.Context) ([]ListProjectsWithGroupRow, error) {
@@ -220,6 +244,11 @@ func (q *Queries) ListProjectsWithGroup(ctx context.Context) ([]ListProjectsWith
 			&i.GitCredentialID,
 			&i.LastPullError,
 			&i.LastPullAttemptAt,
+			&i.RemediationGitCredentialID,
+			&i.DefaultAgentProfileID,
+			&i.DefaultBaseBranch,
+			&i.BranchPrefix,
+			&i.OpenPrAsDraft,
 			&i.GroupName,
 		); err != nil {
 			return nil, err
@@ -237,7 +266,9 @@ SELECT
     id, organization_id, group_id, name, collection_mode,
     scan_interval_hours, stale_after_days, private_package_patterns,
     repo_ref, last_evaluated_at, created_at, git_credential_id,
-    last_pull_error, last_pull_attempt_at
+    last_pull_error, last_pull_attempt_at,
+    remediation_git_credential_id, default_agent_profile_id,
+    default_base_branch, branch_prefix, open_pr_as_draft
 FROM project
 WHERE collection_mode = 'pull' AND repo_ref IS NOT NULL
 `
@@ -266,6 +297,11 @@ func (q *Queries) ListPullProjects(ctx context.Context) ([]Project, error) {
 			&i.GitCredentialID,
 			&i.LastPullError,
 			&i.LastPullAttemptAt,
+			&i.RemediationGitCredentialID,
+			&i.DefaultAgentProfileID,
+			&i.DefaultBaseBranch,
+			&i.BranchPrefix,
+			&i.OpenPrAsDraft,
 		); err != nil {
 			return nil, err
 		}
@@ -335,24 +371,36 @@ SET
     collection_mode = $5,
     scan_interval_hours = $6,
     stale_after_days = $7,
-    private_package_patterns = $8
+    private_package_patterns = $8,
+    remediation_git_credential_id = $9,
+    default_agent_profile_id = $10,
+    default_base_branch = $11,
+    branch_prefix = $12,
+    open_pr_as_draft = $13
 WHERE id = $1
 RETURNING
     id, organization_id, group_id, name, collection_mode,
     scan_interval_hours, stale_after_days, private_package_patterns,
     repo_ref, last_evaluated_at, created_at, git_credential_id,
-    last_pull_error, last_pull_attempt_at
+    last_pull_error, last_pull_attempt_at,
+    remediation_git_credential_id, default_agent_profile_id,
+    default_base_branch, branch_prefix, open_pr_as_draft
 `
 
 type UpdateProjectParams struct {
-	ID                     uuid.UUID      `json:"id"`
-	Name                   string         `json:"name"`
-	RepoRef                *string        `json:"repo_ref"`
-	GitCredentialID        *uuid.UUID     `json:"git_credential_id"`
-	CollectionMode         CollectionMode `json:"collection_mode"`
-	ScanIntervalHours      int32          `json:"scan_interval_hours"`
-	StaleAfterDays         *int32         `json:"stale_after_days"`
-	PrivatePackagePatterns []string       `json:"private_package_patterns"`
+	ID                         uuid.UUID      `json:"id"`
+	Name                       string         `json:"name"`
+	RepoRef                    *string        `json:"repo_ref"`
+	GitCredentialID            *uuid.UUID     `json:"git_credential_id"`
+	CollectionMode             CollectionMode `json:"collection_mode"`
+	ScanIntervalHours          int32          `json:"scan_interval_hours"`
+	StaleAfterDays             *int32         `json:"stale_after_days"`
+	PrivatePackagePatterns     []string       `json:"private_package_patterns"`
+	RemediationGitCredentialID *uuid.UUID     `json:"remediation_git_credential_id"`
+	DefaultAgentProfileID      *uuid.UUID     `json:"default_agent_profile_id"`
+	DefaultBaseBranch          *string        `json:"default_base_branch"`
+	BranchPrefix               string         `json:"branch_prefix"`
+	OpenPrAsDraft              bool           `json:"open_pr_as_draft"`
 }
 
 func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (Project, error) {
@@ -365,6 +413,11 @@ func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (P
 		arg.ScanIntervalHours,
 		arg.StaleAfterDays,
 		arg.PrivatePackagePatterns,
+		arg.RemediationGitCredentialID,
+		arg.DefaultAgentProfileID,
+		arg.DefaultBaseBranch,
+		arg.BranchPrefix,
+		arg.OpenPrAsDraft,
 	)
 	var i Project
 	err := row.Scan(
@@ -382,6 +435,11 @@ func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (P
 		&i.GitCredentialID,
 		&i.LastPullError,
 		&i.LastPullAttemptAt,
+		&i.RemediationGitCredentialID,
+		&i.DefaultAgentProfileID,
+		&i.DefaultBaseBranch,
+		&i.BranchPrefix,
+		&i.OpenPrAsDraft,
 	)
 	return i, err
 }

@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -16,22 +18,69 @@ import (
 	"warden/api/internal/store/sqlc"
 )
 
+var branchPrefixPattern = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
+
+func validateGitBranchName(raw *string) (*string, bool) {
+	if raw == nil {
+		return nil, true
+	}
+	trimmed := strings.TrimSpace(*raw)
+	if trimmed == "" {
+		return nil, true
+	}
+	if len(trimmed) > 120 {
+		return nil, false
+	}
+	if strings.HasPrefix(trimmed, "-") || strings.HasPrefix(trimmed, "/") || strings.HasSuffix(trimmed, "/") ||
+		strings.HasSuffix(trimmed, ".") || strings.HasSuffix(trimmed, ".lock") ||
+		strings.Contains(trimmed, "..") || strings.Contains(trimmed, "//") || strings.Contains(trimmed, "@{") ||
+		strings.ContainsAny(trimmed, " \t\r\n~^:?*[\\") {
+		return nil, false
+	}
+	for _, r := range trimmed {
+		if unicode.IsControl(r) {
+			return nil, false
+		}
+	}
+	return &trimmed, true
+}
+
+func validateBranchPrefix(raw string) (string, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if len(trimmed) < 1 || len(trimmed) > 60 {
+		return "", false
+	}
+	if !branchPrefixPattern.MatchString(trimmed) {
+		return "", false
+	}
+	if strings.HasPrefix(trimmed, "-") || strings.HasPrefix(trimmed, "/") || strings.HasPrefix(trimmed, ".") ||
+		strings.Contains(trimmed, "..") || strings.Contains(trimmed, "//") || strings.HasSuffix(trimmed, ".lock") {
+		return "", false
+	}
+	return trimmed, true
+}
+
 type projectDTO struct {
-	ID                     uuid.UUID           `json:"id"`
-	OrganizationID         uuid.UUID           `json:"organizationId"`
-	GroupID                uuid.UUID           `json:"groupId"`
-	Name                   string              `json:"name"`
-	CollectionMode         sqlc.CollectionMode `json:"collectionMode"`
-	ScanIntervalHours      int32               `json:"scanIntervalHours"`
-	StaleAfterDays         *int32              `json:"staleAfterDays"`
-	PrivatePackagePatterns []string            `json:"privatePackagePatterns"`
-	RepoRef                *string             `json:"repoRef"`
-	GitCredentialID        *uuid.UUID          `json:"gitCredentialId"`
-	LastEvaluatedAt        *time.Time          `json:"lastEvaluatedAt"`
-	LastPullError          *string             `json:"lastPullError"`
-	LastPullAttemptAt      *time.Time          `json:"lastPullAttemptAt"`
-	CreatedAt              time.Time           `json:"createdAt"`
-	GroupName              string              `json:"groupName,omitempty"`
+	ID                         uuid.UUID           `json:"id"`
+	OrganizationID             uuid.UUID           `json:"organizationId"`
+	GroupID                    uuid.UUID           `json:"groupId"`
+	Name                       string              `json:"name"`
+	CollectionMode             sqlc.CollectionMode `json:"collectionMode"`
+	ScanIntervalHours          int32               `json:"scanIntervalHours"`
+	StaleAfterDays             *int32              `json:"staleAfterDays"`
+	PrivatePackagePatterns     []string            `json:"privatePackagePatterns"`
+	RepoRef                    *string             `json:"repoRef"`
+	GitCredentialID            *uuid.UUID          `json:"gitCredentialId"`
+	RemediationGitCredentialID *uuid.UUID          `json:"remediationGitCredentialId"`
+	DefaultAgentProfileID      *uuid.UUID          `json:"defaultAgentProfileId"`
+	DefaultBaseBranch          *string             `json:"defaultBaseBranch"`
+	BranchPrefix               string              `json:"branchPrefix"`
+	OpenPrAsDraft              bool                `json:"openPrAsDraft"`
+	LastEvaluatedAt            *time.Time          `json:"lastEvaluatedAt"`
+	LastPullError              *string             `json:"lastPullError"`
+	LastPullAttemptAt          *time.Time          `json:"lastPullAttemptAt"`
+	CreatedAt                  time.Time           `json:"createdAt"`
+	GroupName                  string              `json:"groupName,omitempty"`
 }
 
 type snapshotSummaryDTO struct {
@@ -73,21 +122,26 @@ func toProjectDTO(p sqlc.Project, groupName string) projectDTO {
 		patterns = []string{}
 	}
 	return projectDTO{
-		ID:                     p.ID,
-		OrganizationID:         p.OrganizationID,
-		GroupID:                p.GroupID,
-		Name:                   p.Name,
-		CollectionMode:         p.CollectionMode,
-		ScanIntervalHours:      p.ScanIntervalHours,
-		StaleAfterDays:         p.StaleAfterDays,
-		PrivatePackagePatterns: patterns,
-		RepoRef:                p.RepoRef,
-		GitCredentialID:        p.GitCredentialID,
-		LastEvaluatedAt:        p.LastEvaluatedAt,
-		LastPullError:          p.LastPullError,
-		LastPullAttemptAt:      p.LastPullAttemptAt,
-		CreatedAt:              p.CreatedAt,
-		GroupName:              groupName,
+		ID:                         p.ID,
+		OrganizationID:             p.OrganizationID,
+		GroupID:                    p.GroupID,
+		Name:                       p.Name,
+		CollectionMode:             p.CollectionMode,
+		ScanIntervalHours:          p.ScanIntervalHours,
+		StaleAfterDays:             p.StaleAfterDays,
+		PrivatePackagePatterns:     patterns,
+		RepoRef:                    p.RepoRef,
+		GitCredentialID:            p.GitCredentialID,
+		RemediationGitCredentialID: p.RemediationGitCredentialID,
+		DefaultAgentProfileID:      p.DefaultAgentProfileID,
+		DefaultBaseBranch:          p.DefaultBaseBranch,
+		BranchPrefix:               p.BranchPrefix,
+		OpenPrAsDraft:              p.OpenPrAsDraft,
+		LastEvaluatedAt:            p.LastEvaluatedAt,
+		LastPullError:              p.LastPullError,
+		LastPullAttemptAt:          p.LastPullAttemptAt,
+		CreatedAt:                  p.CreatedAt,
+		GroupName:                  groupName,
 	}
 }
 
@@ -122,21 +176,26 @@ func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
 			patterns = []string{}
 		}
 		dto := projectDTO{
-			ID:                     row.ID,
-			OrganizationID:         row.OrganizationID,
-			GroupID:                row.GroupID,
-			Name:                   row.Name,
-			CollectionMode:         row.CollectionMode,
-			ScanIntervalHours:      row.ScanIntervalHours,
-			StaleAfterDays:         row.StaleAfterDays,
-			PrivatePackagePatterns: patterns,
-			RepoRef:                row.RepoRef,
-			GitCredentialID:        row.GitCredentialID,
-			LastEvaluatedAt:        row.LastEvaluatedAt,
-			LastPullError:          row.LastPullError,
-			LastPullAttemptAt:      row.LastPullAttemptAt,
-			CreatedAt:              row.CreatedAt,
-			GroupName:              row.GroupName,
+			ID:                         row.ID,
+			OrganizationID:             row.OrganizationID,
+			GroupID:                    row.GroupID,
+			Name:                       row.Name,
+			CollectionMode:             row.CollectionMode,
+			ScanIntervalHours:          row.ScanIntervalHours,
+			StaleAfterDays:             row.StaleAfterDays,
+			PrivatePackagePatterns:     patterns,
+			RepoRef:                    row.RepoRef,
+			GitCredentialID:            row.GitCredentialID,
+			RemediationGitCredentialID: row.RemediationGitCredentialID,
+			DefaultAgentProfileID:      row.DefaultAgentProfileID,
+			DefaultBaseBranch:          row.DefaultBaseBranch,
+			BranchPrefix:               row.BranchPrefix,
+			OpenPrAsDraft:              row.OpenPrAsDraft,
+			LastEvaluatedAt:            row.LastEvaluatedAt,
+			LastPullError:              row.LastPullError,
+			LastPullAttemptAt:          row.LastPullAttemptAt,
+			CreatedAt:                  row.CreatedAt,
+			GroupName:                  row.GroupName,
 		}
 
 		var latestSnap *snapshotSummaryDTO
@@ -426,13 +485,18 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var body struct {
-		Name                   *string                `json:"name"`
-		RepoRef                optionalNullableString `json:"repoRef"`
-		GitCredentialID        optionalNullableString `json:"gitCredentialId"`
-		CollectionMode         *string                `json:"collectionMode"`
-		ScanIntervalHours      *int32                 `json:"scanIntervalHours"`
-		StaleAfterDays         *int32                 `json:"staleAfterDays"`
-		PrivatePackagePatterns *[]string              `json:"privatePackagePatterns"`
+		Name                       *string                `json:"name"`
+		RepoRef                    optionalNullableString `json:"repoRef"`
+		GitCredentialID            optionalNullableString `json:"gitCredentialId"`
+		RemediationGitCredentialID optionalNullableString `json:"remediationGitCredentialId"`
+		DefaultAgentProfileID      optionalNullableString `json:"defaultAgentProfileId"`
+		DefaultBaseBranch          optionalNullableString `json:"defaultBaseBranch"`
+		BranchPrefix               *string                `json:"branchPrefix"`
+		OpenPrAsDraft              *bool                  `json:"openPrAsDraft"`
+		CollectionMode             *string                `json:"collectionMode"`
+		ScanIntervalHours          *int32                 `json:"scanIntervalHours"`
+		StaleAfterDays             *int32                 `json:"staleAfterDays"`
+		PrivatePackagePatterns     *[]string              `json:"privatePackagePatterns"`
 	}
 	if err := decodeJSON(r, &body, false); err != nil {
 		writeError(w, http.StatusBadRequest, "Payload inválido")
@@ -552,15 +616,100 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	remediationGitCredentialID := current.RemediationGitCredentialID
+	if body.RemediationGitCredentialID.Set {
+		if body.RemediationGitCredentialID.Value == nil || strings.TrimSpace(*body.RemediationGitCredentialID.Value) == "" {
+			remediationGitCredentialID = nil
+		} else {
+			cid, err := uuid.Parse(strings.TrimSpace(*body.RemediationGitCredentialID.Value))
+			if err != nil {
+				writeError(w, http.StatusBadRequest, "Invalid remediation Git credential")
+				return
+			}
+			cred, err := s.store.Queries.GetGitCredentialByIDAndOrg(ctx, sqlc.GetGitCredentialByIDAndOrgParams{
+				ID:             cid,
+				OrganizationID: current.OrganizationID,
+			})
+			if errors.Is(err, pgx.ErrNoRows) {
+				writeError(w, http.StatusBadRequest, "Remediation Git credential not found")
+				return
+			}
+			if err != nil {
+				s.logger.Error("get remediation git credential", "error", err)
+				writeError(w, http.StatusInternalServerError, "Erro ao atualizar projeto")
+				return
+			}
+			if cred.AccessScope != sqlc.GitAccessScopeReadWrite {
+				writeError(w, http.StatusBadRequest, "Remediation Git credential must have read_write access scope")
+				return
+			}
+			remediationGitCredentialID = &cid
+		}
+	}
+
+	defaultAgentProfileID := current.DefaultAgentProfileID
+	if body.DefaultAgentProfileID.Set {
+		if body.DefaultAgentProfileID.Value == nil || strings.TrimSpace(*body.DefaultAgentProfileID.Value) == "" {
+			defaultAgentProfileID = nil
+		} else {
+			aid, err := uuid.Parse(strings.TrimSpace(*body.DefaultAgentProfileID.Value))
+			if err != nil {
+				writeError(w, http.StatusBadRequest, "Invalid coding agent profile")
+				return
+			}
+			if _, err := s.store.Queries.GetAgentProfileByIDAndOrg(ctx, sqlc.GetAgentProfileByIDAndOrgParams{
+				ID:             aid,
+				OrganizationID: current.OrganizationID,
+			}); errors.Is(err, pgx.ErrNoRows) {
+				writeError(w, http.StatusBadRequest, "Coding agent profile not found")
+				return
+			} else if err != nil {
+				s.logger.Error("get agent profile", "error", err)
+				writeError(w, http.StatusInternalServerError, "Erro ao atualizar projeto")
+				return
+			}
+			defaultAgentProfileID = &aid
+		}
+	}
+
+	defaultBaseBranch := current.DefaultBaseBranch
+	if body.DefaultBaseBranch.Set {
+		valid, ok := validateGitBranchName(body.DefaultBaseBranch.Value)
+		if !ok {
+			writeError(w, http.StatusBadRequest, "Invalid base branch name")
+			return
+		}
+		defaultBaseBranch = valid
+	}
+
+	branchPrefix := current.BranchPrefix
+	if body.BranchPrefix != nil {
+		valid, ok := validateBranchPrefix(*body.BranchPrefix)
+		if !ok {
+			writeError(w, http.StatusBadRequest, "Invalid branch prefix")
+			return
+		}
+		branchPrefix = valid
+	}
+
+	openPrAsDraft := current.OpenPrAsDraft
+	if body.OpenPrAsDraft != nil {
+		openPrAsDraft = *body.OpenPrAsDraft
+	}
 	updated, err := s.store.Queries.UpdateProject(ctx, sqlc.UpdateProjectParams{
-		ID:                     id,
-		Name:                   name,
-		RepoRef:                repoRef,
-		GitCredentialID:        gitCredentialID,
-		CollectionMode:         mode,
-		ScanIntervalHours:      interval,
-		StaleAfterDays:         stale,
-		PrivatePackagePatterns: patterns,
+		ID:                         id,
+		Name:                       name,
+		RepoRef:                    repoRef,
+		GitCredentialID:            gitCredentialID,
+		CollectionMode:             mode,
+		ScanIntervalHours:          interval,
+		StaleAfterDays:             stale,
+		PrivatePackagePatterns:     patterns,
+		RemediationGitCredentialID: remediationGitCredentialID,
+		DefaultAgentProfileID:      defaultAgentProfileID,
+		DefaultBaseBranch:          defaultBaseBranch,
+		BranchPrefix:               branchPrefix,
+		OpenPrAsDraft:              openPrAsDraft,
 	})
 	if err != nil {
 		s.logger.Error("atualizar projeto", "error", err)

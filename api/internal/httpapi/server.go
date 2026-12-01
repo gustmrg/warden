@@ -113,6 +113,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PATCH /api/v1/git-credentials/{id}", s.requireAuth(s.handleUpdateGitCredential))
 	mux.HandleFunc("DELETE /api/v1/git-credentials/{id}", s.requireAuth(s.handleDeleteGitCredential))
 
+	// Coding agent profiles
+	mux.HandleFunc("GET /api/v1/agent-profiles", s.requireAuth(s.handleListAgentProfiles))
+	mux.HandleFunc("POST /api/v1/agent-profiles", s.requireAuth(s.handleCreateAgentProfile))
+	mux.HandleFunc("PATCH /api/v1/agent-profiles/{id}", s.requireAuth(s.handleUpdateAgentProfile))
+	mux.HandleFunc("DELETE /api/v1/agent-profiles/{id}", s.requireAuth(s.handleDeleteAgentProfile))
+
 	// Alerts
 	mux.HandleFunc("GET /api/v1/alert-channels", s.requireAuth(s.handleListAlertChannels))
 	mux.HandleFunc("POST /api/v1/alert-channels", s.requireAuth(s.handleCreateAlertChannel))

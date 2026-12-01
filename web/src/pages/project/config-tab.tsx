@@ -23,6 +23,7 @@ import { formatDateTime } from '@/lib/dates'
 import { copyToClipboard } from '@/lib/remediation'
 import { useSession } from '@/providers/session'
 import { ProjectAlertsSection } from '@/pages/project/alerts-section'
+import { ProjectRemediationSection } from '@/pages/project/remediation-section'
 import type { CollectMode, GitCredential, Project, ProjectToken } from '@/types/domain'
 
 interface ConfigForm {
@@ -324,6 +325,8 @@ export function ConfigTab({ project: p }: { project: Project }) {
           </div>
         </form>
       </PaddedCard>
+
+      <ProjectRemediationSection key={p.id} project={p} gitCredentials={gitCredentials} />
 
       <ProjectAlertsSection project={p} />
 

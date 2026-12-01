@@ -14,13 +14,14 @@ import (
 )
 
 type gitCredentialDTO struct {
-	ID           uuid.UUID `json:"id"`
-	Provider     string    `json:"provider"`
-	Name         string    `json:"name"`
-	TokenHint    string    `json:"tokenHint"`
-	ProjectCount int64     `json:"projectCount"`
-	CreatedAt    time.Time `json:"createdAt"`
-	UpdatedAt    time.Time `json:"updatedAt"`
+	ID           uuid.UUID           `json:"id"`
+	Provider     string              `json:"provider"`
+	Name         string              `json:"name"`
+	AccessScope  sqlc.GitAccessScope `json:"accessScope"`
+	TokenHint    string              `json:"tokenHint"`
+	ProjectCount int64               `json:"projectCount"`
+	CreatedAt    time.Time           `json:"createdAt"`
+	UpdatedAt    time.Time           `json:"updatedAt"`
 }
 
 func maskGitToken(token string) string {
@@ -35,6 +36,17 @@ func validateGitToken(token string) bool {
 		return false
 	}
 	return !strings.ContainsAny(token, " \t\r\n")
+}
+
+func parseGitAccessScope(raw string) (sqlc.GitAccessScope, bool) {
+	switch strings.TrimSpace(raw) {
+	case "", string(sqlc.GitAccessScopeRead):
+		return sqlc.GitAccessScopeRead, true
+	case string(sqlc.GitAccessScopeReadWrite):
+		return sqlc.GitAccessScopeReadWrite, true
+	default:
+		return "", false
+	}
 }
 
 func (s *Server) handleListGitCredentials(w http.ResponseWriter, r *http.Request) {
@@ -63,6 +75,7 @@ func (s *Server) handleListGitCredentials(w http.ResponseWriter, r *http.Request
 			ID:           row.ID,
 			Provider:     row.Provider,
 			Name:         row.Name,
+			AccessScope:  row.AccessScope,
 			TokenHint:    row.TokenHint,
 			ProjectCount: row.ProjectCount,
 			CreatedAt:    row.CreatedAt,
@@ -83,9 +96,10 @@ func (s *Server) handleCreateGitCredential(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	var body struct {
-		Name     string `json:"name"`
-		Provider string `json:"provider"`
-		Token    string `json:"token"`
+		Name        string `json:"name"`
+		Provider    string `json:"provider"`
+		AccessScope string `json:"accessScope"`
+		Token       string `json:"token"`
 	}
 	if err := decodeJSON(r, &body, false); err != nil {
 		writeError(w, http.StatusBadRequest, "Payload inválido")
@@ -96,6 +110,11 @@ func (s *Server) handleCreateGitCredential(w http.ResponseWriter, r *http.Reques
 	provider := strings.TrimSpace(body.Provider)
 	if provider == "" {
 		provider = "github"
+	}
+	accessScope, ok := parseGitAccessScope(body.AccessScope)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "Invalid accessScope; use read or read_write")
+		return
 	}
 	token := strings.TrimSpace(body.Token)
 
@@ -135,6 +154,7 @@ func (s *Server) handleCreateGitCredential(w http.ResponseWriter, r *http.Reques
 		OrganizationID: tenant.Organization.ID,
 		Provider:       provider,
 		Name:           name,
+		AccessScope:    accessScope,
 		TokenEncrypted: encrypted,
 		TokenHint:      maskGitToken(token),
 	})
@@ -149,6 +169,7 @@ func (s *Server) handleCreateGitCredential(w http.ResponseWriter, r *http.Reques
 			ID:           created.ID,
 			Provider:     created.Provider,
 			Name:         created.Name,
+			AccessScope:  created.AccessScope,
 			TokenHint:    created.TokenHint,
 			ProjectCount: 0,
 			CreatedAt:    created.CreatedAt,
@@ -169,8 +190,9 @@ func (s *Server) handleUpdateGitCredential(w http.ResponseWriter, r *http.Reques
 	}
 
 	var body struct {
-		Name  *string `json:"name"`
-		Token *string `json:"token"`
+		Name        *string `json:"name"`
+		AccessScope *string `json:"accessScope"`
+		Token       *string `json:"token"`
 	}
 	if err := decodeJSON(r, &body, false); err != nil {
 		writeError(w, http.StatusBadRequest, "Payload inválido")
@@ -199,6 +221,28 @@ func (s *Server) handleUpdateGitCredential(w http.ResponseWriter, r *http.Reques
 		name = trimmed
 	}
 
+	accessScope := current.AccessScope
+	if body.AccessScope != nil {
+		parsed, ok := parseGitAccessScope(*body.AccessScope)
+		if !ok {
+			writeError(w, http.StatusBadRequest, "Invalid accessScope; use read or read_write")
+			return
+		}
+		if current.AccessScope == sqlc.GitAccessScopeReadWrite && parsed == sqlc.GitAccessScopeRead {
+			remCount, err := s.store.Queries.CountProjectsUsingRemediationGitCredential(ctx, &id)
+			if err != nil {
+				s.logger.Error("check remediation credential usage", "error", err)
+				writeError(w, http.StatusInternalServerError, "Failed to update credential")
+				return
+			}
+			if remCount > 0 {
+				writeError(w, http.StatusConflict, fmt.Sprintf("Credential is assigned for PR remediation on %d project(s); unlink it before changing scope to read-only.", remCount))
+				return
+			}
+		}
+		accessScope = parsed
+	}
+
 	tokenEncrypted := current.TokenEncrypted
 	tokenHint := current.TokenHint
 	if body.Token != nil {
@@ -224,6 +268,7 @@ func (s *Server) handleUpdateGitCredential(w http.ResponseWriter, r *http.Reques
 	updated, err := s.store.Queries.UpdateGitCredential(ctx, sqlc.UpdateGitCredentialParams{
 		ID:             id,
 		Name:           name,
+		AccessScope:    accessScope,
 		TokenEncrypted: tokenEncrypted,
 		TokenHint:      tokenHint,
 	})
@@ -244,6 +289,7 @@ func (s *Server) handleUpdateGitCredential(w http.ResponseWriter, r *http.Reques
 			ID:           updated.ID,
 			Provider:     updated.Provider,
 			Name:         updated.Name,
+			AccessScope:  updated.AccessScope,
 			TokenHint:    updated.TokenHint,
 			ProjectCount: count,
 			CreatedAt:    updated.CreatedAt,
