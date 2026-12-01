@@ -102,6 +102,7 @@ func writeRemediationError(w http.ResponseWriter, err error) {
 		errors.Is(err, remediation.ErrRunNotFound):
 		writeError(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, remediation.ErrRunConflict),
+		errors.Is(err, remediation.ErrProjectRunConflict),
 		errors.Is(err, remediation.ErrRunNotCancellable):
 		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, remediation.ErrEncryptionNotReady):
@@ -209,7 +210,7 @@ func (s *Server) handleTriggerRemediation(w http.ResponseWriter, r *http.Request
 		OpenAsDraft:    body.OpenAsDraft,
 	})
 	if err != nil {
-		if !errors.Is(err, remediation.ErrRunConflict) {
+		if !errors.Is(err, remediation.ErrRunConflict) && !errors.Is(err, remediation.ErrProjectRunConflict) {
 			s.logger.Warn("trigger remediation rejected", "projectId", projectID, "error", err)
 		}
 		writeRemediationError(w, err)

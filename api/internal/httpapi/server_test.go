@@ -1146,4 +1146,66 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 	if statusResp.Status != "cancelled" {
 		t.Fatalf("expected cancelled status, got %q", statusResp.Status)
 	}
+
+	// Project-wide run covers every open finding and blocks narrower runs while active
+	triggerRemediation := func(body string) *http.Response {
+		req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/projects/"+createdProj.Project.ID+"/remediations", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := doAuthed(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+
+	resp = triggerRemediation(`{"scopeType":"project"}`)
+	if resp.StatusCode != 202 {
+		t.Fatalf("trigger project remediation failed: %v", resp)
+	}
+	var projRun struct {
+		Run struct {
+			ID             string   `json:"id"`
+			ScopeType      string   `json:"scopeType"`
+			PackageKey     string   `json:"packageKey"`
+			BranchName     string   `json:"branchName"`
+			PromptSnapshot string   `json:"promptSnapshot"`
+			FindingIDs     []string `json:"findingIds"`
+		} `json:"run"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&projRun); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if projRun.Run.ScopeType != "project" || projRun.Run.PackageKey != "*" ||
+		!strings.HasPrefix(projRun.Run.BranchName, "sec/fix-all-deps-") ||
+		!strings.Contains(projRun.Run.PromptSnapshot, "CVE-2026-9999") || len(projRun.Run.FindingIDs) == 0 {
+		t.Fatalf("unexpected project remediation run: %+v", projRun.Run)
+	}
+
+	for _, body := range []string{`{"scopeType":"project"}`, `{"scopeType":"package","findingId":"` + findingID + `"}`} {
+		resp = triggerRemediation(body)
+		resp.Body.Close()
+		if resp.StatusCode != 409 {
+			t.Fatalf("expected 409 while a project run is active for %s, got %d", body, resp.StatusCode)
+		}
+	}
+
+	cancelProjReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/remediations/"+projRun.Run.ID+"/cancel", nil)
+	resp, err = doAuthed(cancelProjReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("cancel project remediation failed: %v %v", resp, err)
+	}
+	resp.Body.Close()
+
+	// An active package run blocks a project-wide run
+	resp = triggerRemediation(`{"scopeType":"package","findingId":"` + findingID + `"}`)
+	resp.Body.Close()
+	if resp.StatusCode != 202 {
+		t.Fatalf("trigger package remediation after project cancel failed: %d", resp.StatusCode)
+	}
+	resp = triggerRemediation(`{"scopeType":"project"}`)
+	resp.Body.Close()
+	if resp.StatusCode != 409 {
+		t.Fatalf("expected 409 for project run while a package run is active, got %d", resp.StatusCode)
+	}
 }

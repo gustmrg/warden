@@ -181,3 +181,12 @@ RETURNING
     scope_type, package_key, status, prompt_snapshot, base_branch, branch_name,
     open_as_draft, workspace_path, commit_sha, pr_url, pr_number,
     summary, error_message, log_tail, started_at, finished_at, created_at, updated_at;
+
+-- name: HasActiveRemediationScopeConflict :one
+SELECT EXISTS (
+    SELECT 1
+    FROM remediation_run
+    WHERE project_id = $1
+      AND status IN ('queued', 'cloning', 'running', 'verifying', 'opening_pr')
+      AND (scope_type = 'project' OR sqlc.arg(project_scope)::boolean)
+) AS conflict;

@@ -298,6 +298,28 @@ func (q *Queries) GetRemediationRunDetailByID(ctx context.Context, id uuid.UUID)
 	return i, err
 }
 
+const hasActiveRemediationScopeConflict = `-- name: HasActiveRemediationScopeConflict :one
+SELECT EXISTS (
+    SELECT 1
+    FROM remediation_run
+    WHERE project_id = $1
+      AND status IN ('queued', 'cloning', 'running', 'verifying', 'opening_pr')
+      AND (scope_type = 'project' OR $2::boolean)
+) AS conflict
+`
+
+type HasActiveRemediationScopeConflictParams struct {
+	ProjectID    uuid.UUID `json:"project_id"`
+	ProjectScope bool      `json:"project_scope"`
+}
+
+func (q *Queries) HasActiveRemediationScopeConflict(ctx context.Context, arg HasActiveRemediationScopeConflictParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasActiveRemediationScopeConflict, arg.ProjectID, arg.ProjectScope)
+	var conflict bool
+	err := row.Scan(&conflict)
+	return conflict, err
+}
+
 const listEnrichedOpenFindingsForRemediation = `-- name: ListEnrichedOpenFindingsForRemediation :many
 WITH latest_snapshot AS (
     SELECT id
