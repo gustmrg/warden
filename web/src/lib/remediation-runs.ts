@@ -1,0 +1,21 @@
+import type { TagTone } from '@/components/tags'
+import type { RemediationRun, RemediationStatus } from '@/types/domain'
+
+export const ACTIVE_STATUSES = new Set<RemediationStatus>(['queued', 'cloning', 'running', 'verifying', 'opening_pr'])
+
+export const STATUS_META: Record<RemediationStatus, { label: string; tone: TagTone }> = {
+  queued: { label: 'Queued', tone: 'info' },
+  cloning: { label: 'Cloning repo', tone: 'info' },
+  running: { label: 'Agent running', tone: 'info' },
+  verifying: { label: 'Verifying fix', tone: 'info' },
+  opening_pr: { label: 'Opening PR', tone: 'info' },
+  succeeded: { label: 'PR opened', tone: 'ok' },
+  failed: { label: 'Failed', tone: 'danger' },
+  cancelled: { label: 'Cancelled', tone: 'muted' },
+}
+
+export function runScopeLabel(run: RemediationRun): string {
+  if (run.scopeType === 'project') return 'All packages'
+  const sep = run.packageKey.indexOf(':')
+  return sep >= 0 ? run.packageKey.slice(sep + 1) : run.packageKey
+}

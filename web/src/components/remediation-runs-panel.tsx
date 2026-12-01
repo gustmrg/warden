@@ -2,33 +2,14 @@ import { useEffect, useState } from 'react'
 import { ExternalLinkIcon, FileTextIcon, GitPullRequestIcon, XCircleIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Spinner } from '@/components/ui/spinner'
 import { ListCard, Mono, Muted, Row, RowSide, RowTitle, SectionTitle } from '@/components/page'
-import { Tag, type TagTone } from '@/components/tags'
-import { cancelRemediationApi, fetchRemediationDetailApi, fetchRemediationsApi } from '@/lib/api'
+import { RemediationRunDetailsDialog, RemediationRunStatusTag } from '@/components/remediation-run-details'
+import { cancelRemediationApi, fetchRemediationsApi } from '@/lib/api'
+import { ACTIVE_STATUSES, runScopeLabel } from '@/lib/remediation-runs'
 import { formatDateTime } from '@/lib/dates'
 import { useSession } from '@/providers/session'
-import type { RemediationRun, RemediationStatus } from '@/types/domain'
-
-const ACTIVE_STATUSES = new Set<RemediationStatus>(['queued', 'cloning', 'running', 'verifying', 'opening_pr'])
-
-const STATUS_META: Record<RemediationStatus, { label: string; tone: TagTone }> = {
-  queued: { label: 'Queued', tone: 'info' },
-  cloning: { label: 'Cloning repo', tone: 'info' },
-  running: { label: 'Agent running', tone: 'info' },
-  verifying: { label: 'Verifying fix', tone: 'info' },
-  opening_pr: { label: 'Opening PR', tone: 'info' },
-  succeeded: { label: 'PR opened', tone: 'ok' },
-  failed: { label: 'Failed', tone: 'danger' },
-  cancelled: { label: 'Cancelled', tone: 'muted' },
-}
-
-function runScopeLabel(run: RemediationRun): string {
-  if (run.scopeType === 'project') return 'All packages'
-  const sep = run.packageKey.indexOf(':')
-  return sep >= 0 ? run.packageKey.slice(sep + 1) : run.packageKey
-}
+import type { RemediationRun } from '@/types/domain'
 
 export function RemediationRunsPanel({
   filter,
@@ -43,7 +24,6 @@ export function RemediationRunsPanel({
   const [runs, setRuns] = useState<RemediationRun[]>([])
   const [cancellingId, setCancellingId] = useState<string | null>(null)
   const [detailRun, setDetailRun] = useState<RemediationRun | null>(null)
-  const [loadingDetail, setLoadingDetail] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -93,19 +73,6 @@ export function RemediationRunsPanel({
     }
   }
 
-  const openDetails = async (run: RemediationRun) => {
-    setDetailRun(run)
-    setLoadingDetail(true)
-    try {
-      const full = await fetchRemediationDetailApi(run.id)
-      setDetailRun(full)
-    } catch {
-      // keep summary version already in state
-    } finally {
-      setLoadingDetail(false)
-    }
-  }
-
   if (runs.length === 0) return null
 
   return (
@@ -113,16 +80,12 @@ export function RemediationRunsPanel({
       <SectionTitle>Automated remediation runs</SectionTitle>
       <ListCard>
         {runs.map((run) => {
-          const meta = STATUS_META[run.status]
           const active = ACTIVE_STATUSES.has(run.status)
           return (
             <Row key={run.id}>
               <div className="min-w-0 flex-1">
                 <RowTitle className="flex flex-wrap items-center gap-1.5">
-                  <Tag tone={meta.tone} className="inline-flex items-center gap-1">
-                    {active && <Spinner className="size-3" />}
-                    {meta.label}
-                  </Tag>
+                  <RemediationRunStatusTag status={run.status} />
                   <span>{run.agentProfileName ?? 'Coding agent'}</span>
                   <span className="text-xs font-normal text-muted-foreground">· {runScopeLabel(run)}</span>
                   <Mono className="text-xs font-normal text-muted-foreground">{run.branchName}</Mono>
@@ -151,7 +114,7 @@ export function RemediationRunsPanel({
                     </a>
                   </Button>
                 )}
-                <Button variant="ghost" size="sm" onClick={() => void openDetails(run)}>
+                <Button variant="ghost" size="sm" onClick={() => setDetailRun(run)}>
                   <FileTextIcon className="size-3.5" />
                   Logs
                 </Button>
@@ -172,88 +135,7 @@ export function RemediationRunsPanel({
         })}
       </ListCard>
 
-      <Dialog open={detailRun !== null} onOpenChange={(open) => !open && setDetailRun(null)}>
-        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
-          {detailRun && (
-            <>
-              <DialogHeader>
-                <DialogTitle className="flex flex-wrap items-center gap-2">
-                  <span>Remediation run</span>
-                  <Tag tone={STATUS_META[detailRun.status].tone}>{STATUS_META[detailRun.status].label}</Tag>
-                </DialogTitle>
-                <DialogDescription className="text-[12.5px]">
-                  {detailRun.agentProfileName ?? 'Coding agent'} · branch <Mono>{detailRun.branchName}</Mono>
-                  {detailRun.baseBranch ? (
-                    <>
-                      {' '}
-                      → <Mono>{detailRun.baseBranch}</Mono>
-                    </>
-                  ) : null}
-                </DialogDescription>
-              </DialogHeader>
-
-              <div className="grid gap-3 text-[13px]">
-                {detailRun.workspacePath && (
-                  <div>
-                    <div className="mb-1 text-xs font-medium text-muted-foreground">Workspace</div>
-                    <Mono className="block rounded-md border bg-subtle/40 px-2.5 py-1.5 text-xs break-all">
-                      {detailRun.workspacePath}
-                    </Mono>
-                  </div>
-                )}
-
-                {detailRun.prUrl && (
-                  <div className="flex items-center justify-between gap-2 rounded-md border border-ok-border bg-ok-soft px-3 py-2 text-xs text-ok-text">
-                    <span>Pull request opened successfully.</span>
-                    <a
-                      href={detailRun.prUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 font-semibold underline"
-                    >
-                      {detailRun.prNumber ? `PR #${detailRun.prNumber}` : detailRun.prUrl}
-                      <ExternalLinkIcon className="size-3" />
-                    </a>
-                  </div>
-                )}
-
-                {detailRun.errorMessage && (
-                  <div className="rounded-md border border-danger-border bg-danger-soft px-3 py-2 text-xs text-danger-text">
-                    <b>Error:</b> {detailRun.errorMessage}
-                  </div>
-                )}
-
-                {detailRun.summary && (
-                  <div>
-                    <div className="mb-1 text-xs font-medium text-muted-foreground">Agent summary</div>
-                    <pre className="max-h-48 overflow-auto rounded-md border bg-code p-3 font-mono text-xs whitespace-pre-wrap">
-                      {detailRun.summary}
-                    </pre>
-                  </div>
-                )}
-
-                <div>
-                  <div className="mb-1 flex items-center gap-2 text-xs font-medium text-muted-foreground">
-                    <span>Worker log output</span>
-                    {loadingDetail && <Spinner className="size-3" />}
-                  </div>
-                  {detailRun.logTail ? (
-                    <pre className="max-h-72 overflow-auto rounded-md border bg-code p-3 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap">
-                      {detailRun.logTail}
-                    </pre>
-                  ) : (
-                    <p className="rounded-md border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">
-                      {ACTIVE_STATUSES.has(detailRun.status)
-                        ? 'Waiting for the Warden worker to stream logs…'
-                        : 'No CLI output captured for this run.'}
-                    </p>
-                  )}
-                </div>
-              </div>
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
+      <RemediationRunDetailsDialog run={detailRun} onClose={() => setDetailRun(null)} />
     </>
   )
 }

@@ -1,0 +1,124 @@
+import { useEffect, useState } from 'react'
+import { ExternalLinkIcon } from 'lucide-react'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Spinner } from '@/components/ui/spinner'
+import { Mono } from '@/components/page'
+import { Tag } from '@/components/tags'
+import { fetchRemediationDetailApi } from '@/lib/api'
+import { ACTIVE_STATUSES, STATUS_META, runScopeLabel } from '@/lib/remediation-runs'
+import type { RemediationRun, RemediationStatus } from '@/types/domain'
+
+export function RemediationRunStatusTag({ status }: { status: RemediationStatus }) {
+  const meta = STATUS_META[status]
+  return (
+    <Tag tone={meta.tone} className="inline-flex items-center gap-1">
+      {ACTIVE_STATUSES.has(status) && <Spinner className="size-3" />}
+      {meta.label}
+    </Tag>
+  )
+}
+
+export function RemediationRunDetailsDialog({ run, onClose }: { run: RemediationRun | null; onClose: () => void }) {
+  return (
+    <Dialog open={run !== null} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
+        {run && <RunDetails key={run.id} summary={run} />}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function RunDetails({ summary }: { summary: RemediationRun }) {
+  const [run, setRun] = useState(summary)
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    let active = true
+    fetchRemediationDetailApi(summary.id)
+      .then((full) => {
+        if (active) setRun(full)
+      })
+      .catch(() => {
+        // keep the summary version already shown
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [summary.id])
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle className="flex flex-wrap items-center gap-2">
+          <span>Remediation run</span>
+          <Tag tone={STATUS_META[run.status].tone}>{STATUS_META[run.status].label}</Tag>
+        </DialogTitle>
+        <DialogDescription className="text-[12.5px]">
+          {run.projectName} · {runScopeLabel(run)} · {run.agentProfileName ?? 'Coding agent'} · branch{' '}
+          <Mono>{run.branchName}</Mono>
+          {run.baseBranch ? (
+            <>
+              {' '}
+              → <Mono>{run.baseBranch}</Mono>
+            </>
+          ) : null}
+        </DialogDescription>
+      </DialogHeader>
+
+      <div className="grid gap-3 text-[13px]">
+        {run.workspacePath && (
+          <div>
+            <div className="mb-1 text-xs font-medium text-muted-foreground">Workspace</div>
+            <Mono className="block rounded-md border bg-subtle/40 px-2.5 py-1.5 text-xs break-all">{run.workspacePath}</Mono>
+          </div>
+        )}
+
+        {run.prUrl && (
+          <div className="flex items-center justify-between gap-2 rounded-md border border-ok-border bg-ok-soft px-3 py-2 text-xs text-ok-text">
+            <span>Pull request opened successfully.</span>
+            <a href={run.prUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold underline">
+              {run.prNumber ? `PR #${run.prNumber}` : run.prUrl}
+              <ExternalLinkIcon className="size-3" />
+            </a>
+          </div>
+        )}
+
+        {run.errorMessage && (
+          <div className="rounded-md border border-danger-border bg-danger-soft px-3 py-2 text-xs text-danger-text">
+            <b>Error:</b> {run.errorMessage}
+          </div>
+        )}
+
+        {run.summary && (
+          <div>
+            <div className="mb-1 text-xs font-medium text-muted-foreground">Agent summary</div>
+            <pre className="max-h-48 overflow-auto rounded-md border bg-code p-3 font-mono text-xs whitespace-pre-wrap">
+              {run.summary}
+            </pre>
+          </div>
+        )}
+
+        <div>
+          <div className="mb-1 flex items-center gap-2 text-xs font-medium text-muted-foreground">
+            <span>Worker log output</span>
+            {loading && <Spinner className="size-3" />}
+          </div>
+          {run.logTail ? (
+            <pre className="max-h-72 overflow-auto rounded-md border bg-code p-3 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap">
+              {run.logTail}
+            </pre>
+          ) : (
+            <p className="rounded-md border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">
+              {ACTIVE_STATUSES.has(run.status)
+                ? 'Waiting for the Warden worker to stream logs…'
+                : 'No CLI output captured for this run.'}
+            </p>
+          )}
+        </div>
+      </div>
+    </>
+  )
+}
