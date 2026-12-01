@@ -32,7 +32,16 @@ type PRResult struct {
 	Number int32
 }
 
+// CommitIdentity is the Git author and committer used for remediation commits.
+type CommitIdentity struct {
+	Name  string
+	Email string
+}
+
 type PRCreator interface {
+	// ResolveCommitIdentity returns the identity of the token owner, so commits are attributed
+	// to the same GitHub account that opens the pull request.
+	ResolveCommitIdentity(ctx context.Context, token string) (CommitIdentity, error)
 	CreatePR(ctx context.Context, in CreatePRInput) (PRResult, error)
 }
 
@@ -51,12 +60,71 @@ func NewGitHubPRCreator(httpClient *http.Client) *GitHubPRCreator {
 	}
 }
 
-func (c *GitHubPRCreator) CreatePR(ctx context.Context, in CreatePRInput) (PRResult, error) {
-	baseURL := strings.TrimRight(c.BaseURL, "/")
-	if baseURL == "" {
-		baseURL = defaultGitHubAPIBaseURL
+func (c *GitHubPRCreator) apiBaseURL() string {
+	if baseURL := strings.TrimRight(c.BaseURL, "/"); baseURL != "" {
+		return baseURL
 	}
-	endpoint := fmt.Sprintf("%s/repos/%s/%s/pulls", baseURL, in.Owner, in.Repo)
+	return defaultGitHubAPIBaseURL
+}
+
+func (c *GitHubPRCreator) client() *http.Client {
+	if c.HTTPClient != nil {
+		return c.HTTPClient
+	}
+	return &http.Client{Timeout: 30 * time.Second}
+}
+
+func setGitHubHeaders(req *http.Request, token string) {
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	req.Header.Set("User-Agent", "warden-worker")
+}
+
+func (c *GitHubPRCreator) ResolveCommitIdentity(ctx context.Context, token string) (CommitIdentity, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.apiBaseURL()+"/user", nil)
+	if err != nil {
+		return CommitIdentity{}, err
+	}
+	setGitHubHeaders(req, token)
+
+	resp, err := c.client().Do(req)
+	if err != nil {
+		return CommitIdentity{}, fmt.Errorf("github get user request: %s", SanitizeToken(err.Error(), token))
+	}
+	defer resp.Body.Close()
+
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 32*1024))
+	if resp.StatusCode != http.StatusOK {
+		return CommitIdentity{}, fmt.Errorf("github API returned %d resolving the token owner: %s",
+			resp.StatusCode, SanitizeToken(strings.TrimSpace(string(respBody)), token))
+	}
+
+	var user struct {
+		Login string  `json:"login"`
+		ID    int64   `json:"id"`
+		Name  *string `json:"name"`
+	}
+	if err := json.Unmarshal(respBody, &user); err != nil {
+		return CommitIdentity{}, fmt.Errorf("decode github user response: %w", err)
+	}
+	if user.Login == "" || user.ID == 0 {
+		return CommitIdentity{}, fmt.Errorf("github user response missing login or id")
+	}
+
+	name := user.Login
+	if user.Name != nil && strings.TrimSpace(*user.Name) != "" {
+		name = strings.TrimSpace(*user.Name)
+	}
+	// The ID-based noreply address links the commit to the account without exposing a private email.
+	return CommitIdentity{
+		Name:  name,
+		Email: fmt.Sprintf("%d+%s@users.noreply.github.com", user.ID, user.Login),
+	}, nil
+}
+
+func (c *GitHubPRCreator) CreatePR(ctx context.Context, in CreatePRInput) (PRResult, error) {
+	endpoint := fmt.Sprintf("%s/repos/%s/%s/pulls", c.apiBaseURL(), in.Owner, in.Repo)
 
 	payload := map[string]any{
 		"title": in.Title,
@@ -74,17 +142,10 @@ func (c *GitHubPRCreator) CreatePR(ctx context.Context, in CreatePRInput) (PRRes
 	if err != nil {
 		return PRResult{}, err
 	}
-	req.Header.Set("Authorization", "Bearer "+in.Token)
-	req.Header.Set("Accept", "application/vnd.github+json")
+	setGitHubHeaders(req, in.Token)
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	req.Header.Set("User-Agent", "warden-worker")
 
-	httpClient := c.HTTPClient
-	if httpClient == nil {
-		httpClient = &http.Client{Timeout: 30 * time.Second}
-	}
-	resp, err := httpClient.Do(req)
+	resp, err := c.client().Do(req)
 	if err != nil {
 		return PRResult{}, fmt.Errorf("github create PR request: %s", SanitizeToken(err.Error(), in.Token))
 	}

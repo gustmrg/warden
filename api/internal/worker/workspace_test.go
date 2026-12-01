@@ -91,7 +91,8 @@ func TestExecGitOpsBareWorktreeCommitAndPushLocal(t *testing.T) {
 	}
 
 	// No changes yet -> ErrNoChanges
-	if _, err := gitOps.CommitChanges(ctx, wtDir, "main", "empty"); err != ErrNoChanges {
+	author := CommitIdentity{Name: "Octo Cat", Email: "583231+octocat@users.noreply.github.com"}
+	if _, err := gitOps.CommitChanges(ctx, wtDir, "main", "empty", author); err != ErrNoChanges {
 		t.Fatalf("expected ErrNoChanges, got %v", err)
 	}
 
@@ -100,9 +101,19 @@ func TestExecGitOpsBareWorktreeCommitAndPushLocal(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	sha, err := gitOps.CommitChanges(ctx, wtDir, "main", "fix(deps): bump lodash")
+	sha, err := gitOps.CommitChanges(ctx, wtDir, "main", "fix(deps): bump lodash", author)
 	if err != nil || len(sha) < 7 {
 		t.Fatalf("CommitChanges = (%q, %v)", sha, err)
+	}
+	logCmd := exec.Command("git", "log", "-1", "--format=%an <%ae>|%cn <%ce>")
+	logCmd.Dir = wtDir
+	identity, err := logCmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantIdentity := "Octo Cat <583231+octocat@users.noreply.github.com>"
+	if got := strings.TrimSpace(string(identity)); got != wantIdentity+"|"+wantIdentity {
+		t.Fatalf("commit author|committer = %q, want token owner %q", got, wantIdentity)
 	}
 
 	stats, err := gitOps.DiffNumstat(ctx, wtDir, "main")

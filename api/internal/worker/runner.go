@@ -153,6 +153,12 @@ func (r *Runner) ProcessJob(ctx context.Context, job *remediation.ClaimedJob) {
 		job.BaseBranch = baseBranch
 	}
 
+	author, err := r.PRs.ResolveCommitIdentity(ctx, job.GitHubToken)
+	if err != nil {
+		reportFailure(fmt.Errorf("resolve commit author from GitHub token: %w", err))
+		return
+	}
+
 	if err := r.Git.EnsureBareRepo(ctx, bareRepoDir, job.RepoURL, job.GitHubToken); err != nil {
 		reportFailure(fmt.Errorf("prepare bare repo cache: %w", err))
 		return
@@ -251,7 +257,7 @@ func (r *Runner) ProcessJob(ctx context.Context, job *remediation.ClaimedJob) {
 	report = report.sanitized(job.GitHubToken)
 
 	commitMsg := BuildPRTitle(job)
-	commitSHA, err := r.Git.CommitChanges(ctx, worktreeDir, baseBranch, commitMsg)
+	commitSHA, err := r.Git.CommitChanges(ctx, worktreeDir, baseBranch, commitMsg, author)
 	if err != nil {
 		reportFailure(err)
 		return

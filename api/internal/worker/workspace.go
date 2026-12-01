@@ -76,7 +76,7 @@ type GitOps interface {
 	EnsureBareRepo(ctx context.Context, bareRepoDir, repoURL, token string) error
 	CreateWorktree(ctx context.Context, bareRepoDir, worktreeDir, baseBranch, newBranch string) error
 	RemoveWorktree(ctx context.Context, bareRepoDir, worktreeDir string) error
-	CommitChanges(ctx context.Context, worktreeDir, baseBranch, message string) (commitSHA string, err error)
+	CommitChanges(ctx context.Context, worktreeDir, baseBranch, message string, author CommitIdentity) (commitSHA string, err error)
 	DiffNumstat(ctx context.Context, worktreeDir, baseBranch string) ([]FileStat, error)
 	PushBranch(ctx context.Context, worktreeDir, repoURL, branchName, token string) error
 }
@@ -206,7 +206,7 @@ func (g *ExecGitOps) RemoveWorktree(ctx context.Context, bareRepoDir, worktreeDi
 	return nil
 }
 
-func (g *ExecGitOps) CommitChanges(ctx context.Context, worktreeDir, baseBranch, message string) (string, error) {
+func (g *ExecGitOps) CommitChanges(ctx context.Context, worktreeDir, baseBranch, message string, author CommitIdentity) (string, error) {
 	cmdCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 
@@ -221,8 +221,8 @@ func (g *ExecGitOps) CommitChanges(ctx context.Context, worktreeDir, baseBranch,
 		}
 		if _, err := g.runGit(
 			cmdCtx, worktreeDir, "", "",
-			"-c", "user.name=Warden Bot",
-			"-c", "user.email=warden@users.noreply.github.com",
+			"-c", "user.name="+author.Name,
+			"-c", "user.email="+author.Email,
 			"commit", "-m", message,
 		); err != nil {
 			return "", err

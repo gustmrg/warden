@@ -50,6 +50,7 @@ func (f *fakeAPIClient) GetStatus(_ context.Context, _ uuid.UUID) (sqlc.Remediat
 type fakeGitOps struct {
 	defaultBranch  string
 	commitSHA      string
+	commitAuthor   CommitIdentity
 	commitErr      error
 	pushedBranch   string
 	removedWT      bool
@@ -73,7 +74,8 @@ func (g *fakeGitOps) RemoveWorktree(_ context.Context, _, _ string) error {
 	g.removedWT = true
 	return nil
 }
-func (g *fakeGitOps) CommitChanges(_ context.Context, worktreeDir, _, _ string) (string, error) {
+func (g *fakeGitOps) CommitChanges(_ context.Context, worktreeDir, _, _ string, author CommitIdentity) (string, error) {
+	g.commitAuthor = author
 	_, statErr := os.Stat(filepath.Join(worktreeDir, remediation.ReportFileName))
 	g.reportAtCommit = statErr == nil
 	if g.commitErr != nil {
@@ -103,9 +105,21 @@ func (c *fakeCLIRunner) Run(ctx context.Context, req CLIRunRequest) (CLIRunResul
 }
 
 type fakePRCreator struct {
-	created []CreatePRInput
-	result  PRResult
-	err     error
+	created     []CreatePRInput
+	result      PRResult
+	err         error
+	identity    CommitIdentity
+	identityErr error
+}
+
+func (p *fakePRCreator) ResolveCommitIdentity(_ context.Context, _ string) (CommitIdentity, error) {
+	if p.identityErr != nil {
+		return CommitIdentity{}, p.identityErr
+	}
+	if p.identity == (CommitIdentity{}) {
+		return CommitIdentity{Name: "Token Owner", Email: "1+owner@users.noreply.github.com"}, nil
+	}
+	return p.identity, nil
 }
 
 func (p *fakePRCreator) CreatePR(_ context.Context, in CreatePRInput) (PRResult, error) {
@@ -158,7 +172,8 @@ func TestRunnerProcessJobSuccess(t *testing.T) {
 		},
 	}
 	prs := &fakePRCreator{
-		result: PRResult{URL: "https://github.com/acme/billing-api/pull/99", Number: 99},
+		result:   PRResult{URL: "https://github.com/acme/billing-api/pull/99", Number: 99},
+		identity: CommitIdentity{Name: "Octo Cat", Email: "583231+octocat@users.noreply.github.com"},
 	}
 
 	runner := &Runner{
@@ -174,6 +189,9 @@ func TestRunnerProcessJobSuccess(t *testing.T) {
 
 	if !git.removedWT {
 		t.Fatal("expected worktree to be cleaned up after completion")
+	}
+	if git.commitAuthor != prs.identity {
+		t.Fatalf("expected commit authored by token owner %+v, got %+v", prs.identity, git.commitAuthor)
 	}
 	if git.pushedBranch != job.BranchName {
 		t.Fatalf("expected pushedBranch=%q, got %q", job.BranchName, git.pushedBranch)
@@ -225,6 +243,30 @@ func TestRunnerProcessJobBuildsPRBodyFromAgentReport(t *testing.T) {
 	last := api.updates[len(api.updates)-1]
 	if last.Summary == nil || *last.Summary != "Pins lodash to 4.17.21." {
 		t.Fatalf("expected run summary from the agent report, got %v", last.Summary)
+	}
+}
+
+func TestRunnerProcessJobFailsBeforeCloneWhenTokenOwnerUnknown(t *testing.T) {
+	job := sampleJob()
+	api := &fakeAPIClient{}
+	git := &fakeGitOps{}
+	cli := &fakeCLIRunner{
+		fn: func(_ context.Context, _ CLIRunRequest) (CLIRunResult, error) {
+			t.Fatal("agent CLI must not run without a commit identity")
+			return CLIRunResult{}, nil
+		},
+	}
+	prs := &fakePRCreator{identityErr: errors.New("github API returned 401: Bad credentials")}
+
+	runner := &Runner{Client: api, Git: git, CLI: cli, PRs: prs, WorkspaceDir: t.TempDir()}
+	runner.ProcessJob(context.Background(), job)
+
+	if git.ensuredRepo {
+		t.Fatal("expected no clone when the token owner cannot be resolved")
+	}
+	last := api.updates[len(api.updates)-1]
+	if last.Status != sqlc.RemediationStatusFailed || last.ErrorMessage == nil || !strings.Contains(*last.ErrorMessage, "401") {
+		t.Fatalf("unexpected final update: %+v", last)
 	}
 }
 

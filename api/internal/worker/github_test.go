@@ -200,3 +200,52 @@ func TestReadAgentReportRemovesFile(t *testing.T) {
 		t.Fatalf("missing report should return (nil, nil), got (%+v, %v)", report, err)
 	}
 }
+
+func TestGitHubPRCreatorResolveCommitIdentity(t *testing.T) {
+	cases := []struct {
+		name     string
+		response string
+		want     CommitIdentity
+	}{
+		{"uses profile name", `{"login":"octocat","id":583231,"name":"Octo Cat"}`, CommitIdentity{Name: "Octo Cat", Email: "583231+octocat@users.noreply.github.com"}},
+		{"falls back to login", `{"login":"octocat","id":583231,"name":null}`, CommitIdentity{Name: "octocat", Email: "583231+octocat@users.noreply.github.com"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var gotAuth, gotPath string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				gotAuth = r.Header.Get("Authorization")
+				gotPath = r.URL.Path
+				_, _ = w.Write([]byte(tc.response))
+			}))
+			defer srv.Close()
+
+			creator := &GitHubPRCreator{HTTPClient: srv.Client(), BaseURL: srv.URL}
+			got, err := creator.ResolveCommitIdentity(context.Background(), "github_pat_owner")
+			if err != nil {
+				t.Fatalf("ResolveCommitIdentity failed: %v", err)
+			}
+			if gotPath != "/user" || gotAuth != "Bearer github_pat_owner" {
+				t.Fatalf("unexpected request: path=%q auth=%q", gotPath, gotAuth)
+			}
+			if got != tc.want {
+				t.Fatalf("got %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestGitHubPRCreatorResolveCommitIdentityRedactsTokenOnError(t *testing.T) {
+	token := "github_pat_identity_secret_4242"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"message":"Bad credentials for ` + token + `"}`))
+	}))
+	defer srv.Close()
+
+	creator := &GitHubPRCreator{HTTPClient: srv.Client(), BaseURL: srv.URL}
+	_, err := creator.ResolveCommitIdentity(context.Background(), token)
+	if err == nil || strings.Contains(err.Error(), token) || !strings.Contains(err.Error(), "401") {
+		t.Fatalf("expected redacted 401 error, got %v", err)
+	}
+}
