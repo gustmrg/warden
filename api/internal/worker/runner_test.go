@@ -51,6 +51,7 @@ type fakeGitOps struct {
 	commitErr     error
 	pushedBranch  string
 	removedWT     bool
+	ensuredRepo   bool
 }
 
 func (g *fakeGitOps) ResolveDefaultBranch(_ context.Context, _, _ string) (string, error) {
@@ -59,7 +60,10 @@ func (g *fakeGitOps) ResolveDefaultBranch(_ context.Context, _, _ string) (strin
 	}
 	return g.defaultBranch, nil
 }
-func (g *fakeGitOps) EnsureBareRepo(_ context.Context, _, _, _ string) error    { return nil }
+func (g *fakeGitOps) EnsureBareRepo(_ context.Context, _, _, _ string) error {
+	g.ensuredRepo = true
+	return nil
+}
 func (g *fakeGitOps) CreateWorktree(_ context.Context, _, _, _, _ string) error { return nil }
 func (g *fakeGitOps) RemoveWorktree(_ context.Context, _, _ string) error {
 	g.removedWT = true
@@ -77,7 +81,12 @@ func (g *fakeGitOps) PushBranch(_ context.Context, _, _, branchName, _ string) e
 }
 
 type fakeCLIRunner struct {
-	fn func(ctx context.Context, req CLIRunRequest) (CLIRunResult, error)
+	fn           func(ctx context.Context, req CLIRunRequest) (CLIRunResult, error)
+	preflightErr error
+}
+
+func (c *fakeCLIRunner) Preflight(_ remediation.ClaimedAgentConfig) error {
+	return c.preflightErr
 }
 
 func (c *fakeCLIRunner) Run(ctx context.Context, req CLIRunRequest) (CLIRunResult, error) {
@@ -265,5 +274,28 @@ func TestRunnerProcessJobRespectsUserCancellation(t *testing.T) {
 		if u.Status == sqlc.RemediationStatusFailed || u.Status == sqlc.RemediationStatusSucceeded {
 			t.Fatalf("cancelled run should not overwrite terminal status with %q", u.Status)
 		}
+	}
+}
+
+func TestRunnerProcessJobFailsBeforeCloneWhenAgentCLIMissing(t *testing.T) {
+	api := &fakeAPIClient{}
+	git := &fakeGitOps{}
+	cli := &fakeCLIRunner{
+		preflightErr: errors.New(`coding agent CLI "claude" is not installed`),
+		fn: func(_ context.Context, _ CLIRunRequest) (CLIRunResult, error) {
+			t.Fatal("agent CLI must not run when preflight fails")
+			return CLIRunResult{}, nil
+		},
+	}
+
+	runner := &Runner{Client: api, Git: git, CLI: cli, PRs: &fakePRCreator{}, WorkspaceDir: t.TempDir()}
+	runner.ProcessJob(context.Background(), sampleJob())
+
+	if git.ensuredRepo {
+		t.Fatal("expected no clone when the agent CLI is missing")
+	}
+	if len(api.updates) != 1 || api.updates[0].Status != sqlc.RemediationStatusFailed ||
+		api.updates[0].ErrorMessage == nil || !strings.Contains(*api.updates[0].ErrorMessage, "not installed") {
+		t.Fatalf("unexpected updates: %+v", api.updates)
 	}
 }

@@ -109,10 +109,23 @@ type CLIRunResult struct {
 }
 
 type CLIRunner interface {
+	// Preflight fails fast when the agent CLI cannot be started on this host.
+	Preflight(agent remediation.ClaimedAgentConfig) error
 	Run(ctx context.Context, req CLIRunRequest) (CLIRunResult, error)
 }
 
 type ExecCLIRunner struct{}
+
+func (r *ExecCLIRunner) Preflight(agent remediation.ClaimedAgentConfig) error {
+	binary, _, err := BuildAgentCommand(agent)
+	if err != nil {
+		return err
+	}
+	if _, err := exec.LookPath(binary); err != nil {
+		return fmt.Errorf("coding agent CLI %q for profile %q is not installed on this worker host or not on PATH", binary, agent.Name)
+	}
+	return nil
+}
 
 type tailBuffer struct {
 	mu  sync.Mutex

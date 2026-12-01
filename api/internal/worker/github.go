@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"warden/api/internal/remediation"
+	"warden/api/internal/store/sqlc"
 )
 
 const defaultGitHubAPIBaseURL = "https://api.github.com"
@@ -132,6 +133,9 @@ func packageDisplayName(packageKey string) string {
 }
 
 func BuildPRTitle(job *remediation.ClaimedJob) string {
+	if job.ScopeType == sqlc.RemediationScopeTypeProject {
+		return fmt.Sprintf("fix(deps): remediate %d vulnerabilities in %s", len(job.FindingIDs), job.ProjectName)
+	}
 	pkg := packageDisplayName(job.PackageKey)
 	if len(job.FindingIDs) > 1 {
 		return fmt.Sprintf("fix(deps): remediate %d vulnerabilities in %s", len(job.FindingIDs), pkg)
@@ -140,7 +144,10 @@ func BuildPRTitle(job *remediation.ClaimedJob) string {
 }
 
 func BuildPRBody(job *remediation.ClaimedJob, summary, trivyNote string) string {
-	pkg := packageDisplayName(job.PackageKey)
+	pkg := "`" + packageDisplayName(job.PackageKey) + "`"
+	if job.ScopeType == sqlc.RemediationScopeTypeProject {
+		pkg = "All packages with open findings"
+	}
 	lines := []string{
 		"## Automated vulnerability remediation",
 		"",
@@ -149,7 +156,7 @@ func BuildPRBody(job *remediation.ClaimedJob, summary, trivyNote string) string 
 		"| Field | Value |",
 		"| --- | --- |",
 		fmt.Sprintf("| **Project** | %s |", job.ProjectName),
-		fmt.Sprintf("| **Package** | `%s` |", pkg),
+		fmt.Sprintf("| **Package** | %s |", pkg),
 		fmt.Sprintf("| **Scope** | %s (%d finding(s)) |", job.ScopeType, len(job.FindingIDs)),
 		fmt.Sprintf("| **Branch** | `%s` → `%s` |", job.BranchName, job.BaseBranch),
 		fmt.Sprintf("| **Run ID** | `%s` |", job.RunID),

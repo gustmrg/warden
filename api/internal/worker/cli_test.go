@@ -120,3 +120,14 @@ func TestSanitizedAgentEnvStripsWardenSecrets(t *testing.T) {
 		}
 	}
 }
+
+func TestExecCLIRunnerPreflightRejectsMissingBinary(t *testing.T) {
+	err := (&ExecCLIRunner{}).Preflight(remediation.ClaimedAgentConfig{
+		Name:   "Missing agent",
+		Preset: sqlc.AgentPresetCustom,
+		Binary: "warden-missing-agent-cli",
+	})
+	if err == nil || !strings.Contains(err.Error(), "not installed") {
+		t.Fatalf("expected missing binary error, got %v", err)
+	}
+}
