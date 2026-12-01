@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -76,6 +77,7 @@ type GitOps interface {
 	CreateWorktree(ctx context.Context, bareRepoDir, worktreeDir, baseBranch, newBranch string) error
 	RemoveWorktree(ctx context.Context, bareRepoDir, worktreeDir string) error
 	CommitChanges(ctx context.Context, worktreeDir, baseBranch, message string) (commitSHA string, err error)
+	DiffNumstat(ctx context.Context, worktreeDir, baseBranch string) ([]FileStat, error)
 	PushBranch(ctx context.Context, worktreeDir, repoURL, branchName, token string) error
 }
 
@@ -242,6 +244,41 @@ func (g *ExecGitOps) CommitChanges(ctx context.Context, worktreeDir, baseBranch,
 		return "", err
 	}
 	return strings.TrimSpace(shaOut), nil
+}
+
+// FileStat is one file's line counts from `git diff --numstat`. Binary files have no counts.
+type FileStat struct {
+	Path    string
+	Added   int
+	Deleted int
+	Binary  bool
+}
+
+func (g *ExecGitOps) DiffNumstat(ctx context.Context, worktreeDir, baseBranch string) ([]FileStat, error) {
+	cmdCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	baseRef := "refs/remotes/origin/" + strings.TrimSpace(baseBranch)
+	out, err := g.runGit(cmdCtx, worktreeDir, "", "", "diff", "--numstat", baseRef+"..HEAD")
+	if err != nil {
+		return nil, err
+	}
+	var stats []FileStat
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		parts := strings.SplitN(line, "\t", 3)
+		if len(parts) != 3 {
+			continue
+		}
+		st := FileStat{Path: parts[2]}
+		if parts[0] == "-" {
+			st.Binary = true
+		} else {
+			st.Added, _ = strconv.Atoi(parts[0])
+			st.Deleted, _ = strconv.Atoi(parts[1])
+		}
+		stats = append(stats, st)
+	}
+	return stats, nil
 }
 
 func (g *ExecGitOps) PushBranch(ctx context.Context, worktreeDir, repoURL, branchName, token string) error {

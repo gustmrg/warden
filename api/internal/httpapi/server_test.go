@@ -1084,6 +1084,11 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 				Preset         string `json:"preset"`
 				TimeoutSeconds int32  `json:"timeoutSeconds"`
 			} `json:"agent"`
+			Findings []struct {
+				AdvisoryID  string `json:"advisoryId"`
+				PackageName string `json:"packageName"`
+				Version     string `json:"version"`
+			} `json:"findings"`
 		} `json:"job"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&claimed); err != nil {
@@ -1092,7 +1097,8 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 	resp.Body.Close()
 	if claimed.Job.RunID != triggered.Run.ID || claimed.Job.RepoOwner != "org" || claimed.Job.RepoName != "payments-api" ||
 		claimed.Job.GitHubToken != "github_pat_write_1234567890" || claimed.Job.Agent.Binary != "codex" ||
-		claimed.Job.ProjectSlug != "payments-api" || claimed.Job.Agent.TimeoutSeconds != 2700 {
+		claimed.Job.ProjectSlug != "payments-api" || claimed.Job.Agent.TimeoutSeconds != 2700 || len(claimed.Job.Findings) != 1 ||
+		claimed.Job.Findings[0].AdvisoryID != "CVE-2026-9999" || claimed.Job.Findings[0].PackageName != "lodash" {
 		t.Fatalf("unexpected claimed worker job: %+v", claimed.Job)
 	}
 

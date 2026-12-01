@@ -277,6 +277,10 @@ func buildRemediationSteps(eco, pkg, ver string, fix *string, direct bool, via *
 	}
 }
 
+// ReportFileName is the structured report the agent writes at the worktree root. The worker
+// reads it to build the pull request description and deletes it before committing.
+const ReportFileName = ".warden-report.json"
+
 func automationGuidelines(scope string) []string {
 	return []string{
 		"",
@@ -284,7 +288,24 @@ func automationGuidelines(scope string) []string {
 		"- You are running inside an isolated Git worktree prepared by Warden on a dedicated remediation branch.",
 		fmt.Sprintf("- Keep changes minimal and scoped strictly to %s; do not modify unrelated files or CI workflow permissions.", scope),
 		"- Do **not** run `git push` or create a pull request yourself — Warden verifies your changes, pushes the branch, and opens the PR automatically.",
-		"- End your response with a concise summary of what changed, lockfile verification, and the test/build commands you ran.",
+		"",
+		"## Report",
+		fmt.Sprintf("Before you finish, write `%s` at the repository root. Warden reads it to write the pull request description and deletes it before committing. Use valid JSON with this shape, in English:", ReportFileName),
+		"",
+		"```json",
+		"{",
+		`  "summary": "One or two sentences on what changed and why.",`,
+		`  "approach": "How you fixed it, including alternatives you tried and rejected.",`,
+		`  "packages": [{"name": "package-name", "from": "1.0.0", "to": "1.0.1", "status": "fixed", "note": "Optional, required when not fixed."}],`,
+		`  "files": [{"path": "package.json", "summary": "What changed in this file."}],`,
+		`  "checks": [{"command": "npm test", "result": "passed", "details": "Optional, such as test counts or the failure."}],`,
+		`  "followUps": ["Optional work left for a human, such as removing a temporary override."]`,
+		"}",
+		"```",
+		"",
+		"- `packages[].status` is `fixed`, `not_fixed`, or `not_applicable`. List every package from this task.",
+		"- `checks[].result` is `passed`, `failed`, or `skipped`. List every typecheck, build, test, or lockfile command you ran.",
+		"- End your response with the same short summary.",
 	}
 }
 

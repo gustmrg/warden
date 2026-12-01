@@ -243,11 +243,23 @@ func (r *Runner) ProcessJob(ctx context.Context, job *remediation.ClaimedJob) {
 		LogTail: &sanitizedLog,
 	})
 
+	// Read the report before committing: ReadAgentReport deletes the file so it never lands in the PR.
+	report, reportErr := ReadAgentReport(worktreeDir)
+	if reportErr != nil {
+		log.Warn("ignoring invalid agent report", "error", reportErr)
+	}
+	report = report.sanitized(job.GitHubToken)
+
 	commitMsg := BuildPRTitle(job)
 	commitSHA, err := r.Git.CommitChanges(ctx, worktreeDir, baseBranch, commitMsg)
 	if err != nil {
 		reportFailure(err)
 		return
+	}
+
+	fileStats, statErr := r.Git.DiffNumstat(ctx, worktreeDir, baseBranch)
+	if statErr != nil {
+		log.Warn("failed to collect diff stats for the PR description", "error", statErr)
 	}
 
 	trivyNote := ""
@@ -267,6 +279,9 @@ func (r *Runner) ProcessJob(ctx context.Context, job *remediation.ClaimedJob) {
 	}
 
 	prSummary := SanitizeToken(cliRes.Summary, job.GitHubToken)
+	if report != nil && strings.TrimSpace(report.Summary) != "" {
+		prSummary = strings.TrimSpace(report.Summary)
+	}
 	prRes, err := r.PRs.CreatePR(ctx, CreatePRInput{
 		Owner: job.RepoOwner,
 		Repo:  job.RepoName,
@@ -274,7 +289,12 @@ func (r *Runner) ProcessJob(ctx context.Context, job *remediation.ClaimedJob) {
 		Title: BuildPRTitle(job),
 		Head:  job.BranchName,
 		Base:  baseBranch,
-		Body:  BuildPRBody(job, prSummary, trivyNote),
+		Body: BuildPRBody(job, PRBodyInput{
+			Report:      report,
+			Files:       fileStats,
+			TrivyNote:   trivyNote,
+			AgentOutput: SanitizeToken(cliRes.Summary, job.GitHubToken),
+		}),
 		Draft: job.OpenAsDraft,
 	})
 	if err != nil {
