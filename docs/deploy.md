@@ -132,6 +132,10 @@ warden worker \
 
 The worker organizes bare Git caches under `~/.warden/repos/`, creates an isolated Git worktree per run under `~/.warden/workspaces/`, and writes CLI output to `~/.warden/logs/`. Configure write-scoped GitHub credentials and coding agent profiles under **Integrations**, then assign them under **Project → Settings → Automated remediation**.
 
+Before cloning, the worker checks that the profile's CLI binary is on its `PATH`. If it is missing, the run fails right away with a message naming the binary.
+
+A project-wide run (**Projects → Fix**, or **Project → Vulnerabilities → Fix all with agent**) fixes every open finding of the project in one pull request. While it is active, Warden rejects new finding or package runs for that project, and the other way around. The Trivy lockfile check runs only for finding and package runs.
+
 ## Backups
 
 All state is in PostgreSQL: projects, snapshots, findings, the audit trail, token hashes and the encrypted alert webhooks. Keep a copy of `ENCRYPTION_KEY` with the dumps, because the webhooks cannot be decrypted without it. To take a dump:

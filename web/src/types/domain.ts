@@ -67,7 +67,7 @@ export interface AgentProfile {
   updatedAt: string
 }
 
-export type RemediationScopeType = 'finding' | 'package'
+export type RemediationScopeType = 'finding' | 'package' | 'project'
 export type RemediationStatus =
   | 'queued'
   | 'cloning'

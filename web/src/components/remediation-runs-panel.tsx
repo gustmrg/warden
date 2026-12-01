@@ -24,7 +24,21 @@ const STATUS_META: Record<RemediationStatus, { label: string; tone: TagTone }> =
   cancelled: { label: 'Cancelled', tone: 'muted' },
 }
 
-export function RemediationRunsPanel({ findingId, canManage }: { findingId: string; canManage: boolean }) {
+function runScopeLabel(run: RemediationRun): string {
+  if (run.scopeType === 'project') return 'All packages'
+  const sep = run.packageKey.indexOf(':')
+  return sep >= 0 ? run.packageKey.slice(sep + 1) : run.packageKey
+}
+
+export function RemediationRunsPanel({
+  filter,
+  canManage,
+}: {
+  filter: { findingId: string } | { projectId: string }
+  canManage: boolean
+}) {
+  const findingId = 'findingId' in filter ? filter.findingId : undefined
+  const projectId = 'projectId' in filter ? filter.projectId : undefined
   const { remediationTick, notifyRemediationChange } = useSession()
   const [runs, setRuns] = useState<RemediationRun[]>([])
   const [cancellingId, setCancellingId] = useState<string | null>(null)
@@ -33,7 +47,7 @@ export function RemediationRunsPanel({ findingId, canManage }: { findingId: stri
 
   useEffect(() => {
     let active = true
-    fetchRemediationsApi({ findingId, limit: 10 })
+    fetchRemediationsApi({ findingId, projectId, limit: 10 })
       .then((list) => {
         if (active) setRuns(list)
       })
@@ -43,14 +57,14 @@ export function RemediationRunsPanel({ findingId, canManage }: { findingId: stri
     return () => {
       active = false
     }
-  }, [findingId, remediationTick])
+  }, [findingId, projectId, remediationTick])
 
   const hasActive = runs.some((r) => ACTIVE_STATUSES.has(r.status))
   useEffect(() => {
     if (!hasActive) return
     let active = true
     const id = window.setInterval(() => {
-      fetchRemediationsApi({ findingId, limit: 10 })
+      fetchRemediationsApi({ findingId, projectId, limit: 10 })
         .then((list) => {
           if (active) setRuns(list)
         })
@@ -62,7 +76,7 @@ export function RemediationRunsPanel({ findingId, canManage }: { findingId: stri
       active = false
       window.clearInterval(id)
     }
-  }, [hasActive, findingId])
+  }, [hasActive, findingId, projectId])
 
   const handleCancel = async (run: RemediationRun) => {
     setCancellingId(run.id)
@@ -70,7 +84,7 @@ export function RemediationRunsPanel({ findingId, canManage }: { findingId: stri
       await cancelRemediationApi(run.id)
       toast.success('Remediation run cancelled')
       notifyRemediationChange()
-      const list = await fetchRemediationsApi({ findingId, limit: 10 })
+      const list = await fetchRemediationsApi({ findingId, projectId, limit: 10 })
       setRuns(list)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to cancel run')
@@ -110,6 +124,7 @@ export function RemediationRunsPanel({ findingId, canManage }: { findingId: stri
                     {meta.label}
                   </Tag>
                   <span>{run.agentProfileName ?? 'Coding agent'}</span>
+                  <span className="text-xs font-normal text-muted-foreground">· {runScopeLabel(run)}</span>
                   <Mono className="text-xs font-normal text-muted-foreground">{run.branchName}</Mono>
                 </RowTitle>
                 <Muted className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">

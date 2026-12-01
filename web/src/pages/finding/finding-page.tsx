@@ -230,7 +230,7 @@ export function FindingPage() {
         <DecisionSummary finding={f} project={p} canReopen={isMaintainer} onReopen={() => reopen(f.id)} />
       )}
 
-      <RemediationRunsPanel findingId={f.id} canManage={isMaintainer} />
+      <RemediationRunsPanel filter={{ findingId: f.id }} canManage={isMaintainer} />
 
       <SectionTitle>Audit trail</SectionTitle>
       <PaddedCard>

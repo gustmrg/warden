@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
-import { FolderPlusIcon, GitCommitHorizontalIcon, PlusIcon, RefreshCwIcon, SearchIcon } from 'lucide-react'
+import { BotIcon, FolderPlusIcon, GitCommitHorizontalIcon, PlusIcon, RefreshCwIcon, SearchIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -10,6 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { ALL, FilterSelect } from '@/components/filter-select'
 import { Chips, Empty, EmptyState, Mono, Note, PageHeader } from '@/components/page'
 import { NewProjectDialog } from '@/components/new-project-dialog'
+import { RemediationAgentDialog, type RemediationAgentTarget } from '@/components/remediation-agent-dialog'
 import { TablePagination } from '@/components/table-pagination'
 import { KevTag, SeverityTag, Tag } from '@/components/tags'
 import { collectProjectApi } from '@/lib/api'
@@ -22,6 +23,7 @@ const DEFAULT_PAGE_SIZE = 25
 
 interface ProjectRiskSummary {
   open: number
+  packages: Set<string>
   kev: number
   overdue: number
   bySev: Record<Severity, number>
@@ -35,6 +37,7 @@ function buildProjectRiskMap(findings: Finding[]): Map<string, ProjectRiskSummar
     if (!entry) {
       entry = {
         open: 0,
+        packages: new Set(),
         kev: 0,
         overdue: 0,
         bySev: { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 },
@@ -43,6 +46,7 @@ function buildProjectRiskMap(findings: Finding[]): Map<string, ProjectRiskSummar
     }
     const adv = getAdvisory(f.adv)
     entry.open += 1
+    entry.packages.add(`${f.pkg}::${f.ver}`)
     if (adv.kev) entry.kev += 1
     if (isOverdue(f)) entry.overdue += 1
     entry.bySev[adv.sev] += 1
@@ -52,6 +56,7 @@ function buildProjectRiskMap(findings: Finding[]): Map<string, ProjectRiskSummar
 
 const EMPTY_RISK: ProjectRiskSummary = {
   open: 0,
+  packages: new Set(),
   kev: 0,
   overdue: 0,
   bySev: { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 },
@@ -74,6 +79,7 @@ function byProjectRisk(a: Project, b: Project, riskMap: Map<string, ProjectRiskS
 export function ProjectsPage() {
   const { me, groups, projects, myProjects, findings, loading, apiError } = useSession()
   const [creating, setCreating] = useState(false)
+  const [agentTarget, setAgentTarget] = useState<RemediationAgentTarget | null>(null)
   const [params, setParams] = useSearchParams()
   const search = params.get('q') ?? ''
   const groupFilter = params.get('group') ?? ALL
@@ -114,7 +120,9 @@ export function ProjectsPage() {
   const startIdx = (currentPage - 1) * pageSize
   const endIdx = Math.min(startIdx + pageSize, totalItems)
   const pagedProjects = filteredProjects.slice(startIdx, endIdx)
-  const hasQuickActions = pagedProjects.some((p) => p.mode === 'pull' && hasRole(me, p, 'maintainer'))
+  const hasQuickActions = pagedProjects.some(
+    (p) => hasRole(me, p, 'maintainer') && (p.mode === 'pull' || (riskMap.get(p.id)?.open ?? 0) > 0),
+  )
 
   const countText =
     loading || projects.length === 0
@@ -207,7 +215,13 @@ export function ProjectsPage() {
             </TableHeader>
             <TableBody>
               {pagedProjects.map((p) => (
-                <ProjectTableRow key={p.id} project={p} risk={riskMap.get(p.id) ?? EMPTY_RISK} showActionCol={hasQuickActions} />
+                <ProjectTableRow
+                  key={p.id}
+                  project={p}
+                  risk={riskMap.get(p.id) ?? EMPTY_RISK}
+                  showActionCol={hasQuickActions}
+                  onTriggerAgent={setAgentTarget}
+                />
               ))}
             </TableBody>
           </Table>
@@ -224,6 +238,8 @@ export function ProjectsPage() {
           onPageSizeChange={(next) => setParam('pageSize', String(next), String(DEFAULT_PAGE_SIZE))}
         />
       </Card>
+
+      <RemediationAgentDialog target={agentTarget} onClose={() => setAgentTarget(null)} />
     </>
   )
 }
@@ -242,15 +258,19 @@ function ProjectTableRow({
   project: p,
   risk,
   showActionCol,
+  onTriggerAgent,
 }: {
   project: Project
   risk: ProjectRiskSummary
   showActionCol: boolean
+  onTriggerAgent: (target: RemediationAgentTarget) => void
 }) {
   const { me, refresh } = useSession()
   const navigate = useNavigate()
   const [collecting, setCollecting] = useState(false)
-  const canCollect = p.mode === 'pull' && hasRole(me, p, 'maintainer')
+  const isMaintainer = hasRole(me, p, 'maintainer')
+  const canCollect = p.mode === 'pull' && isMaintainer
+  const canFixWithAgent = isMaintainer && risk.open > 0
 
   const handleCollect = async () => {
     setCollecting(true)
@@ -381,7 +401,25 @@ function ProjectTableRow({
         )}
       </TableCell>
       {showActionCol && (
-        <TableCell className="px-2.5 py-3 text-right align-middle" onClick={(e) => e.stopPropagation()}>
+        <TableCell className="px-2.5 py-3 text-right align-middle whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+          {canFixWithAgent && (
+            <Button
+              type="button"
+              size="sm"
+              title={`Run a coding agent to fix all open vulnerabilities in ${p.name} and open one PR`}
+              onClick={() =>
+                onTriggerAgent({
+                  project: p,
+                  scopeType: 'project',
+                  findingCount: risk.open,
+                  packageCount: risk.packages.size,
+                })
+              }
+            >
+              <BotIcon data-icon="inline-start" />
+              Fix
+            </Button>
+          )}
           {canCollect && (
             <Button
               type="button"

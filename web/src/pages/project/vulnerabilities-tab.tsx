@@ -1,18 +1,22 @@
 import { useState } from 'react'
-import { CheckIcon, ChevronDownIcon, SparklesIcon } from 'lucide-react'
+import { BotIcon, CheckIcon, ChevronDownIcon, SparklesIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { FindingRow } from '@/components/finding-row'
 import { Empty, ListCard, SectionTitle } from '@/components/page'
-import { byPriority, getAdvisory } from '@/lib/domain'
+import { RemediationAgentDialog } from '@/components/remediation-agent-dialog'
+import { RemediationRunsPanel } from '@/components/remediation-runs-panel'
+import { byPriority, getAdvisory, hasRole } from '@/lib/domain'
 import { buildProjectBatchPrompt, copyToClipboard, groupFindingsByPackage } from '@/lib/remediation'
 import { useSession } from '@/providers/session'
 import type { Project } from '@/types/domain'
 
 export function VulnerabilitiesTab({ project }: { project: Project }) {
-  const { findings } = useSession()
+  const { me, findings } = useSession()
   const [copied, setCopied] = useState(false)
+  const [agentDialogOpen, setAgentDialogOpen] = useState(false)
+  const isMaintainer = hasRole(me, project, 'maintainer')
   const list = findings.filter((f) => f.project === project.id).sort(byPriority)
   const open = list.filter((f) => f.status === 'open')
   const closed = list.filter((f) => f.status !== 'open')
@@ -46,37 +50,52 @@ export function VulnerabilitiesTab({ project }: { project: Project }) {
             <span className="font-medium text-foreground">{packageCount}</span>{' '}
             {packageCount === 1 ? 'package' : 'packages'}
           </div>
-          <div className="inline-flex items-center">
-            <Button size="sm" variant="outline" className="rounded-r-none" onClick={() => void handleCopyBatch('priority')}>
-              {copied ? <CheckIcon data-icon="inline-start" /> : <SparklesIcon data-icon="inline-start" />}
-              {copied
-                ? 'Copied!'
-                : priorityCount > 0
-                  ? `Copy priority fix prompt (${priorityCount})`
-                  : `Copy fix prompt (${open.length})`}
-            </Button>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button size="sm" variant="outline" aria-label="More batch prompt options" className="rounded-l-none border-l-0 px-2">
-                  <ChevronDownIcon className="size-3.5" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-60">
-                {priorityCount > 0 && (
-                  <DropdownMenuItem onSelect={() => void handleCopyBatch('priority')}>
+          <div className="flex flex-wrap items-center gap-2">
+            {isMaintainer && (
+              <Button
+                size="sm"
+                onClick={() => setAgentDialogOpen(true)}
+                title="Run a coding agent to fix every open vulnerability in one PR"
+              >
+                <BotIcon data-icon="inline-start" />
+                Fix all with agent
+              </Button>
+            )}
+            <div className="inline-flex items-center">
+              <Button size="sm" variant="outline" className="rounded-r-none" onClick={() => void handleCopyBatch('priority')}>
+                {copied ? <CheckIcon data-icon="inline-start" /> : <SparklesIcon data-icon="inline-start" />}
+                {copied
+                  ? 'Copied!'
+                  : priorityCount > 0
+                    ? `Copy priority fix prompt (${priorityCount})`
+                    : `Copy fix prompt (${open.length})`}
+              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button size="sm" variant="outline" aria-label="More batch prompt options" className="rounded-l-none border-l-0 px-2">
+                    <ChevronDownIcon className="size-3.5" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-60">
+                  {priorityCount > 0 && (
+                    <DropdownMenuItem onSelect={() => void handleCopyBatch('priority')}>
+                      <SparklesIcon />
+                      Priority prod (KEV / Critical / High)
+                    </DropdownMenuItem>
+                  )}
+                  <DropdownMenuItem onSelect={() => void handleCopyBatch('all')}>
                     <SparklesIcon />
-                    Priority prod (KEV / Critical / High)
+                    All open vulnerabilities ({open.length})
                   </DropdownMenuItem>
-                )}
-                <DropdownMenuItem onSelect={() => void handleCopyBatch('all')}>
-                  <SparklesIcon />
-                  All open vulnerabilities ({open.length})
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
           </div>
         </div>
       )}
+      <div className="not-empty:mb-4">
+        <RemediationRunsPanel filter={{ projectId: project.id }} canManage={isMaintainer} />
+      </div>
       <ListCard>
         {open.length ? open.map((f) => <FindingRow key={f.id} finding={f} from={from} />) : <Empty>No open vulnerabilities.</Empty>}
       </ListCard>
@@ -90,6 +109,14 @@ export function VulnerabilitiesTab({ project }: { project: Project }) {
           </ListCard>
         </>
       )}
+      <RemediationAgentDialog
+        target={
+          agentDialogOpen
+            ? { project, scopeType: 'project', findingCount: open.length, packageCount }
+            : null
+        }
+        onClose={() => setAgentDialogOpen(false)}
+      />
     </>
   )
 }
