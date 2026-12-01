@@ -130,6 +130,11 @@ func (r *Runner) ProcessJob(ctx context.Context, job *remediation.ClaimedJob) {
 		}
 	}
 
+	if err := r.CLI.Preflight(job.Agent); err != nil {
+		reportFailure(err)
+		return
+	}
+
 	// Report workspace path right away so users can inspect where the run executes.
 	wsPath := worktreeDir
 	_ = r.Client.UpdateProgress(ctx, job.RunID, ProgressPayload{
@@ -246,7 +251,8 @@ func (r *Runner) ProcessJob(ctx context.Context, job *remediation.ClaimedJob) {
 	}
 
 	trivyNote := ""
-	if r.VerifyWithTrivy {
+	// The Trivy check looks up a single package, so it does not apply to project-wide runs.
+	if r.VerifyWithTrivy && job.ScopeType != sqlc.RemediationScopeTypeProject {
 		trivyNote = verifyWorktreeWithTrivy(ctx, worktreeDir, job.PackageKey)
 	}
 

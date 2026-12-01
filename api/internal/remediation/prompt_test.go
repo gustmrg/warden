@@ -140,3 +140,31 @@ func TestBuildFindingPromptDirectAndTransitive(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildProjectPromptGroupsPackagesInPriorityOrder(t *testing.T) {
+	prompt := BuildProjectPrompt("billing-api", strPtr("acme/billing-api"), []FindingContext{
+		{PackageKey: "npm:lodash", PackageName: "lodash", Ecosystem: "npm", Version: "4.17.19", FixedVersion: strPtr("4.17.21"), Direct: true, ManifestPath: "pnpm-lock.yaml", AdvisoryID: "CVE-2026-1002", Severity: sqlc.SeverityCritical, InKEV: true},
+		{PackageKey: "npm:axios", PackageName: "axios", Ecosystem: "npm", Version: "1.6.0", FixedVersion: strPtr("1.7.4"), IntroducedBy: strPtr("sdk@2.0.0"), AdvisoryID: "CVE-2026-2001", Severity: sqlc.SeverityHigh},
+		{PackageKey: "npm:lodash", PackageName: "lodash", Ecosystem: "npm", Version: "4.17.19", FixedVersion: strPtr("4.17.20"), Direct: true, ManifestPath: "pnpm-lock.yaml", AdvisoryID: "CVE-2026-1001", Severity: sqlc.SeverityMedium},
+		{PackageKey: "npm:minimist", PackageName: "minimist", Ecosystem: "npm", Version: "1.2.5", AdvisoryID: "CVE-2026-3001", Severity: sqlc.SeverityLow},
+	})
+
+	for _, want := range []string{
+		"all 4 open dependency vulnerabilities across 3 packages",
+		"### 1. `lodash` (npm)",
+		"`4.17.19` → **target:** `4.17.21`",
+		"`pnpm up lodash@4.17.21`",
+		"### 2. `axios` (npm)",
+		"Transitive via `sdk@2.0.0`",
+		"### 3. `minimist` (npm)",
+		"**target:** no fixed version available",
+		"scoped strictly to these vulnerability fixes",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("project prompt missing %q:\n%s", want, prompt)
+		}
+	}
+	if strings.Count(prompt, "`lodash` (npm)") != 1 {
+		t.Fatalf("expected lodash findings grouped under one package section:\n%s", prompt)
+	}
+}

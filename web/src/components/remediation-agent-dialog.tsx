@@ -11,17 +11,24 @@ import { FilterSelect } from '@/components/filter-select'
 import { Field, Mono, Note } from '@/components/page'
 import { fetchAgentProfilesApi, triggerRemediationApi } from '@/lib/api'
 import { useSession } from '@/providers/session'
-import type { AgentProfile, Project, RemediationRun, RemediationScopeType } from '@/types/domain'
+import type { AgentProfile, Project, RemediationRun } from '@/types/domain'
 
-export interface RemediationAgentTarget {
-  project: Project
-  scopeType: RemediationScopeType
-  findingId: string
-  packageName: string
-  version: string
-  targetFix: string
-  advisoryLabel: string
-}
+export type RemediationAgentTarget =
+  | {
+      project: Project
+      scopeType: 'finding' | 'package'
+      findingId: string
+      packageName: string
+      version: string
+      targetFix: string
+      advisoryLabel: string
+    }
+  | {
+      project: Project
+      scopeType: 'project'
+      findingCount: number
+      packageCount: number
+    }
 
 export function RemediationAgentDialog({
   target,
@@ -37,7 +44,7 @@ export function RemediationAgentDialog({
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
         {target && (
           <RemediationAgentForm
-            key={`${target.project.id}:${target.findingId}:${target.scopeType}`}
+            key={`${target.project.id}:${target.scopeType === 'project' ? '' : target.findingId}:${target.scopeType}`}
             target={target}
             onClose={onClose}
             onTriggered={onTriggered}
@@ -103,7 +110,7 @@ function RemediationAgentForm({
     try {
       const res = await triggerRemediationApi(project.id, {
         scopeType: target.scopeType,
-        findingId: target.findingId,
+        findingId: target.scopeType === 'project' ? undefined : target.findingId,
         agentProfileId,
         baseBranch: baseBranch.trim() || null,
         openAsDraft,
@@ -140,8 +147,17 @@ function RemediationAgentForm({
           {project.repoRef && <Mono className="text-[11.5px] text-muted-foreground">{project.repoRef}</Mono>}
         </div>
         <div className="mt-1 text-muted-foreground">
-          <Mono className="text-foreground">{target.packageName}</Mono> <Mono>{target.version}</Mono> →{' '}
-          <Mono className="text-foreground">{target.targetFix}</Mono> · {target.advisoryLabel}
+          {target.scopeType === 'project' ? (
+            <>
+              All {target.findingCount} open {target.findingCount === 1 ? 'vulnerability' : 'vulnerabilities'} across{' '}
+              {target.packageCount} {target.packageCount === 1 ? 'package' : 'packages'}, fixed in one pull request.
+            </>
+          ) : (
+            <>
+              <Mono className="text-foreground">{target.packageName}</Mono> <Mono>{target.version}</Mono> →{' '}
+              <Mono className="text-foreground">{target.targetFix}</Mono> · {target.advisoryLabel}
+            </>
+          )}
         </div>
       </div>
 

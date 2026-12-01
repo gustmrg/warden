@@ -277,12 +277,12 @@ func buildRemediationSteps(eco, pkg, ver string, fix *string, direct bool, via *
 	}
 }
 
-func automationGuidelines() []string {
+func automationGuidelines(scope string) []string {
 	return []string{
 		"",
 		"## Automation guidelines",
 		"- You are running inside an isolated Git worktree prepared by Warden on a dedicated remediation branch.",
-		"- Keep changes minimal and scoped strictly to this vulnerability fix; do not modify unrelated files or CI workflow permissions.",
+		fmt.Sprintf("- Keep changes minimal and scoped strictly to %s; do not modify unrelated files or CI workflow permissions.", scope),
 		"- Do **not** run `git push` or create a pull request yourself — Warden verifies your changes, pushes the branch, and opens the PR automatically.",
 		"- End your response with a concise summary of what changed, lockfile verification, and the test/build commands you ran.",
 	}
@@ -359,7 +359,7 @@ func BuildFindingPrompt(f FindingContext) string {
 		f.ProjectName,
 		f.AdvisoryID,
 	)...)
-	lines = append(lines, automationGuidelines()...)
+	lines = append(lines, automationGuidelines("this vulnerability fix")...)
 
 	return strings.Join(lines, "\n")
 }
@@ -492,7 +492,86 @@ func BuildPackagePrompt(projectName string, repoRef *string, findings []FindingC
 		projectName,
 		fmt.Sprintf("%d advisories (%s)", len(findings), strings.Join(advIDs, ", ")),
 	)...)
-	lines = append(lines, automationGuidelines()...)
+	lines = append(lines, automationGuidelines("this vulnerability fix")...)
+
+	return strings.Join(lines, "\n")
+}
+
+// BuildProjectPrompt renders one remediation prompt covering every open finding in a project,
+// grouped by package in the priority order of the input findings.
+func BuildProjectPrompt(projectName string, repoRef *string, findings []FindingContext) string {
+	var order []string
+	byPkg := make(map[string][]FindingContext)
+	for _, f := range findings {
+		if _, seen := byPkg[f.PackageKey]; !seen {
+			order = append(order, f.PackageKey)
+		}
+		byPkg[f.PackageKey] = append(byPkg[f.PackageKey], f)
+	}
+	if len(order) == 0 {
+		return ""
+	}
+	if len(order) == 1 {
+		return BuildPackagePrompt(projectName, repoRef, findings)
+	}
+
+	repoSuffix := ""
+	if repoRef != nil && strings.TrimSpace(*repoRef) != "" {
+		repoSuffix = fmt.Sprintf(" (%s)", strings.TrimSpace(*repoRef))
+	}
+
+	lines := []string{
+		fmt.Sprintf("Remediate all %d open dependency vulnerabilities across %d packages reported by Warden in `%s`, in a single change set:", len(findings), len(order), projectName),
+		"",
+		"## Context",
+		fmt.Sprintf("- **Project:** %s%s", projectName, repoSuffix),
+		"- Packages are listed in priority order (CISA KEV, severity, EPSS). Work through them in this order.",
+	}
+
+	for i, key := range order {
+		group := byPkg[key]
+		primary := group[0]
+		recFix := RecommendedFixVersion(group)
+		fixLabel := "no fixed version available"
+		if recFix != nil {
+			fixLabel = "`" + *recFix + "`"
+		}
+		allDev := true
+		anyDirect := false
+		for _, f := range group {
+			allDev = allDev && f.Dev
+			anyDirect = anyDirect || f.Direct
+		}
+
+		lines = append(lines,
+			"",
+			fmt.Sprintf("### %d. `%s` (%s)", i+1, primary.PackageName, primary.Ecosystem),
+			fmt.Sprintf("- **Installed version:** `%s` → **target:** %s", primary.Version, fixLabel),
+			fmt.Sprintf("- **Dependency:** %s", formatDependencyLine(anyDirect, primary.IntroducedBy, allDev)),
+			fmt.Sprintf("- **Manifest:** `%s`", manifestLabel(primary.ManifestPath)),
+		)
+		if cmd := BuildUpgradeCommand(primary.Ecosystem, primary.PackageName, recFix, anyDirect, allDev, primary.ManifestPath); cmd != "" {
+			lines = append(lines, fmt.Sprintf("- **Suggested command:** `%s`", cmd))
+		}
+		for _, f := range group {
+			kev := ""
+			if f.InKEV {
+				kev = " [KEV]"
+			}
+			lines = append(lines, fmt.Sprintf("- **%s**%s (%s): %s", f.AdvisoryID, kev, severityLabel(f.Severity), strings.TrimSpace(f.Title)))
+		}
+	}
+
+	lines = append(lines,
+		"",
+		"## Instructions",
+		"1. For each package with a target version: upgrade direct dependencies to the target (or the latest compatible version above it). For transitive dependencies, prefer upgrading the parent dependency; pin or override the package only when no compatible parent update exists.",
+		"2. For packages with no fixed version, check whether the vulnerable code path is reachable. Edit files only when a mitigation is needed.",
+		"3. Regenerate lockfiles once all upgrades are applied, then run the project's typecheck, build, and test suite.",
+		"4. If an upgrade causes breaking changes you cannot resolve safely, revert that package's change, keep the others, and explain why in your summary.",
+		"5. In your summary, list each package with its final resolved version or the reason it was skipped.",
+	)
+	lines = append(lines, automationGuidelines("these vulnerability fixes")...)
 
 	return strings.Join(lines, "\n")
 }

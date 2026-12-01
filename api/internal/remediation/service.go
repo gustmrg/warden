@@ -22,6 +22,7 @@ var (
 	ErrFindingNotFound        = errors.New("open finding not found")
 	ErrInvalidScope           = errors.New("invalid remediation scope")
 	ErrRunConflict            = errors.New("a remediation run is already active for this package")
+	ErrProjectRunConflict     = errors.New("a project-wide remediation run conflicts with another active run in this project")
 	ErrMissingRepo            = errors.New("project has no repository configured")
 	ErrUnsupportedHost        = errors.New("automated pull requests are currently supported only for github.com repositories")
 	ErrMissingWriteCredential = errors.New("project has no read_write GitHub credential configured")
@@ -34,6 +35,10 @@ var (
 )
 
 const maxLogTailBytes = 64 * 1024
+
+// ProjectScopePackageKey is stored as package_key on project-scoped runs so the active-run
+// unique index also limits each project to one project-wide run at a time.
+const ProjectScopePackageKey = "*"
 
 type Service struct {
 	store    *store.Store
@@ -196,7 +201,9 @@ func (s *Service) resolveAgentProfile(ctx context.Context, orgID uuid.UUID, requ
 
 // Trigger validates prerequisites, builds the server-side prompt, and queues a remediation run.
 func (s *Service) Trigger(ctx context.Context, in TriggerInput) (RunDetail, error) {
-	if in.ScopeType != sqlc.RemediationScopeTypeFinding && in.ScopeType != sqlc.RemediationScopeTypePackage {
+	switch in.ScopeType {
+	case sqlc.RemediationScopeTypeFinding, sqlc.RemediationScopeTypePackage, sqlc.RemediationScopeTypeProject:
+	default:
 		return RunDetail{}, ErrInvalidScope
 	}
 	if in.ScopeType == sqlc.RemediationScopeTypeFinding && in.FindingID == nil {
@@ -260,6 +267,10 @@ func (s *Service) Trigger(ctx context.Context, in TriggerInput) (RunDetail, erro
 			ProjectID:  proj.ID,
 			PackageKey: &pkgKey,
 		})
+	case sqlc.RemediationScopeTypeProject:
+		rows, err = s.store.Queries.ListEnrichedOpenFindingsForRemediation(ctx, sqlc.ListEnrichedOpenFindingsForRemediationParams{
+			ProjectID: proj.ID,
+		})
 	}
 	if err != nil {
 		return RunDetail{}, err
@@ -299,10 +310,13 @@ func (s *Service) Trigger(ctx context.Context, in TriggerInput) (RunDetail, erro
 	}
 
 	var prompt string
-	if in.ScopeType == sqlc.RemediationScopeTypeFinding {
+	switch in.ScopeType {
+	case sqlc.RemediationScopeTypeFinding:
 		prompt = BuildFindingPrompt(contexts[0])
-	} else {
+	case sqlc.RemediationScopeTypePackage:
 		prompt = BuildPackagePrompt(proj.Name, proj.RepoRef, contexts)
+	case sqlc.RemediationScopeTypeProject:
+		prompt = BuildProjectPrompt(proj.Name, proj.RepoRef, contexts)
 	}
 
 	baseBranch := ""
@@ -320,10 +334,28 @@ func (s *Service) Trigger(ctx context.Context, in TriggerInput) (RunDetail, erro
 	runID := uuid.New()
 	branchName := BuildBranchName(proj.BranchPrefix, contexts[0].PackageName, runID)
 	pkgKey := contexts[0].PackageKey
+	if in.ScopeType == sqlc.RemediationScopeTypeProject {
+		branchName = BuildBranchName(proj.BranchPrefix, "all-deps", runID)
+		pkgKey = ProjectScopePackageKey
+	}
 
 	var created sqlc.RemediationRun
 	err = s.store.WithTx(ctx, func(q *sqlc.Queries) error {
-		var err error
+		// The project row lock serializes triggers so the cross-scope check below cannot race.
+		if _, err := q.LockProjectForUpdate(ctx, proj.ID); err != nil {
+			return err
+		}
+		conflict, err := q.HasActiveRemediationScopeConflict(ctx, sqlc.HasActiveRemediationScopeConflictParams{
+			ProjectID:    proj.ID,
+			ProjectScope: in.ScopeType == sqlc.RemediationScopeTypeProject,
+		})
+		if err != nil {
+			return err
+		}
+		if conflict {
+			return ErrProjectRunConflict
+		}
+
 		created, err = q.CreateRemediationRun(ctx, sqlc.CreateRemediationRunParams{
 			ID:                runID,
 			OrganizationID:    proj.OrganizationID,

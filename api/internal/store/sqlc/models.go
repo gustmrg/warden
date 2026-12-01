@@ -232,6 +232,7 @@ type RemediationScopeType string
 const (
 	RemediationScopeTypeFinding RemediationScopeType = "finding"
 	RemediationScopeTypePackage RemediationScopeType = "package"
+	RemediationScopeTypeProject RemediationScopeType = "project"
 )
 
 func (e *RemediationScopeType) Scan(src interface{}) error {
