@@ -11,7 +11,7 @@ var (
 	httpsURLRe        = regexp.MustCompile(`^https://[^\s/]+/\S+$`)
 )
 
-// ResolveRepoURL converte "owner/repo" em URL do GitHub e aceita URLs https válidas.
+// ResolveRepoURL turns "owner/repo" into a GitHub URL and accepts valid https URLs.
 func ResolveRepoURL(repoRef *string) (string, bool) {
 	if repoRef == nil {
 		return "", false
@@ -29,7 +29,7 @@ func ResolveRepoURL(repoRef *string) (string, bool) {
 	return "", false
 }
 
-// githubTokenForURL só libera o GITHUB_TOKEN para github.com, evitando vazamento para outros hosts.
+// githubTokenForURL only releases GITHUB_TOKEN for github.com so it never leaks to other hosts.
 func githubTokenForURL(rawURL, token string) string {
 	if token == "" {
 		return ""

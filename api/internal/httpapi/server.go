@@ -74,7 +74,7 @@ func NewServer(
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 
-	// Público
+	// Public
 	mux.HandleFunc("GET /health", s.handleHealth)
 	mux.HandleFunc("GET /api/v1/auth/providers", s.handleAuthProviders)
 	mux.HandleFunc("GET /api/v1/auth/google/start", s.handleGoogleStart)
@@ -82,16 +82,16 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/auth/logout", s.handleAuthLogout)
 	mux.HandleFunc("POST /api/v1/auth/dev/login", s.handleDevLogin)
 
-	// Ingest CI (autenticado via ingest_token de projeto)
+	// CI ingest (authenticated with a project ingest_token)
 	mux.HandleFunc("POST /api/v1/ingest", s.handleIngest)
 
-	// Sessão / Tokens pessoais
+	// Session / personal tokens
 	mux.HandleFunc("GET /api/v1/auth/me", s.requireAuth(s.handleAuthMe))
 	mux.HandleFunc("GET /api/v1/me/tokens", s.requireAuth(s.handleListMyTokens))
 	mux.HandleFunc("POST /api/v1/me/tokens", s.requireAuth(s.handleCreateMyToken))
 	mux.HandleFunc("DELETE /api/v1/me/tokens/{id}", s.requireAuth(s.handleRevokeMyToken))
 
-	// Grupos & Membros (RBAC)
+	// Groups & members (RBAC)
 	mux.HandleFunc("GET /api/v1/groups", s.requireAuth(s.handleListGroups))
 	mux.HandleFunc("GET /api/v1/members", s.requireAuth(s.handleListMembers))
 	mux.HandleFunc("POST /api/v1/members", s.requireAuth(s.handleInviteMember))
@@ -187,7 +187,7 @@ func (s *Server) logMiddleware(next http.Handler) http.Handler {
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.Ping(r.Context()); err != nil {
-		s.logger.Error("healthcheck falhou", "error", err)
+		s.logger.Error("healthcheck failed", "error", err)
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "db": "disconnected"})
 		return
 	}

@@ -142,7 +142,7 @@ func TestAlertDeliveriesIntegration(t *testing.T) {
 		Counts:         SeverityCounts{Critical: 1},
 	}
 
-	// 1. Rollback não deve persistir entrega
+	// 1. Rollback must not persist the delivery
 	errRollback := errors.New("rollback")
 	err = st.WithTx(ctx, func(q *sqlc.Queries) error {
 		if err := svc.EnqueueProjectAlerts(ctx, q, input); err != nil {
@@ -166,7 +166,7 @@ func TestAlertDeliveriesIntegration(t *testing.T) {
 		}
 	}
 
-	// 2. 503 gera retry com backoff
+	// 2. 503 schedules a retry with backoff
 	enqueue()
 	setHandler(func(*http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 503, Body: io.NopCloser(strings.NewReader(""))}, nil
@@ -187,7 +187,7 @@ func TestAlertDeliveriesIntegration(t *testing.T) {
 		t.Fatalf("expected not due yet, got (%v, %v)", ok, err)
 	}
 
-	// 3. Concorrência SKIP LOCKED: segundo worker não pega entrega travada
+	// 3. SKIP LOCKED concurrency: a second worker does not take a locked delivery
 	if _, err := st.Pool.Exec(ctx, "UPDATE alert_delivery SET next_attempt_at = to_timestamp(0)"); err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +228,7 @@ func TestAlertDeliveriesIntegration(t *testing.T) {
 		t.Fatalf("expected 0 remaining deliveries, got %d", remaining)
 	}
 
-	// 4. 429 respeita retry_after
+	// 4. 429 honors retry_after
 	enqueue()
 	setHandler(func(*http.Request) (*http.Response, error) {
 		return &http.Response{
@@ -248,7 +248,7 @@ func TestAlertDeliveriesIntegration(t *testing.T) {
 		t.Fatalf("expected retry_after >= 119s, got %v", nextAt)
 	}
 
-	// 5. 404 marca falha permanente (next_attempt_at = NULL)
+	// 5. 404 marks a permanent failure (next_attempt_at = NULL)
 	if _, err := st.Pool.Exec(ctx, "UPDATE alert_delivery SET next_attempt_at = to_timestamp(0)"); err != nil {
 		t.Fatal(err)
 	}

@@ -51,6 +51,9 @@ func TestBuildBranchNameAndSlugify(t *testing.T) {
 	if slug := SlugifySegment("  Acme Corp / Payments! "); slug != "acme-corp-payments" {
 		t.Fatalf("unexpected slug: %q", slug)
 	}
+	if slug := SlugifySegment("Organização Padrão"); slug != "organizacao-padrao" {
+		t.Fatalf("accented slug = %q, want organizacao-padrao", slug)
+	}
 }
 
 func TestRecommendedFixVersion(t *testing.T) {

@@ -52,20 +52,20 @@ func parseGitAccessScope(raw string) (sqlc.GitAccessScope, bool) {
 func (s *Server) handleListGitCredentials(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	if p, ok := principalFromContext(ctx); ok && !p.IsMaintainerSomewhere() {
-		writeError(w, http.StatusForbidden, "Sem permissão para listar credenciais Git")
+		writeError(w, http.StatusForbidden, "No permission to list Git credentials")
 		return
 	}
 	tenant, err := s.store.EnsureDefaultTenant(ctx)
 	if err != nil {
-		s.logger.Error("garantir tenant padrão", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao listar credenciais")
+		s.logger.Error("ensure default tenant", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to list credentials")
 		return
 	}
 
 	rows, err := s.store.Queries.ListGitCredentialsByOrg(ctx, tenant.Organization.ID)
 	if err != nil {
-		s.logger.Error("listar credenciais git", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao listar credenciais")
+		s.logger.Error("list git credentials", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to list credentials")
 		return
 	}
 
@@ -92,7 +92,7 @@ func (s *Server) handleListGitCredentials(w http.ResponseWriter, r *http.Request
 
 func (s *Server) handleCreateGitCredential(w http.ResponseWriter, r *http.Request) {
 	if p, ok := principalFromContext(r.Context()); ok && !p.IsAdmin() {
-		writeError(w, http.StatusForbidden, "Apenas administradores podem gerenciar credenciais Git")
+		writeError(w, http.StatusForbidden, "Only admins can manage Git credentials")
 		return
 	}
 	var body struct {
@@ -102,7 +102,7 @@ func (s *Server) handleCreateGitCredential(w http.ResponseWriter, r *http.Reques
 		Token       string `json:"token"`
 	}
 	if err := decodeJSON(r, &body, false); err != nil {
-		writeError(w, http.StatusBadRequest, "Payload inválido")
+		writeError(w, http.StatusBadRequest, "Invalid payload")
 		return
 	}
 
@@ -119,34 +119,34 @@ func (s *Server) handleCreateGitCredential(w http.ResponseWriter, r *http.Reques
 	token := strings.TrimSpace(body.Token)
 
 	if len(name) < 1 || len(name) > 80 {
-		writeError(w, http.StatusBadRequest, "Nome deve ter entre 1 e 80 caracteres")
+		writeError(w, http.StatusBadRequest, "Name must be between 1 and 80 characters")
 		return
 	}
 	if provider != "github" {
-		writeError(w, http.StatusBadRequest, "Provider inválido; apenas github é suportado")
+		writeError(w, http.StatusBadRequest, "Invalid provider; only github is supported")
 		return
 	}
 	if !validateGitToken(token) {
-		writeError(w, http.StatusBadRequest, "Token inválido")
+		writeError(w, http.StatusBadRequest, "Invalid token")
 		return
 	}
 	if s.secrets == nil || !s.secrets.Configured() {
-		writeError(w, http.StatusServiceUnavailable, "ENCRYPTION_KEY não configurada no servidor")
+		writeError(w, http.StatusServiceUnavailable, "ENCRYPTION_KEY is not configured on the server")
 		return
 	}
 
 	encrypted, err := s.secrets.Encrypt(token)
 	if err != nil {
 		s.logger.Error("criptografar credencial git", "error", err)
-		writeError(w, http.StatusInternalServerError, "Falha ao criptografar token")
+		writeError(w, http.StatusInternalServerError, "Failed to encrypt token")
 		return
 	}
 
 	ctx := r.Context()
 	tenant, err := s.store.EnsureDefaultTenant(ctx)
 	if err != nil {
-		s.logger.Error("garantir tenant padrão", "error", err)
-		writeError(w, http.StatusInternalServerError, "Falha ao criar credencial")
+		s.logger.Error("ensure default tenant", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to create credential")
 		return
 	}
 
@@ -159,8 +159,8 @@ func (s *Server) handleCreateGitCredential(w http.ResponseWriter, r *http.Reques
 		TokenHint:      maskGitToken(token),
 	})
 	if err != nil {
-		s.logger.Error("criar credencial git", "error", err)
-		writeError(w, http.StatusInternalServerError, "Falha ao criar credencial")
+		s.logger.Error("create git credential", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to create credential")
 		return
 	}
 
@@ -180,12 +180,12 @@ func (s *Server) handleCreateGitCredential(w http.ResponseWriter, r *http.Reques
 
 func (s *Server) handleUpdateGitCredential(w http.ResponseWriter, r *http.Request) {
 	if p, ok := principalFromContext(r.Context()); ok && !p.IsAdmin() {
-		writeError(w, http.StatusForbidden, "Apenas administradores podem gerenciar credenciais Git")
+		writeError(w, http.StatusForbidden, "Only admins can manage Git credentials")
 		return
 	}
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		writeError(w, http.StatusNotFound, "Credencial não encontrada")
+		writeError(w, http.StatusNotFound, "Credential not found")
 		return
 	}
 
@@ -195,19 +195,19 @@ func (s *Server) handleUpdateGitCredential(w http.ResponseWriter, r *http.Reques
 		Token       *string `json:"token"`
 	}
 	if err := decodeJSON(r, &body, false); err != nil {
-		writeError(w, http.StatusBadRequest, "Payload inválido")
+		writeError(w, http.StatusBadRequest, "Invalid payload")
 		return
 	}
 
 	ctx := r.Context()
 	current, err := s.store.Queries.GetGitCredentialByID(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "Credencial não encontrada")
+		writeError(w, http.StatusNotFound, "Credential not found")
 		return
 	}
 	if err != nil {
-		s.logger.Error("buscar credencial git", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao atualizar credencial")
+		s.logger.Error("get git credential", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to update credential")
 		return
 	}
 
@@ -215,7 +215,7 @@ func (s *Server) handleUpdateGitCredential(w http.ResponseWriter, r *http.Reques
 	if body.Name != nil {
 		trimmed := strings.TrimSpace(*body.Name)
 		if len(trimmed) < 1 || len(trimmed) > 80 {
-			writeError(w, http.StatusBadRequest, "Nome deve ter entre 1 e 80 caracteres")
+			writeError(w, http.StatusBadRequest, "Name must be between 1 and 80 characters")
 			return
 		}
 		name = trimmed
@@ -248,17 +248,17 @@ func (s *Server) handleUpdateGitCredential(w http.ResponseWriter, r *http.Reques
 	if body.Token != nil {
 		trimmed := strings.TrimSpace(*body.Token)
 		if !validateGitToken(trimmed) {
-			writeError(w, http.StatusBadRequest, "Token inválido")
+			writeError(w, http.StatusBadRequest, "Invalid token")
 			return
 		}
 		if s.secrets == nil || !s.secrets.Configured() {
-			writeError(w, http.StatusServiceUnavailable, "ENCRYPTION_KEY não configurada no servidor")
+			writeError(w, http.StatusServiceUnavailable, "ENCRYPTION_KEY is not configured on the server")
 			return
 		}
 		enc, err := s.secrets.Encrypt(trimmed)
 		if err != nil {
 			s.logger.Error("criptografar credencial git", "error", err)
-			writeError(w, http.StatusInternalServerError, "Falha ao criptografar token")
+			writeError(w, http.StatusInternalServerError, "Failed to encrypt token")
 			return
 		}
 		tokenEncrypted = enc
@@ -273,14 +273,14 @@ func (s *Server) handleUpdateGitCredential(w http.ResponseWriter, r *http.Reques
 		TokenHint:      tokenHint,
 	})
 	if err != nil {
-		s.logger.Error("atualizar credencial git", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao atualizar credencial")
+		s.logger.Error("update git credential", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to update credential")
 		return
 	}
 
 	count, err := s.store.Queries.CountProjectsUsingGitCredential(ctx, &id)
 	if err != nil {
-		s.logger.Error("contar projetos da credencial git", "error", err)
+		s.logger.Error("count git credential projects", "error", err)
 		count = 0
 	}
 
@@ -300,35 +300,35 @@ func (s *Server) handleUpdateGitCredential(w http.ResponseWriter, r *http.Reques
 
 func (s *Server) handleDeleteGitCredential(w http.ResponseWriter, r *http.Request) {
 	if p, ok := principalFromContext(r.Context()); ok && !p.IsAdmin() {
-		writeError(w, http.StatusForbidden, "Apenas administradores podem excluir credenciais Git")
+		writeError(w, http.StatusForbidden, "Only admins can delete Git credentials")
 		return
 	}
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		writeError(w, http.StatusNotFound, "Credencial não encontrada")
+		writeError(w, http.StatusNotFound, "Credential not found")
 		return
 	}
 	ctx := r.Context()
 
 	count, err := s.store.Queries.CountProjectsUsingGitCredential(ctx, &id)
 	if err != nil {
-		s.logger.Error("verificar uso da credencial git", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao excluir credencial")
+		s.logger.Error("check git credential usage", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to delete credential")
 		return
 	}
 	if count > 0 {
-		writeError(w, http.StatusConflict, fmt.Sprintf("Credencial em uso por %d projeto(s); desvincule-a dos projetos antes de excluir.", count))
+		writeError(w, http.StatusConflict, fmt.Sprintf("Credential is used by %d project(s); unlink it from those projects before deleting it.", count))
 		return
 	}
 
 	deletedID, err := s.store.Queries.DeleteGitCredential(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "Credencial não encontrada")
+		writeError(w, http.StatusNotFound, "Credential not found")
 		return
 	}
 	if err != nil {
-		s.logger.Error("excluir credencial git", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao excluir credencial")
+		s.logger.Error("delete git credential", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to delete credential")
 		return
 	}
 

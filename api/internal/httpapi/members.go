@@ -17,8 +17,8 @@ func (s *Server) handleListGroups(w http.ResponseWriter, r *http.Request) {
 	p, _ := principalFromContext(r.Context())
 	rows, err := s.store.Queries.ListClientGroupsByOrg(r.Context(), p.User.OrganizationID)
 	if err != nil {
-		s.logger.Error("listar grupos", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao listar grupos")
+		s.logger.Error("list groups", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to list groups")
 		return
 	}
 	type groupDTO struct {
@@ -35,20 +35,20 @@ func (s *Server) handleListGroups(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleListMembers(w http.ResponseWriter, r *http.Request) {
 	p, _ := principalFromContext(r.Context())
 	if !p.IsAdmin() {
-		writeError(w, http.StatusForbidden, "Apenas administradores podem gerenciar membros")
+		writeError(w, http.StatusForbidden, "Only admins can manage members")
 		return
 	}
 	ctx := r.Context()
 	users, err := s.store.Queries.ListUsersByOrg(ctx, p.User.OrganizationID)
 	if err != nil {
-		s.logger.Error("listar membros", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao listar membros")
+		s.logger.Error("list members", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to list members")
 		return
 	}
 	allRoles, err := s.store.Queries.ListRoleAssignmentsByOrg(ctx, p.User.OrganizationID)
 	if err != nil {
-		s.logger.Error("listar papéis", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao listar membros")
+		s.logger.Error("list roles", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to list members")
 		return
 	}
 	rolesByUser := make(map[uuid.UUID][]sqlc.RoleAssignment, len(users))
@@ -83,7 +83,7 @@ func validateRoleAndScope(role sqlc.UserRole, scopeType sqlc.RoleScopeType) bool
 func (s *Server) handleInviteMember(w http.ResponseWriter, r *http.Request) {
 	p, _ := principalFromContext(r.Context())
 	if !p.IsAdmin() {
-		writeError(w, http.StatusForbidden, "Apenas administradores podem convidar membros")
+		writeError(w, http.StatusForbidden, "Only admins can invite members")
 		return
 	}
 
@@ -95,13 +95,13 @@ func (s *Server) handleInviteMember(w http.ResponseWriter, r *http.Request) {
 		ScopeID   *string `json:"scopeId"`
 	}
 	if err := decodeJSON(r, &body, false); err != nil {
-		writeError(w, http.StatusBadRequest, "Payload inválido")
+		writeError(w, http.StatusBadRequest, "Invalid payload")
 		return
 	}
 
 	addr, err := mail.ParseAddress(strings.TrimSpace(body.Email))
 	if err != nil || !strings.Contains(addr.Address, "@") {
-		writeError(w, http.StatusBadRequest, "E-mail inválido")
+		writeError(w, http.StatusBadRequest, "Invalid email")
 		return
 	}
 	email := strings.ToLower(strings.TrimSpace(addr.Address))
@@ -116,19 +116,19 @@ func (s *Server) handleInviteMember(w http.ResponseWriter, r *http.Request) {
 		scopeType = sqlc.RoleScopeTypeOrganization
 	}
 	if !validateRoleAndScope(role, scopeType) {
-		writeError(w, http.StatusBadRequest, "Papel ou escopo inválido (admin só pode ser na organização)")
+		writeError(w, http.StatusBadRequest, "Invalid role or scope (admin is only allowed on the organization)")
 		return
 	}
 
 	scopeID := p.User.OrganizationID
 	if scopeType != sqlc.RoleScopeTypeOrganization {
 		if body.ScopeID == nil || strings.TrimSpace(*body.ScopeID) == "" {
-			writeError(w, http.StatusBadRequest, "scopeId obrigatório para escopo de grupo ou projeto")
+			writeError(w, http.StatusBadRequest, "scopeId is required for group or project scope")
 			return
 		}
 		parsed, err := uuid.Parse(strings.TrimSpace(*body.ScopeID))
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "scopeId inválido")
+			writeError(w, http.StatusBadRequest, "Invalid scopeId")
 			return
 		}
 		scopeID = parsed
@@ -139,11 +139,11 @@ func (s *Server) handleInviteMember(w http.ResponseWriter, r *http.Request) {
 		OrganizationID: p.User.OrganizationID,
 		Lower:          email,
 	}); err == nil {
-		writeError(w, http.StatusConflict, "Já existe um membro com este e-mail")
+		writeError(w, http.StatusConflict, "A member with this email already exists")
 		return
 	} else if !errors.Is(err, pgx.ErrNoRows) {
-		s.logger.Error("verificar e-mail duplicado", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao convidar membro")
+		s.logger.Error("check duplicate email", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to invite member")
 		return
 	}
 
@@ -173,8 +173,8 @@ func (s *Server) handleInviteMember(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if err != nil {
-		s.logger.Error("convidar membro", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao convidar membro")
+		s.logger.Error("invite member", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to invite member")
 		return
 	}
 
@@ -186,16 +186,16 @@ func (s *Server) handleInviteMember(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDeleteMember(w http.ResponseWriter, r *http.Request) {
 	p, _ := principalFromContext(r.Context())
 	if !p.IsAdmin() {
-		writeError(w, http.StatusForbidden, "Apenas administradores podem remover membros")
+		writeError(w, http.StatusForbidden, "Only admins can remove members")
 		return
 	}
 	targetID, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		writeError(w, http.StatusNotFound, "Membro não encontrado")
+		writeError(w, http.StatusNotFound, "Member not found")
 		return
 	}
 	if targetID == p.User.ID {
-		writeError(w, http.StatusConflict, "Não é possível remover a própria conta")
+		writeError(w, http.StatusConflict, "You cannot remove your own account")
 		return
 	}
 
@@ -205,12 +205,12 @@ func (s *Server) handleDeleteMember(w http.ResponseWriter, r *http.Request) {
 		OrganizationID: p.User.OrganizationID,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "Membro não encontrado")
+		writeError(w, http.StatusNotFound, "Member not found")
 		return
 	}
 	if err != nil {
-		s.logger.Error("remover membro", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao remover membro")
+		s.logger.Error("remove member", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to remove member")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": true, "id": deletedID})
@@ -219,12 +219,12 @@ func (s *Server) handleDeleteMember(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleUpsertMemberRole(w http.ResponseWriter, r *http.Request) {
 	p, _ := principalFromContext(r.Context())
 	if !p.IsAdmin() {
-		writeError(w, http.StatusForbidden, "Apenas administradores podem gerenciar papéis")
+		writeError(w, http.StatusForbidden, "Only admins can manage roles")
 		return
 	}
 	targetID, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		writeError(w, http.StatusNotFound, "Membro não encontrado")
+		writeError(w, http.StatusNotFound, "Member not found")
 		return
 	}
 
@@ -234,7 +234,7 @@ func (s *Server) handleUpsertMemberRole(w http.ResponseWriter, r *http.Request) 
 		ScopeID   *string `json:"scopeId"`
 	}
 	if err := decodeJSON(r, &body, false); err != nil {
-		writeError(w, http.StatusBadRequest, "Payload inválido")
+		writeError(w, http.StatusBadRequest, "Invalid payload")
 		return
 	}
 
@@ -244,19 +244,19 @@ func (s *Server) handleUpsertMemberRole(w http.ResponseWriter, r *http.Request) 
 		scopeType = sqlc.RoleScopeTypeOrganization
 	}
 	if !validateRoleAndScope(role, scopeType) {
-		writeError(w, http.StatusBadRequest, "Papel ou escopo inválido (admin só pode ser na organização)")
+		writeError(w, http.StatusBadRequest, "Invalid role or scope (admin is only allowed on the organization)")
 		return
 	}
 
 	scopeID := p.User.OrganizationID
 	if scopeType != sqlc.RoleScopeTypeOrganization {
 		if body.ScopeID == nil || strings.TrimSpace(*body.ScopeID) == "" {
-			writeError(w, http.StatusBadRequest, "scopeId obrigatório")
+			writeError(w, http.StatusBadRequest, "scopeId is required")
 			return
 		}
 		parsed, err := uuid.Parse(strings.TrimSpace(*body.ScopeID))
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "scopeId inválido")
+			writeError(w, http.StatusBadRequest, "Invalid scopeId")
 			return
 		}
 		scopeID = parsed
@@ -265,16 +265,16 @@ func (s *Server) handleUpsertMemberRole(w http.ResponseWriter, r *http.Request) 
 	ctx := r.Context()
 	targetUser, err := s.store.Queries.GetUserByID(ctx, targetID)
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && targetUser.OrganizationID != p.User.OrganizationID) {
-		writeError(w, http.StatusNotFound, "Membro não encontrado")
+		writeError(w, http.StatusNotFound, "Member not found")
 		return
 	}
 	if err != nil {
-		s.logger.Error("buscar membro", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao atualizar papel")
+		s.logger.Error("get member", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to update role")
 		return
 	}
 
-	// Impede rebaixar o último admin da organização
+	// Prevent demoting the organization's last admin
 	if scopeType == sqlc.RoleScopeTypeOrganization && role != sqlc.UserRoleAdmin {
 		targetRoles, err := s.store.Queries.ListRoleAssignmentsByUser(ctx, targetID)
 		if err == nil {
@@ -288,7 +288,7 @@ func (s *Server) handleUpsertMemberRole(w http.ResponseWriter, r *http.Request) 
 			if wasAdmin {
 				admins, err := s.store.Queries.CountOrgAdmins(ctx, p.User.OrganizationID)
 				if err == nil && admins <= 1 {
-					writeError(w, http.StatusConflict, "A organização precisa manter pelo menos um administrador")
+					writeError(w, http.StatusConflict, "The organization must keep at least one admin")
 					return
 				}
 			}
@@ -303,8 +303,8 @@ func (s *Server) handleUpsertMemberRole(w http.ResponseWriter, r *http.Request) 
 		ScopeID:        scopeID,
 	})
 	if err != nil {
-		s.logger.Error("atualizar papel do membro", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao atualizar papel")
+		s.logger.Error("update member role", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to update role")
 		return
 	}
 
@@ -321,32 +321,32 @@ func (s *Server) handleUpsertMemberRole(w http.ResponseWriter, r *http.Request) 
 func (s *Server) handleDeleteMemberRole(w http.ResponseWriter, r *http.Request) {
 	p, _ := principalFromContext(r.Context())
 	if !p.IsAdmin() {
-		writeError(w, http.StatusForbidden, "Apenas administradores podem gerenciar papéis")
+		writeError(w, http.StatusForbidden, "Only admins can manage roles")
 		return
 	}
 	targetID, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		writeError(w, http.StatusNotFound, "Membro não encontrado")
+		writeError(w, http.StatusNotFound, "Member not found")
 		return
 	}
 	roleID, err := uuid.Parse(r.PathValue("roleId"))
 	if err != nil {
-		writeError(w, http.StatusNotFound, "Papel não encontrado")
+		writeError(w, http.StatusNotFound, "Role not found")
 		return
 	}
 
 	ctx := r.Context()
 	targetRoles, err := s.store.Queries.ListRoleAssignmentsByUser(ctx, targetID)
 	if err != nil {
-		s.logger.Error("listar papéis do membro", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao remover papel")
+		s.logger.Error("list member roles", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to remove role")
 		return
 	}
 	for _, tr := range targetRoles {
 		if tr.ID == roleID && tr.Role == sqlc.UserRoleAdmin && tr.ScopeType == sqlc.RoleScopeTypeOrganization {
 			admins, err := s.store.Queries.CountOrgAdmins(ctx, p.User.OrganizationID)
 			if err == nil && admins <= 1 {
-				writeError(w, http.StatusConflict, "A organização precisa manter pelo menos um administrador")
+				writeError(w, http.StatusConflict, "The organization must keep at least one admin")
 				return
 			}
 		}
@@ -357,12 +357,12 @@ func (s *Server) handleDeleteMemberRole(w http.ResponseWriter, r *http.Request) 
 		OrganizationID: p.User.OrganizationID,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "Papel não encontrado")
+		writeError(w, http.StatusNotFound, "Role not found")
 		return
 	}
 	if err != nil {
-		s.logger.Error("remover papel", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao remover papel")
+		s.logger.Error("remove role", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to remove role")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": true, "id": deletedID})
@@ -372,35 +372,35 @@ func (s *Server) handleListProjectMembers(w http.ResponseWriter, r *http.Request
 	p, _ := principalFromContext(r.Context())
 	projectID, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		writeError(w, http.StatusNotFound, "Projeto não encontrado")
+		writeError(w, http.StatusNotFound, "Project not found")
 		return
 	}
 	ctx := r.Context()
 	proj, err := s.store.Queries.GetProjectByID(ctx, projectID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "Projeto não encontrado")
+		writeError(w, http.StatusNotFound, "Project not found")
 		return
 	}
 	if err != nil {
-		s.logger.Error("buscar projeto", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao buscar projeto")
+		s.logger.Error("get project", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to load project")
 		return
 	}
 	if !p.CanReadProject(proj.OrganizationID, proj.GroupID, proj.ID) {
-		writeError(w, http.StatusForbidden, "Sem permissão para acessar este projeto")
+		writeError(w, http.StatusForbidden, "No permission to access this project")
 		return
 	}
 
 	users, err := s.store.Queries.ListUsersByOrg(ctx, proj.OrganizationID)
 	if err != nil {
-		s.logger.Error("listar membros do projeto", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao listar membros")
+		s.logger.Error("list project members", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to list members")
 		return
 	}
 	allRoles, err := s.store.Queries.ListRoleAssignmentsByOrg(ctx, proj.OrganizationID)
 	if err != nil {
-		s.logger.Error("listar papéis do projeto", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao listar membros")
+		s.logger.Error("list project roles", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to list members")
 		return
 	}
 	rolesByUser := make(map[uuid.UUID][]sqlc.RoleAssignment, len(users))
@@ -458,22 +458,22 @@ func (s *Server) handleAddProjectMember(w http.ResponseWriter, r *http.Request) 
 	p, _ := principalFromContext(r.Context())
 	projectID, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		writeError(w, http.StatusNotFound, "Projeto não encontrado")
+		writeError(w, http.StatusNotFound, "Project not found")
 		return
 	}
 	ctx := r.Context()
 	proj, err := s.store.Queries.GetProjectByID(ctx, projectID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "Projeto não encontrado")
+		writeError(w, http.StatusNotFound, "Project not found")
 		return
 	}
 	if err != nil {
-		s.logger.Error("buscar projeto", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao buscar projeto")
+		s.logger.Error("get project", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to load project")
 		return
 	}
 	if !p.CanMaintainProject(proj.OrganizationID, proj.GroupID, proj.ID) {
-		writeError(w, http.StatusForbidden, "Sem permissão para gerenciar acesso deste projeto")
+		writeError(w, http.StatusForbidden, "No permission to manage access to this project")
 		return
 	}
 
@@ -482,18 +482,18 @@ func (s *Server) handleAddProjectMember(w http.ResponseWriter, r *http.Request) 
 		Role  string `json:"role"`
 	}
 	if err := decodeJSON(r, &body, false); err != nil {
-		writeError(w, http.StatusBadRequest, "Payload inválido")
+		writeError(w, http.StatusBadRequest, "Invalid payload")
 		return
 	}
 	role := sqlc.UserRole(body.Role)
 	if role != sqlc.UserRoleMaintainer && role != sqlc.UserRoleReader {
-		writeError(w, http.StatusBadRequest, "Papel no projeto deve ser maintainer ou reader")
+		writeError(w, http.StatusBadRequest, "Project role must be maintainer or reader")
 		return
 	}
 
 	email := strings.ToLower(strings.TrimSpace(body.Email))
 	if email == "" || !strings.Contains(email, "@") {
-		writeError(w, http.StatusBadRequest, "E-mail inválido")
+		writeError(w, http.StatusBadRequest, "Invalid email")
 		return
 	}
 
@@ -503,7 +503,7 @@ func (s *Server) handleAddProjectMember(w http.ResponseWriter, r *http.Request) 
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		if !p.IsAdmin() {
-			writeError(w, http.StatusNotFound, "Usuário não encontrado na organização; peça a um admin para convidá-lo")
+			writeError(w, http.StatusNotFound, "User not found in the organization; ask an admin to invite them")
 			return
 		}
 		user, err = s.store.Queries.CreateUser(ctx, sqlc.CreateUserParams{
@@ -513,8 +513,8 @@ func (s *Server) handleAddProjectMember(w http.ResponseWriter, r *http.Request) 
 		})
 	}
 	if err != nil {
-		s.logger.Error("resolver membro do projeto", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao adicionar membro")
+		s.logger.Error("resolve project member", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to add member")
 		return
 	}
 
@@ -526,8 +526,8 @@ func (s *Server) handleAddProjectMember(w http.ResponseWriter, r *http.Request) 
 		ScopeID:        proj.ID,
 	})
 	if err != nil {
-		s.logger.Error("atribuir papel no projeto", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao adicionar membro")
+		s.logger.Error("assign project role", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to add member")
 		return
 	}
 

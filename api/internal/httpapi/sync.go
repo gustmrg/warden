@@ -10,8 +10,8 @@ import (
 func (s *Server) handleListSources(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.store.Queries.ListSourceSyncs(r.Context())
 	if err != nil {
-		s.logger.Error("listar fontes", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao listar fontes")
+		s.logger.Error("list sources", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to list sources")
 		return
 	}
 
@@ -33,16 +33,16 @@ func (s *Server) handleListSources(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleTriggerSync(w http.ResponseWriter, r *http.Request) {
 	if p, ok := principalFromContext(r.Context()); ok && !p.IsMaintainerSomewhere() {
-		writeError(w, http.StatusForbidden, "Sem permissão para disparar sincronização")
+		writeError(w, http.StatusForbidden, "No permission to trigger a sync")
 		return
 	}
 	results, err := s.evaluator.EvaluateAllProjects(r.Context(), nil)
 	if err != nil {
-		s.logger.Error("sincronização manual falhou", "evaluatedProjects", len(results), "error", err)
+		s.logger.Error("manual sync failed", "evaluatedProjects", len(results), "error", err)
 		if len(results) > 0 {
 			s.NotifyUpdate(uuid.Nil, "sync_completed", nil)
 		}
-		writeError(w, http.StatusInternalServerError, "Erro ao reavaliar projetos")
+		writeError(w, http.StatusInternalServerError, "Failed to re-evaluate projects")
 		return
 	}
 	s.NotifyUpdate(uuid.Nil, "sync_completed", nil)

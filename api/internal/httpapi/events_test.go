@@ -103,7 +103,7 @@ func TestHandleEventsStreamsThroughStatusRecorder(t *testing.T) {
 	if strings.TrimSpace(line) != ": connected" {
 		t.Fatalf("expected : connected, got %q", line)
 	}
-	// consome linha em branco após ": connected"
+	// consume the blank line after ": connected"
 	if _, err := reader.ReadString('\n'); err != nil {
 		t.Fatalf("read separator: %v", err)
 	}

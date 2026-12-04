@@ -114,7 +114,7 @@ func float32ToFloat64Ptr(v *float32) *float64 {
 func (s *Service) EvaluateProject(ctx context.Context, projectID uuid.UUID, opts EvaluateOptions) (EvaluationResult, error) {
 	proj, err := s.store.Queries.GetProjectByID(ctx, projectID)
 	if err != nil {
-		return EvaluationResult{}, fmt.Errorf("projeto não encontrado (%s): %w", projectID, err)
+		return EvaluationResult{}, fmt.Errorf("project not found (%s): %w", projectID, err)
 	}
 
 	var orgPolicy *SLAPolicy
@@ -138,7 +138,7 @@ func (s *Service) EvaluateProject(ctx context.Context, projectID uuid.UUID, opts
 		return EvaluationResult{}, err
 	}
 
-	// 1. Deduplica por packageVersionId mantendo estado conservador (isDev=false se aparecer em prod)
+	// 1. Deduplicate by packageVersionId, keeping the conservative state (isDev=false if it appears in prod)
 	type pkgEntry struct {
 		id        uuid.UUID
 		purl      string
@@ -163,7 +163,7 @@ func (s *Service) EvaluateProject(ctx context.Context, projectID uuid.UUID, opts
 		}
 	}
 
-	// 2. Filtra pacotes privados antes de consultar API externa
+	// 2. Filter out private packages before querying external APIs
 	queryable := make([]sources.OSVQueryPackage, 0, len(pkgMap))
 	ignoredPrivate := 0
 	for _, entry := range pkgMap {
@@ -180,7 +180,7 @@ func (s *Service) EvaluateProject(ctx context.Context, projectID uuid.UUID, opts
 		})
 	}
 
-	// 3. Consulta OSV em lote
+	// 3. Query OSV in batch
 	osvMatches, err := s.osv.QueryBatch(ctx, queryable)
 	if err != nil {
 		return EvaluationResult{}, err
@@ -200,7 +200,7 @@ func (s *Service) EvaluateProject(ctx context.Context, projectID uuid.UUID, opts
 		vulnIDs = append(vulnIDs, id)
 	}
 
-	// 4. Busca detalhes no OSV concorrentemente (errgroup limitado)
+	// 4. Fetch OSV details concurrently (bounded errgroup)
 	type osvFetched struct {
 		detail sources.OSVVulnDetail
 		raw    json.RawMessage
@@ -228,7 +228,7 @@ func (s *Service) EvaluateProject(ctx context.Context, projectID uuid.UUID, opts
 		}
 	}
 
-	// 5. Enriquecimento CISA KEV + EPSS
+	// 5. CISA KEV + EPSS enrichment
 	kevSet := opts.KEVSet
 	if kevSet == nil && len(vulnIDs) > 0 {
 		fetchedKev, version, err := s.kev.Fetch(ctx)
@@ -266,7 +266,7 @@ func (s *Service) EvaluateProject(ctx context.Context, projectID uuid.UUID, opts
 		}
 	}
 
-	// 6. Agrupa por canonicalId e resolve severidade (OSV -> aliases GHSA/CVE -> banco -> NVD)
+	// 6. Group by canonicalId and resolve severity (OSV -> GHSA/CVE aliases -> database -> NVD)
 	groupedByCanonical := make(map[string][]osvFetched)
 	for osvID, item := range vulnDetailsByID {
 		cid := canonicalByOSVID[osvID].CanonicalID
@@ -397,7 +397,7 @@ func (s *Service) EvaluateProject(ctx context.Context, projectID uuid.UUID, opts
 		}
 	}
 
-	// Upsert em `advisory`
+	// Upsert into `advisory`
 	advisoryByCanonical := make(map[string]sqlc.UpsertAdvisoryRow, len(groupedByCanonical))
 	licenseCC := "CC-BY-4.0"
 	for cid, items := range groupedByCanonical {
@@ -479,7 +479,7 @@ func (s *Service) EvaluateProject(ctx context.Context, projectID uuid.UUID, opts
 		advisoryByCanonical[cid] = saved
 	}
 
-	// 7. Upsert em lote em `package_advisory` e monta mapa de achados ativos
+	// 7. Batch upsert into `package_advisory` and build the map of active findings
 	type activeMatch struct {
 		packageKey       string
 		packageVersionID uuid.UUID
@@ -553,7 +553,7 @@ func (s *Service) EvaluateProject(ctx context.Context, projectID uuid.UUID, opts
 		}
 	}
 
-	// 8. Reconciliação transacional com lock no projeto
+	// 8. Transactional reconciliation with a project lock
 	var result EvaluationResult
 	err = s.store.WithTx(ctx, func(q *sqlc.Queries) error {
 		if _, err := q.LockProjectForUpdate(ctx, projectID); err != nil {
@@ -604,7 +604,7 @@ func (s *Service) EvaluateProject(ctx context.Context, projectID uuid.UUID, opts
 					FindingID:      findingID,
 					EventType:      "opened",
 					ToStatus:       statusPtr(sqlc.FindingStatusOpen),
-					Note:           strPtr(fmt.Sprintf("Detectada em %s@%s", match.pkg.name, match.pkg.version)),
+					Note:           strPtr(fmt.Sprintf("Detected in %s@%s", match.pkg.name, match.pkg.version)),
 				}); err != nil {
 					return err
 				}
@@ -634,7 +634,7 @@ func (s *Service) EvaluateProject(ctx context.Context, projectID uuid.UUID, opts
 						EventType:      "withdrawn",
 						FromStatus:     statusPtr(existing.Status),
 						ToStatus:       statusPtr(sqlc.FindingStatusWithdrawn),
-						Note:           strPtr("Aviso retirado pela fonte (OSV)."),
+						Note:           strPtr("Advisory withdrawn by the source (OSV)."),
 					}); err != nil {
 						return err
 					}
@@ -656,7 +656,7 @@ func (s *Service) EvaluateProject(ctx context.Context, projectID uuid.UUID, opts
 						EventType:      "reopened",
 						FromStatus:     statusPtr(sqlc.FindingStatusResolved),
 						ToStatus:       statusPtr(sqlc.FindingStatusOpen),
-						Note:           strPtr(fmt.Sprintf("Reapareceu em %s@%s", match.pkg.name, match.pkg.version)),
+						Note:           strPtr(fmt.Sprintf("Reappeared in %s@%s", match.pkg.name, match.pkg.version)),
 					}); err != nil {
 						return err
 					}
@@ -678,7 +678,7 @@ func (s *Service) EvaluateProject(ctx context.Context, projectID uuid.UUID, opts
 						EventType:      "acceptance_expired",
 						FromStatus:     statusPtr(sqlc.FindingStatusAccepted),
 						ToStatus:       statusPtr(sqlc.FindingStatusOpen),
-						Note:           strPtr("Prazo de risco aceito expirou."),
+						Note:           strPtr("Accepted risk expired."),
 					}); err != nil {
 						return err
 					}
@@ -711,7 +711,7 @@ func (s *Service) EvaluateProject(ctx context.Context, projectID uuid.UUID, opts
 			}
 		}
 
-		// 8b. Achados que sumiram do snapshot atual -> resolved
+		// 8b. Findings missing from the current snapshot -> resolved
 		for key, existing := range existingByKey {
 			if _, stillActive := activeMatches[key]; stillActive {
 				continue
@@ -732,7 +732,7 @@ func (s *Service) EvaluateProject(ctx context.Context, projectID uuid.UUID, opts
 				EventType:      "resolved",
 				FromStatus:     statusPtr(existing.Status),
 				ToStatus:       statusPtr(sqlc.FindingStatusResolved),
-				Note:           strPtr("Dependência atualizada ou removida no novo inventário."),
+				Note:           strPtr("Dependency updated or removed in the new inventory."),
 			}); err != nil {
 				return err
 			}

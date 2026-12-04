@@ -7,8 +7,8 @@ import (
 	"strings"
 )
 
-// spaHandler serve arquivos estáticos de webDistDir e faz fallback para index.html
-// em requisições GET fora de /api/.
+// spaHandler serves static files from webDistDir and falls back to index.html
+// for GET requests outside /api/.
 func spaHandler(webDistDir string) http.Handler {
 	absRoot, err := filepath.Abs(webDistDir)
 	if err != nil {

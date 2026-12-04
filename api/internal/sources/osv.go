@@ -132,7 +132,7 @@ func (c *OSVClient) QueryBatch(ctx context.Context, packages []OSVQueryPackage) 
 			return nil, readErr
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return nil, fmt.Errorf("OSV querybatch falhou (%d): %s", resp.StatusCode, string(respBody))
+			return nil, fmt.Errorf("OSV querybatch failed (%d): %s", resp.StatusCode, string(respBody))
 		}
 
 		var data batchResp
@@ -164,7 +164,7 @@ func (c *OSVClient) FetchVuln(ctx context.Context, id string) (OSVVulnDetail, js
 		return OSVVulnDetail{}, nil, readErr
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return OSVVulnDetail{}, nil, fmt.Errorf("OSV GET /vulns/%s falhou (%d)", id, resp.StatusCode)
+		return OSVVulnDetail{}, nil, fmt.Errorf("OSV GET /vulns/%s failed (%d)", id, resp.StatusCode)
 	}
 	var detail OSVVulnDetail
 	if err := json.Unmarshal(raw, &detail); err != nil {

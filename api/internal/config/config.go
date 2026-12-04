@@ -33,7 +33,7 @@ type Config struct {
 }
 
 func Load() (Config, error) {
-	// Carrega .env local quando existir (ignora se ausente, como em produção via Docker).
+	// Load a local .env when present (ignored when missing, as in production via Docker).
 	_ = godotenv.Load()
 
 	cfg := Config{
@@ -47,7 +47,7 @@ func Load() (Config, error) {
 	if v, ok := os.LookupEnv("PORT"); ok {
 		p, err := strconv.Atoi(v)
 		if err != nil || p < 1 || p > 65535 {
-			return Config{}, fmt.Errorf("PORT inválida: %q", v)
+			return Config{}, fmt.Errorf("invalid PORT: %q", v)
 		}
 		cfg.Port = p
 	}
@@ -58,7 +58,7 @@ func Load() (Config, error) {
 
 	if v, ok := os.LookupEnv("DATABASE_URL"); ok {
 		if strings.TrimSpace(v) == "" {
-			return Config{}, fmt.Errorf("DATABASE_URL não pode ser vazia")
+			return Config{}, fmt.Errorf("DATABASE_URL must not be empty")
 		}
 		cfg.DatabaseURL = v
 	}
@@ -66,14 +66,14 @@ func Load() (Config, error) {
 	if v, ok := os.LookupEnv("SCAN_INTERVAL_HOURS"); ok {
 		h, err := strconv.ParseFloat(v, 64)
 		if err != nil || h < 0 {
-			return Config{}, fmt.Errorf("SCAN_INTERVAL_HOURS inválida: %q", v)
+			return Config{}, fmt.Errorf("invalid SCAN_INTERVAL_HOURS: %q", v)
 		}
 		cfg.ScanIntervalHours = h
 	}
 
 	if v, ok := os.LookupEnv("NVD_API_KEY"); ok {
 		if v == "" {
-			return Config{}, fmt.Errorf("NVD_API_KEY definida mas vazia; comente a variável em vez de deixá-la vazia")
+			return Config{}, fmt.Errorf("NVD_API_KEY is set but empty; comment the variable out instead of leaving it empty")
 		}
 		cfg.NVDAPIKey = v
 	}
@@ -81,7 +81,7 @@ func Load() (Config, error) {
 	if v, ok := os.LookupEnv("ENCRYPTION_KEY"); ok {
 		key, err := base64.StdEncoding.DecodeString(v)
 		if err != nil || len(key) != 32 {
-			return Config{}, fmt.Errorf("ENCRYPTION_KEY deve ter 32 bytes em base64")
+			return Config{}, fmt.Errorf("ENCRYPTION_KEY must be 32 bytes in base64")
 		}
 		cfg.EncryptionKey = key
 	}
@@ -89,14 +89,14 @@ func Load() (Config, error) {
 	if v, ok := os.LookupEnv("PUBLIC_WEB_URL"); ok {
 		u, err := url.Parse(v)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return Config{}, fmt.Errorf("PUBLIC_WEB_URL inválida: %q", v)
+			return Config{}, fmt.Errorf("invalid PUBLIC_WEB_URL: %q", v)
 		}
 		cfg.PublicWebURL = strings.TrimRight(v, "/")
 	}
 
 	if v, ok := os.LookupEnv("GITHUB_TOKEN"); ok {
 		if v == "" {
-			return Config{}, fmt.Errorf("GITHUB_TOKEN definida mas vazia; comente a variável em vez de deixá-la vazia")
+			return Config{}, fmt.Errorf("GITHUB_TOKEN is set but empty; comment the variable out instead of leaving it empty")
 		}
 		cfg.GitHubToken = v
 	}
@@ -110,7 +110,7 @@ func Load() (Config, error) {
 
 	if v, ok := os.LookupEnv("WEB_DIST_DIR"); ok {
 		if v == "" {
-			return Config{}, fmt.Errorf("WEB_DIST_DIR definida mas vazia")
+			return Config{}, fmt.Errorf("WEB_DIST_DIR is set but empty")
 		}
 		cfg.WebDistDir = v
 	}
@@ -128,7 +128,7 @@ func Load() (Config, error) {
 	if v, ok := os.LookupEnv("AUTH_CALLBACK_URL"); ok && strings.TrimSpace(v) != "" {
 		u, err := url.Parse(strings.TrimSpace(v))
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return Config{}, fmt.Errorf("AUTH_CALLBACK_URL inválida: %q", v)
+			return Config{}, fmt.Errorf("invalid AUTH_CALLBACK_URL: %q", v)
 		}
 		cfg.AuthCallbackURL = strings.TrimSpace(v)
 	}
@@ -149,7 +149,7 @@ func Load() (Config, error) {
 	if v, ok := os.LookupEnv("SESSION_TTL_HOURS"); ok {
 		h, err := strconv.Atoi(v)
 		if err != nil || h < 1 || h > 24*365 {
-			return Config{}, fmt.Errorf("SESSION_TTL_HOURS inválida: %q", v)
+			return Config{}, fmt.Errorf("invalid SESSION_TTL_HOURS: %q", v)
 		}
 		cfg.SessionTTLHours = h
 	}

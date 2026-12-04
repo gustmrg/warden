@@ -31,7 +31,7 @@ func (c *KEVClient) Fetch(ctx context.Context) (map[string]struct{}, *string, er
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, nil, fmt.Errorf("CISA KEV falhou (%d)", resp.StatusCode)
+		return nil, nil, fmt.Errorf("CISA KEV failed (%d)", resp.StatusCode)
 	}
 
 	var catalog struct {

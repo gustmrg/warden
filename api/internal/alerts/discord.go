@@ -76,10 +76,10 @@ func NewDiscordProvider(httpClient *http.Client) *DiscordProvider {
 	if httpClient == nil {
 		httpClient = &http.Client{}
 	}
-	// Desativa redirects (equivalente a redirect: 'error' no fetch)
+	// Disable redirects (same as redirect: 'error' in fetch)
 	clientCopy := *httpClient
 	clientCopy.CheckRedirect = func(*http.Request, []*http.Request) error {
-		return errors.New("redirects não permitidos")
+		return errors.New("redirects are not allowed")
 	}
 	return &DiscordProvider{HTTPClient: &clientCopy}
 }
@@ -119,7 +119,7 @@ func findingLine(f AlertFinding) string {
 	if f.URL != nil && *f.URL != "" {
 		id = fmt.Sprintf("[%s](%s)", f.CanonicalID, *f.URL)
 	}
-	fix := "(sem correção listada)"
+	fix := "(no fix listed)"
 	if f.FixedVersion != nil && *f.FixedVersion != "" {
 		fix = fmt.Sprintf("→ `%s`", *f.FixedVersion)
 	}
@@ -127,7 +127,7 @@ func findingLine(f AlertFinding) string {
 	if f.IsDev {
 		dev = " · dev"
 	}
-	return fmt.Sprintf("**[%s]** %s em `%s@%s` %s%s", tag, id, f.PackageName, f.Version, fix, dev)
+	return fmt.Sprintf("**[%s]** %s in `%s@%s` %s%s", tag, id, f.PackageName, f.Version, fix, dev)
 }
 
 func colorForFindings(findings []AlertFinding) int {
@@ -163,7 +163,7 @@ func ToDiscordPayload(message AlertMessage) DiscordPayload {
 
 	switch message.Kind {
 	case "test":
-		payload.Content = fmt.Sprintf("✅ Canal **%s** conectado ao Warden.", message.ChannelName)
+		payload.Content = fmt.Sprintf("✅ Channel **%s** connected to Warden.", message.ChannelName)
 		return payload
 
 	case "onboarding":
@@ -178,11 +178,11 @@ func ToDiscordPayload(message AlertMessage) DiscordPayload {
 			color = colorCritical
 		}
 		lines := []string{
-			"Achados detectados no primeiro scan, incluindo dependências de desenvolvimento:",
-			fmt.Sprintf("**%d** críticas · **%d** altas · **%d** médias · **%d** baixas", c.Critical, c.High, c.Medium, c.Low),
+			"Findings detected in the first scan, including development dependencies:",
+			fmt.Sprintf("**%d** critical · **%d** high · **%d** medium · **%d** low", c.Critical, c.High, c.Medium, c.Low),
 		}
 		if c.KEV > 0 {
-			lines = append(lines, fmt.Sprintf("⚠️ **%d** já exploradas ativamente (CISA KEV)", c.KEV))
+			lines = append(lines, fmt.Sprintf("⚠️ **%d** already actively exploited (CISA KEV)", c.KEV))
 		}
 		embed := DiscordEmbed{
 			Title:       message.Project.Name,
@@ -224,7 +224,7 @@ func ToDiscordPayload(message AlertMessage) DiscordPayload {
 		}
 		hidden := len(message.Findings) - len(shown)
 		embed := DiscordEmbed{
-			Title:       fmt.Sprintf("Novos alertas em %s", message.Project.Name),
+			Title:       fmt.Sprintf("New alerts in %s", message.Project.Name),
 			Description: strings.Join(shown, "\n"),
 			Color:       colorForFindings(message.Findings),
 		}
@@ -232,7 +232,7 @@ func ToDiscordPayload(message AlertMessage) DiscordPayload {
 			embed.URL = *message.Project.URL
 		}
 		if hidden > 0 {
-			embed.Footer = &DiscordEmbedFooter{Text: fmt.Sprintf("+%d outros no painel", hidden)}
+			embed.Footer = &DiscordEmbedFooter{Text: fmt.Sprintf("+%d more in the dashboard", hidden)}
 		}
 		payload.Embeds = []DiscordEmbed{embed}
 		return payload
@@ -322,19 +322,19 @@ func (p *DiscordProvider) VerifyTarget(ctx context.Context, targetURL string) er
 
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, targetURL, nil)
 	if err != nil {
-		return errors.New("Não foi possível contatar o Discord para validar o webhook")
+		return errors.New("Could not reach Discord to validate the webhook")
 	}
 	resp, err := p.HTTPClient.Do(req)
 	if err != nil {
-		return errors.New("Não foi possível contatar o Discord para validar o webhook")
+		return errors.New("Could not reach Discord to validate the webhook")
 	}
 	resp.Body.Close()
 
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusNotFound {
-		return errors.New("Webhook não encontrado no Discord (foi excluído ou a URL está incompleta)")
+		return errors.New("Webhook not found on Discord (it was deleted or the URL is incomplete)")
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("Discord respondeu %d ao validar o webhook", resp.StatusCode)
+		return fmt.Errorf("Discord returned %d while validating the webhook", resp.StatusCode)
 	}
 	return nil
 }

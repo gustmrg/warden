@@ -20,14 +20,14 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 
 	subFS, err := fs.Sub(migrationsFS, "migrations")
 	if err != nil {
-		return fmt.Errorf("subfs migrações: %w", err)
+		return fmt.Errorf("migrations subfs: %w", err)
 	}
 	provider, err := goose.NewProvider(goose.DialectPostgres, db, subFS, goose.WithVerbose(false))
 	if err != nil {
 		return fmt.Errorf("inicializar goose: %w", err)
 	}
 	if _, err := provider.Up(ctx); err != nil {
-		return fmt.Errorf("aplicar migrações: %w", err)
+		return fmt.Errorf("apply migrations: %w", err)
 	}
 	return nil
 }

@@ -73,7 +73,7 @@ func (s *Service) StoreInventory(
 	}
 
 	if len(components) > 0 {
-		// Deduplica PURLs para evitar conflito duplo no mesmo ON CONFLICT DO UPDATE.
+		// Deduplicate PURLs to avoid hitting the same row twice in one ON CONFLICT DO UPDATE.
 		type uniquePkg struct {
 			purl      string
 			ecosystem string

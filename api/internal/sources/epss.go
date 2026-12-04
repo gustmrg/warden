@@ -64,7 +64,7 @@ func (c *EPSSClient) FetchScores(ctx context.Context, cves []string) (map[string
 		resp.Body.Close()
 
 		if status < 200 || status >= 300 {
-			return nil, fmt.Errorf("EPSS API falhou (%d)", status)
+			return nil, fmt.Errorf("EPSS API failed (%d)", status)
 		}
 		if decErr != nil {
 			return nil, decErr

@@ -54,7 +54,7 @@ var purlTypeToEcosystem = map[string]string{
 
 var pypiSepRe = regexp.MustCompile(`[-_.]+`)
 
-// ParsePURL analisa um Package URL (pkg:type/namespace/name@version?qualifiers#subpath).
+// ParsePURL parses a Package URL (pkg:type/namespace/name@version?qualifiers#subpath).
 func ParsePURL(rawPURL string) (ParsedPURL, bool) {
 	withoutFragment := rawPURL
 	if idx := strings.IndexByte(withoutFragment, '#'); idx >= 0 {
@@ -112,7 +112,7 @@ func ParsePURL(rawPURL string) (ParsedPURL, bool) {
 	}, true
 }
 
-// MatchesPrivatePattern verifica se o pacote casa com algum glob simples (ex.: "@minha-org/*", "Empresa.*").
+// MatchesPrivatePattern reports whether the package matches a simple glob (e.g. "@my-org/*", "Company.*").
 func MatchesPrivatePattern(packageName string, patterns []string) bool {
 	if len(patterns) == 0 {
 		return false
@@ -136,7 +136,7 @@ func MatchesPrivatePattern(packageName string, patterns []string) bool {
 	return false
 }
 
-// HashComponents gera o SHA-256 canônico dos componentes normalizados para deduplicação de snapshots.
+// HashComponents computes the canonical SHA-256 of the normalized components to deduplicate snapshots.
 func HashComponents(components []Component) string {
 	type tuple []any
 	rows := make([]Component, len(components))
@@ -169,7 +169,7 @@ func addComponent(results map[string]*Component, order *[]string, comp Component
 		*order = append(*order, dedupKey)
 		return
 	}
-	// Se aparecer em prod e dev no mesmo manifest, considera produção (conservador)
+	// If it appears in both prod and dev in the same manifest, treat it as production (conservative)
 	existing.IsDev = existing.IsDev && comp.IsDev
 	existing.IsDirect = existing.IsDirect || comp.IsDirect
 	if existing.IsDirect {
@@ -233,7 +233,7 @@ func ParseCycloneDX(bom CycloneDXBOM) []Component {
 		childrenOf[dep.Ref] = dep.DependsOn
 	}
 
-	// O Trivy representa o módulo principal do Go (go.mod) como library sem versão pendurada no manifest.
+	// Trivy reports the main Go module (go.mod) as a version-less library attached to the manifest.
 	pendingRoots := make([]string, 0, len(rootRefs))
 	for ref := range rootRefs {
 		pendingRoots = append(pendingRoots, ref)
@@ -261,7 +261,7 @@ func ParseCycloneDX(bom CycloneDXBOM) []Component {
 	introducedByRef := make(map[string]string)
 	queue := make([]queueItem, 0)
 
-	// Ordena raízes para determinismo
+	// Sort roots for determinism
 	sortedRoots := make([]string, 0, len(rootRefs))
 	for r := range rootRefs {
 		sortedRoots = append(sortedRoots, r)
@@ -480,20 +480,20 @@ func ParseTrivyReport(report TrivyReport) []Component {
 	return out
 }
 
-// ParseInventory detecta automaticamente CycloneDX JSON ou Trivy JSON.
+// ParseInventory auto-detects CycloneDX JSON or Trivy JSON.
 func ParseInventory(raw []byte) (Format, []Component, error) {
 	var probe struct {
 		BomFormat     string          `json:"bomFormat"`
 		SchemaVersion json.RawMessage `json:"SchemaVersion"`
 	}
 	if err := json.Unmarshal(raw, &probe); err != nil {
-		return "", nil, fmt.Errorf("JSON inválido: %w", err)
+		return "", nil, fmt.Errorf("invalid JSON: %w", err)
 	}
 
 	if probe.BomFormat == "CycloneDX" {
 		var bom CycloneDXBOM
 		if err := json.Unmarshal(raw, &bom); err != nil {
-			return "", nil, fmt.Errorf("SBOM CycloneDX inválido: %w", err)
+			return "", nil, fmt.Errorf("invalid CycloneDX SBOM: %w", err)
 		}
 		return FormatCycloneDX, ParseCycloneDX(bom), nil
 	}
@@ -501,10 +501,10 @@ func ParseInventory(raw []byte) (Format, []Component, error) {
 	if len(probe.SchemaVersion) > 0 {
 		var report TrivyReport
 		if err := json.Unmarshal(raw, &report); err != nil || report.SchemaVersion == nil {
-			return "", nil, errors.New("Relatório JSON do Trivy inválido")
+			return "", nil, errors.New("invalid Trivy JSON report")
 		}
 		return FormatTrivyJSON, ParseTrivyReport(report), nil
 	}
 
-	return "", nil, errors.New("Formato não reconhecido: envie CycloneDX JSON ou `trivy fs --format json --list-all-pkgs`")
+	return "", nil, errors.New("unrecognized format: send CycloneDX JSON or `trivy fs --format json --list-all-pkgs`")
 }

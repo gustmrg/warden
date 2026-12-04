@@ -15,7 +15,7 @@ const (
 	sseKeepaliveEvery   = 25 * time.Second
 )
 
-// LiveEvent representa uma atualização relevante enviada aos navegadores conectados via SSE.
+// LiveEvent is a relevant update sent to connected browsers over SSE.
 type LiveEvent struct {
 	Type      string     `json:"type"`
 	ProjectID *uuid.UUID `json:"projectId,omitempty"`
@@ -57,8 +57,8 @@ func (b *eventBroker) Subscribe(orgs map[uuid.UUID]struct{}) (<-chan LiveEvent, 
 	}
 }
 
-// Publish envia o evento aos assinantes da organização (ou a todos quando orgID == uuid.Nil).
-// Nunca bloqueia: se o cliente estiver lento e o buffer encher, o evento é descartado.
+// Publish sends the event to the organization's subscribers (or to everyone when orgID == uuid.Nil).
+// It never blocks: if a client is slow and its buffer fills up, the event is dropped.
 func (b *eventBroker) Publish(orgID uuid.UUID, ev LiveEvent) {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
@@ -76,7 +76,7 @@ func (b *eventBroker) Publish(orgID uuid.UUID, ev LiveEvent) {
 	}
 }
 
-// NotifyUpdate publica uma atualização em tempo real para os painéis conectados.
+// NotifyUpdate publishes a real-time update to connected dashboards.
 func (s *Server) NotifyUpdate(orgID uuid.UUID, eventType string, projectID *uuid.UUID) {
 	if s == nil || s.events == nil {
 		return
