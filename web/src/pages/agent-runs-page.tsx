@@ -268,6 +268,7 @@ export function AgentRunsPage() {
                     </TableCell>
                     <TableCell className="px-3.5 py-3 align-top text-muted-foreground">
                       {run.agentProfileName ?? 'Coding agent'}
+                      {run.agentModel && <Mono className="block text-[11px]">{run.agentModel}</Mono>}
                     </TableCell>
                     <TableCell
                       className="px-3.5 py-3 align-top whitespace-nowrap"

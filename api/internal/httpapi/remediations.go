@@ -22,6 +22,7 @@ type remediationRunDTO struct {
 	ProjectName       string                    `json:"projectName"`
 	AgentProfileID    *uuid.UUID                `json:"agentProfileId"`
 	AgentProfileName  *string                   `json:"agentProfileName"`
+	AgentModel        *string                   `json:"agentModel"`
 	TriggeredByUserID *uuid.UUID                `json:"triggeredByUserId"`
 	TriggeredByName   *string                   `json:"triggeredByName"`
 	ScopeType         sqlc.RemediationScopeType `json:"scopeType"`
@@ -62,12 +63,14 @@ func toRemediationRunDTO(d remediation.RunDetail, includeVerbose bool) remediati
 	if fids == nil {
 		fids = []uuid.UUID{}
 	}
+	agentName, agentModel := d.Agent()
 	dto := remediationRunDTO{
 		ID:                d.Run.ID,
 		ProjectID:         d.Run.ProjectID,
 		ProjectName:       d.ProjectName,
 		AgentProfileID:    d.Run.AgentProfileID,
-		AgentProfileName:  d.AgentProfileName,
+		AgentProfileName:  agentName,
+		AgentModel:        agentModel,
 		TriggeredByUserID: d.Run.TriggeredByUserID,
 		TriggeredByName:   displayActorName(d.TriggeredByName, d.TriggeredByEmail),
 		ScopeType:         d.Run.ScopeType,
@@ -329,13 +332,16 @@ func (s *Server) handleListRemediations(w http.ResponseWriter, r *http.Request) 
 				FinishedAt:        row.FinishedAt,
 				CreatedAt:         row.CreatedAt,
 				UpdatedAt:         row.UpdatedAt,
+				AgentName:         row.AgentName,
+				AgentModel:        row.AgentModel,
 			},
-			ProjectName:      row.ProjectName,
-			ProjectGroupID:   row.ProjectGroupID,
-			AgentProfileName: row.AgentProfileName,
-			TriggeredByName:  row.TriggeredByName,
-			TriggeredByEmail: row.TriggeredByEmail,
-			FindingIDs:       findingsByRun[row.ID],
+			ProjectName:       row.ProjectName,
+			ProjectGroupID:    row.ProjectGroupID,
+			AgentProfileName:  row.AgentProfileName,
+			AgentProfileModel: row.AgentProfileModel,
+			TriggeredByName:   row.TriggeredByName,
+			TriggeredByEmail:  row.TriggeredByEmail,
+			FindingIDs:        findingsByRun[row.ID],
 		}, false))
 	}
 

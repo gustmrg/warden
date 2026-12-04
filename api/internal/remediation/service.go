@@ -79,9 +79,11 @@ type RunDetail struct {
 	ProjectName      string
 	ProjectGroupID   uuid.UUID
 	AgentProfileName *string
-	TriggeredByName  *string
-	TriggeredByEmail *string
-	FindingIDs       []uuid.UUID
+	// AgentProfileModel is the profile's current model; use Agent() for what the run executed with.
+	AgentProfileModel *string
+	TriggeredByName   *string
+	TriggeredByEmail  *string
+	FindingIDs        []uuid.UUID
 }
 
 // ClaimedJob is the self-contained job payload handed to an authenticated worker.
@@ -464,14 +466,26 @@ func (s *Service) GetByID(ctx context.Context, runID uuid.UUID) (RunDetail, erro
 			FinishedAt:        row.FinishedAt,
 			CreatedAt:         row.CreatedAt,
 			UpdatedAt:         row.UpdatedAt,
+			AgentName:         row.AgentName,
+			AgentModel:        row.AgentModel,
 		},
-		ProjectName:      row.ProjectName,
-		ProjectGroupID:   row.ProjectGroupID,
-		AgentProfileName: row.AgentProfileName,
-		TriggeredByName:  row.TriggeredByName,
-		TriggeredByEmail: row.TriggeredByEmail,
-		FindingIDs:       fids,
+		ProjectName:       row.ProjectName,
+		ProjectGroupID:    row.ProjectGroupID,
+		AgentProfileName:  row.AgentProfileName,
+		AgentProfileModel: row.AgentProfileModel,
+		TriggeredByName:   row.TriggeredByName,
+		TriggeredByEmail:  row.TriggeredByEmail,
+		FindingIDs:        fids,
 	}, nil
+}
+
+// Agent returns the agent name and model a run executes with: the snapshot taken when a worker
+// claimed it, or the current profile for runs still queued or claimed before snapshots existed.
+func (d RunDetail) Agent() (name, model *string) {
+	if d.Run.AgentName != nil {
+		return d.Run.AgentName, d.Run.AgentModel
+	}
+	return d.AgentProfileName, d.AgentProfileModel
 }
 
 func (s *Service) Cancel(ctx context.Context, runID uuid.UUID, actorUserID *uuid.UUID) (RunDetail, error) {
@@ -561,6 +575,13 @@ func (s *Service) ClaimNext(ctx context.Context) (*ClaimedJob, error) {
 
 	agentProfile, err := s.resolveAgentProfile(ctx, proj.OrganizationID, run.AgentProfileID, proj.DefaultAgentProfileID)
 	if err != nil {
+		return nil, failRun(err)
+	}
+	if err := s.store.Queries.SetRemediationRunAgentSnapshot(ctx, sqlc.SetRemediationRunAgentSnapshotParams{
+		ID:         run.ID,
+		AgentName:  &agentProfile.Name,
+		AgentModel: agentProfile.Model,
+	}); err != nil {
 		return nil, failRun(err)
 	}
 

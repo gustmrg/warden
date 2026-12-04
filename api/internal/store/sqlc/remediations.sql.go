@@ -41,7 +41,8 @@ RETURNING
     id, organization_id, project_id, agent_profile_id, triggered_by_user_id,
     scope_type, package_key, status, prompt_snapshot, base_branch, branch_name,
     open_as_draft, workspace_path, commit_sha, pr_url, pr_number,
-    summary, error_message, log_tail, started_at, finished_at, created_at, updated_at
+    summary, error_message, log_tail, started_at, finished_at, created_at, updated_at,
+    agent_name, agent_model
 `
 
 type CancelRemediationRunParams struct {
@@ -76,6 +77,8 @@ func (q *Queries) CancelRemediationRun(ctx context.Context, arg CancelRemediatio
 		&i.FinishedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AgentName,
+		&i.AgentModel,
 	)
 	return i, err
 }
@@ -100,7 +103,8 @@ RETURNING
     r.id, r.organization_id, r.project_id, r.agent_profile_id, r.triggered_by_user_id,
     r.scope_type, r.package_key, r.status, r.prompt_snapshot, r.base_branch, r.branch_name,
     r.open_as_draft, r.workspace_path, r.commit_sha, r.pr_url, r.pr_number,
-    r.summary, r.error_message, r.log_tail, r.started_at, r.finished_at, r.created_at, r.updated_at
+    r.summary, r.error_message, r.log_tail, r.started_at, r.finished_at, r.created_at, r.updated_at,
+    r.agent_name, r.agent_model
 `
 
 func (q *Queries) ClaimNextQueuedRemediationRun(ctx context.Context) (RemediationRun, error) {
@@ -130,6 +134,8 @@ func (q *Queries) ClaimNextQueuedRemediationRun(ctx context.Context) (Remediatio
 		&i.FinishedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AgentName,
+		&i.AgentModel,
 	)
 	return i, err
 }
@@ -144,7 +150,8 @@ RETURNING
     id, organization_id, project_id, agent_profile_id, triggered_by_user_id,
     scope_type, package_key, status, prompt_snapshot, base_branch, branch_name,
     open_as_draft, workspace_path, commit_sha, pr_url, pr_number,
-    summary, error_message, log_tail, started_at, finished_at, created_at, updated_at
+    summary, error_message, log_tail, started_at, finished_at, created_at, updated_at,
+    agent_name, agent_model
 `
 
 type CreateRemediationRunParams struct {
@@ -200,6 +207,8 @@ func (q *Queries) CreateRemediationRun(ctx context.Context, arg CreateRemediatio
 		&i.FinishedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AgentName,
+		&i.AgentModel,
 	)
 	return i, err
 }
@@ -210,11 +219,13 @@ SELECT
     r.scope_type, r.package_key, r.status, r.prompt_snapshot, r.base_branch, r.branch_name,
     r.open_as_draft, r.workspace_path, r.commit_sha, r.pr_url, r.pr_number,
     r.summary, r.error_message, r.log_tail, r.started_at, r.finished_at, r.created_at, r.updated_at,
+    r.agent_name, r.agent_model,
     p.name AS project_name,
     p.group_id AS project_group_id,
     g.name AS group_name,
     o.name AS org_name,
     ap.name AS agent_profile_name,
+    ap.model AS agent_profile_model,
     u.name AS triggered_by_name,
     u.email AS triggered_by_email
 FROM remediation_run r
@@ -251,11 +262,14 @@ type GetRemediationRunDetailByIDRow struct {
 	FinishedAt        *time.Time           `json:"finished_at"`
 	CreatedAt         time.Time            `json:"created_at"`
 	UpdatedAt         time.Time            `json:"updated_at"`
+	AgentName         *string              `json:"agent_name"`
+	AgentModel        *string              `json:"agent_model"`
 	ProjectName       string               `json:"project_name"`
 	ProjectGroupID    uuid.UUID            `json:"project_group_id"`
 	GroupName         string               `json:"group_name"`
 	OrgName           string               `json:"org_name"`
 	AgentProfileName  *string              `json:"agent_profile_name"`
+	AgentProfileModel *string              `json:"agent_profile_model"`
 	TriggeredByName   *string              `json:"triggered_by_name"`
 	TriggeredByEmail  *string              `json:"triggered_by_email"`
 }
@@ -287,11 +301,14 @@ func (q *Queries) GetRemediationRunDetailByID(ctx context.Context, id uuid.UUID)
 		&i.FinishedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AgentName,
+		&i.AgentModel,
 		&i.ProjectName,
 		&i.ProjectGroupID,
 		&i.GroupName,
 		&i.OrgName,
 		&i.AgentProfileName,
+		&i.AgentProfileModel,
 		&i.TriggeredByName,
 		&i.TriggeredByEmail,
 	)
@@ -482,9 +499,11 @@ SELECT
     r.scope_type, r.package_key, r.status, r.prompt_snapshot, r.base_branch, r.branch_name,
     r.open_as_draft, r.workspace_path, r.commit_sha, r.pr_url, r.pr_number,
     r.summary, r.error_message, r.log_tail, r.started_at, r.finished_at, r.created_at, r.updated_at,
+    r.agent_name, r.agent_model,
     p.name AS project_name,
     p.group_id AS project_group_id,
     ap.name AS agent_profile_name,
+    ap.model AS agent_profile_model,
     u.name AS triggered_by_name,
     u.email AS triggered_by_email
 FROM remediation_run r
@@ -535,9 +554,12 @@ type ListRemediationRunsRow struct {
 	FinishedAt        *time.Time           `json:"finished_at"`
 	CreatedAt         time.Time            `json:"created_at"`
 	UpdatedAt         time.Time            `json:"updated_at"`
+	AgentName         *string              `json:"agent_name"`
+	AgentModel        *string              `json:"agent_model"`
 	ProjectName       string               `json:"project_name"`
 	ProjectGroupID    uuid.UUID            `json:"project_group_id"`
 	AgentProfileName  *string              `json:"agent_profile_name"`
+	AgentProfileModel *string              `json:"agent_profile_model"`
 	TriggeredByName   *string              `json:"triggered_by_name"`
 	TriggeredByEmail  *string              `json:"triggered_by_email"`
 }
@@ -580,9 +602,12 @@ func (q *Queries) ListRemediationRuns(ctx context.Context, arg ListRemediationRu
 			&i.FinishedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.AgentName,
+			&i.AgentModel,
 			&i.ProjectName,
 			&i.ProjectGroupID,
 			&i.AgentProfileName,
+			&i.AgentProfileModel,
 			&i.TriggeredByName,
 			&i.TriggeredByEmail,
 		); err != nil {
@@ -594,6 +619,23 @@ func (q *Queries) ListRemediationRuns(ctx context.Context, arg ListRemediationRu
 		return nil, err
 	}
 	return items, nil
+}
+
+const setRemediationRunAgentSnapshot = `-- name: SetRemediationRunAgentSnapshot :exec
+UPDATE remediation_run
+SET agent_name = $2, agent_model = $3
+WHERE id = $1
+`
+
+type SetRemediationRunAgentSnapshotParams struct {
+	ID         uuid.UUID `json:"id"`
+	AgentName  *string   `json:"agent_name"`
+	AgentModel *string   `json:"agent_model"`
+}
+
+func (q *Queries) SetRemediationRunAgentSnapshot(ctx context.Context, arg SetRemediationRunAgentSnapshotParams) error {
+	_, err := q.db.Exec(ctx, setRemediationRunAgentSnapshot, arg.ID, arg.AgentName, arg.AgentModel)
+	return err
 }
 
 const updateRemediationRunProgress = `-- name: UpdateRemediationRunProgress :one
@@ -617,7 +659,8 @@ RETURNING
     id, organization_id, project_id, agent_profile_id, triggered_by_user_id,
     scope_type, package_key, status, prompt_snapshot, base_branch, branch_name,
     open_as_draft, workspace_path, commit_sha, pr_url, pr_number,
-    summary, error_message, log_tail, started_at, finished_at, created_at, updated_at
+    summary, error_message, log_tail, started_at, finished_at, created_at, updated_at,
+    agent_name, agent_model
 `
 
 type UpdateRemediationRunProgressParams struct {
@@ -675,6 +718,8 @@ func (q *Queries) UpdateRemediationRunProgress(ctx context.Context, arg UpdateRe
 		&i.FinishedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AgentName,
+		&i.AgentModel,
 	)
 	return i, err
 }

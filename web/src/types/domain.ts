@@ -85,6 +85,7 @@ export interface RemediationRun {
   projectName: string
   agentProfileId: string | null
   agentProfileName: string | null
+  agentModel: string | null
   triggeredByUserId: string | null
   triggeredByName: string | null
   scopeType: RemediationScopeType

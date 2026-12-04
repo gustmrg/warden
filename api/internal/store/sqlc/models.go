@@ -655,6 +655,8 @@ type RemediationRun struct {
 	FinishedAt        *time.Time           `json:"finished_at"`
 	CreatedAt         time.Time            `json:"created_at"`
 	UpdatedAt         time.Time            `json:"updated_at"`
+	AgentName         *string              `json:"agent_name"`
+	AgentModel        *string              `json:"agent_model"`
 }
 
 type RemediationRunFinding struct {
