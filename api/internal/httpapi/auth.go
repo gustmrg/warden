@@ -141,17 +141,17 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 
 		if err != nil {
 			if errors.Is(err, auth.ErrInvalidToken) {
-				writeError(w, http.StatusUnauthorized, "Autenticação necessária")
+				writeError(w, http.StatusUnauthorized, "Authentication required")
 				return
 			}
-			s.logger.Error("falha ao autenticar requisição", "error", err)
-			writeError(w, http.StatusInternalServerError, "Erro ao validar autenticação")
+			s.logger.Error("authenticate request", "error", err)
+			writeError(w, http.StatusInternalServerError, "Failed to validate authentication")
 			return
 		}
 
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
 			if !p.CanWriteToken() {
-				writeError(w, http.StatusForbidden, "Token sem permissão de escrita")
+				writeError(w, http.StatusForbidden, "Token does not have write permission")
 				return
 			}
 		}
@@ -182,17 +182,17 @@ func (s *Server) handleGoogleStart(w http.ResponseWriter, r *http.Request) {
 
 	state, err := crypto.GenerateRandomBase64URL(24)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Falha ao iniciar autenticação")
+		writeError(w, http.StatusInternalServerError, "Failed to start authentication")
 		return
 	}
 	nonce, err := crypto.GenerateRandomBase64URL(24)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Falha ao iniciar autenticação")
+		writeError(w, http.StatusInternalServerError, "Failed to start authentication")
 		return
 	}
 	verifier, err := crypto.GenerateRandomBase64URL(32)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Falha ao iniciar autenticação")
+		writeError(w, http.StatusInternalServerError, "Failed to start authentication")
 		return
 	}
 
@@ -207,7 +207,7 @@ func (s *Server) handleGoogleStart(w http.ResponseWriter, r *http.Request) {
 	callbackURL := s.auth.CallbackURL(requestOrigin(r))
 	authURL, err := s.auth.GoogleAuthCodeURL(r.Context(), callbackURL, state, nonce, verifier)
 	if err != nil {
-		s.logger.Error("falha ao montar URL Google OIDC", "error", err)
+		s.logger.Error("build Google OIDC URL", "error", err)
 		http.Redirect(w, r, s.auth.PublicWebURL()+"/login?error=oidc_error", http.StatusFound)
 		return
 	}
@@ -230,7 +230,7 @@ func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, s.auth.PublicWebURL()+"/login?error="+url.QueryEscape(code), http.StatusFound)
 	}
 
-	// Limpa o cookie temporário de state
+	// Clear the temporary state cookie
 	http.SetCookie(w, &http.Cookie{
 		Name:     oauthStateCookie,
 		Value:    "",
@@ -277,7 +277,7 @@ func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 	callbackURL := s.auth.CallbackURL(requestOrigin(r))
 	claims, err := s.auth.ExchangeGoogleCode(ctx, callbackURL, code, st.Nonce, st.Verifier)
 	if err != nil {
-		s.logger.Warn("falha no callback Google OIDC", "error", err)
+		s.logger.Warn("Google OIDC callback failed", "error", err)
 		redirectError("oidc_error")
 		return
 	}
@@ -290,14 +290,14 @@ func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, auth.ErrEmailNotVerified):
 			redirectError("email_not_verified")
 		default:
-			s.logger.Error("falha ao concluir login Google", "error", err)
+			s.logger.Error("complete Google login", "error", err)
 			redirectError("login_failed")
 		}
 		return
 	}
 
 	if err := s.startSession(w, r, user.ID); err != nil {
-		s.logger.Error("falha ao criar sessão", "error", err)
+		s.logger.Error("create session", "error", err)
 		redirectError("login_failed")
 		return
 	}
@@ -352,7 +352,7 @@ func (s *Server) handleDevLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := s.startSession(w, r, user.ID); err != nil {
-		s.logger.Error("falha ao criar sessão", "error", err)
+		s.logger.Error("create session", "error", err)
 		writeError(w, http.StatusInternalServerError, "Sign-in failed")
 		return
 	}
@@ -368,7 +368,7 @@ func (s *Server) handleDevLogin(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleAuthMe(w http.ResponseWriter, r *http.Request) {
 	p, ok := principalFromContext(r.Context())
 	if !ok {
-		writeError(w, http.StatusUnauthorized, "Autenticação necessária")
+		writeError(w, http.StatusUnauthorized, "Authentication required")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -408,8 +408,8 @@ func (s *Server) handleListMyTokens(w http.ResponseWriter, r *http.Request) {
 	p, _ := principalFromContext(r.Context())
 	rows, err := s.store.Queries.ListUserAPITokens(r.Context(), p.User.ID)
 	if err != nil {
-		s.logger.Error("listar tokens pessoais", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao listar tokens")
+		s.logger.Error("list personal tokens", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to list tokens")
 		return
 	}
 	items := make([]userAPITokenDTO, 0, len(rows))
@@ -440,12 +440,12 @@ func (s *Server) handleCreateMyToken(w http.ResponseWriter, r *http.Request) {
 		ExpiresInDays *int     `json:"expiresInDays"`
 	}
 	if err := decodeJSON(r, &body, false); err != nil {
-		writeError(w, http.StatusBadRequest, "Payload inválido")
+		writeError(w, http.StatusBadRequest, "Invalid payload")
 		return
 	}
 	name := strings.TrimSpace(body.Name)
 	if len(name) < 1 || len(name) > 80 {
-		writeError(w, http.StatusBadRequest, "Nome do token deve ter entre 1 e 80 caracteres")
+		writeError(w, http.StatusBadRequest, "Token name must be between 1 and 80 characters")
 		return
 	}
 
@@ -455,7 +455,7 @@ func (s *Server) handleCreateMyToken(w http.ResponseWriter, r *http.Request) {
 		for _, sc := range body.Scopes {
 			sc = strings.TrimSpace(sc)
 			if sc != auth.ScopeRead && sc != auth.ScopeWrite {
-				writeError(w, http.StatusBadRequest, "Escopo inválido: use read ou write")
+				writeError(w, http.StatusBadRequest, "Invalid scope: use read or write")
 				return
 			}
 			if !slices.Contains(scopes, sc) {
@@ -470,7 +470,7 @@ func (s *Server) handleCreateMyToken(w http.ResponseWriter, r *http.Request) {
 	var expiresAt *time.Time
 	if body.ExpiresInDays != nil {
 		if *body.ExpiresInDays < 1 || *body.ExpiresInDays > 365 {
-			writeError(w, http.StatusBadRequest, "expiresInDays deve estar entre 1 e 365")
+			writeError(w, http.StatusBadRequest, "expiresInDays must be between 1 and 365")
 			return
 		}
 		t := time.Now().UTC().Add(time.Duration(*body.ExpiresInDays) * 24 * time.Hour)
@@ -479,8 +479,8 @@ func (s *Server) handleCreateMyToken(w http.ResponseWriter, r *http.Request) {
 
 	rawToken, prefix, hash, err := crypto.GenerateUserAPIToken()
 	if err != nil {
-		s.logger.Error("gerar token pessoal", "error", err)
-		writeError(w, http.StatusInternalServerError, "Falha ao gerar token")
+		s.logger.Error("generate personal token", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to generate token")
 		return
 	}
 
@@ -493,8 +493,8 @@ func (s *Server) handleCreateMyToken(w http.ResponseWriter, r *http.Request) {
 		ExpiresAt:   expiresAt,
 	})
 	if err != nil {
-		s.logger.Error("salvar token pessoal", "error", err)
-		writeError(w, http.StatusInternalServerError, "Falha ao criar token")
+		s.logger.Error("save personal token", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to create token")
 		return
 	}
 
@@ -517,7 +517,7 @@ func (s *Server) handleRevokeMyToken(w http.ResponseWriter, r *http.Request) {
 	p, _ := principalFromContext(r.Context())
 	tokenID, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		writeError(w, http.StatusNotFound, "Token não encontrado")
+		writeError(w, http.StatusNotFound, "Token not found")
 		return
 	}
 	revokedID, err := s.store.Queries.RevokeUserAPIToken(r.Context(), sqlc.RevokeUserAPITokenParams{
@@ -525,12 +525,12 @@ func (s *Server) handleRevokeMyToken(w http.ResponseWriter, r *http.Request) {
 		UserID: p.User.ID,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "Token não encontrado")
+		writeError(w, http.StatusNotFound, "Token not found")
 		return
 	}
 	if err != nil {
-		s.logger.Error("revogar token pessoal", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao revogar token")
+		s.logger.Error("revoke personal token", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to revoke token")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"revoked": true, "id": revokedID})

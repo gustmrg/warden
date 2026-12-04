@@ -152,15 +152,15 @@ func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
 	p, _ := principalFromContext(ctx)
 	rows, err := s.store.Queries.ListProjectsWithGroup(ctx)
 	if err != nil {
-		s.logger.Error("listar projetos", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao listar projetos")
+		s.logger.Error("list projects", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to list projects")
 		return
 	}
 
 	findingCountsRows, err := s.store.Queries.CountFindingsByProject(ctx)
 	if err != nil {
-		s.logger.Error("contar findings", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao listar projetos")
+		s.logger.Error("count findings", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to list projects")
 		return
 	}
 	findingCounts := make(map[uuid.UUID]int, len(findingCountsRows))
@@ -223,7 +223,7 @@ func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		} else if !errors.Is(err, pgx.ErrNoRows) {
-			s.logger.Error("buscar último snapshot", "projectId", row.ID, "error", err)
+			s.logger.Error("get latest snapshot", "projectId", row.ID, "error", err)
 		}
 
 		items = append(items, projectListItemDTO{
@@ -245,7 +245,7 @@ func validScanInterval(v int32) bool {
 func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 	p, _ := principalFromContext(r.Context())
 	if !p.IsMaintainerSomewhere() {
-		writeError(w, http.StatusForbidden, "Sem permissão para criar projetos")
+		writeError(w, http.StatusForbidden, "No permission to create projects")
 		return
 	}
 	var body struct {
@@ -258,30 +258,30 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		PrivatePackagePatterns []string `json:"privatePackagePatterns"`
 	}
 	if err := decodeJSON(r, &body, false); err != nil {
-		writeError(w, http.StatusBadRequest, "Payload inválido")
+		writeError(w, http.StatusBadRequest, "Invalid payload")
 		return
 	}
 
 	if len(body.Name) < 1 || len(body.Name) > 120 {
-		writeError(w, http.StatusBadRequest, "Payload inválido: name deve ter entre 1 e 120 caracteres")
+		writeError(w, http.StatusBadRequest, "Invalid payload: name must be between 1 and 120 characters")
 		return
 	}
 	if body.RepoRef != nil && len(*body.RepoRef) > 200 {
-		writeError(w, http.StatusBadRequest, "Payload inválido: repoRef excede 200 caracteres")
+		writeError(w, http.StatusBadRequest, "Invalid payload: repoRef exceeds 200 characters")
 		return
 	}
 
 	mode := sqlc.CollectionModePush
 	if body.CollectionMode != nil {
 		if *body.CollectionMode != "push" && *body.CollectionMode != "pull" {
-			writeError(w, http.StatusBadRequest, "Payload inválido: collectionMode deve ser push ou pull")
+			writeError(w, http.StatusBadRequest, "Invalid payload: collectionMode must be push or pull")
 			return
 		}
 		mode = sqlc.CollectionMode(*body.CollectionMode)
 	}
 	if mode == sqlc.CollectionModePull {
 		if _, ok := pull.ResolveRepoURL(body.RepoRef); !ok {
-			writeError(w, http.StatusBadRequest, "Modo pull exige um repositório no formato owner/repo (GitHub) ou uma URL https")
+			writeError(w, http.StatusBadRequest, "Pull mode requires a repository as owner/repo (GitHub) or an https URL")
 			return
 		}
 	}
@@ -289,7 +289,7 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 	interval := int32(12)
 	if body.ScanIntervalHours != nil {
 		if !validScanInterval(*body.ScanIntervalHours) {
-			writeError(w, http.StatusBadRequest, "Payload inválido: scanIntervalHours deve ser 6, 12 ou 24")
+			writeError(w, http.StatusBadRequest, "Invalid payload: scanIntervalHours must be 6, 12, or 24")
 			return
 		}
 		interval = *body.ScanIntervalHours
@@ -298,7 +298,7 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 	stale := int32(14)
 	if body.StaleAfterDays != nil {
 		if *body.StaleAfterDays < 1 || *body.StaleAfterDays > 365 {
-			writeError(w, http.StatusBadRequest, "Payload inválido: staleAfterDays deve estar entre 1 e 365")
+			writeError(w, http.StatusBadRequest, "Invalid payload: staleAfterDays must be between 1 and 365")
 			return
 		}
 		stale = *body.StaleAfterDays
@@ -312,8 +312,8 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	tenant, err := s.store.EnsureDefaultTenant(ctx)
 	if err != nil {
-		s.logger.Error("garantir tenant padrão", "error", err)
-		writeError(w, http.StatusInternalServerError, "Falha ao criar projeto")
+		s.logger.Error("ensure default tenant", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to create project")
 		return
 	}
 
@@ -321,18 +321,18 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 	if body.GitCredentialID != nil && strings.TrimSpace(*body.GitCredentialID) != "" {
 		cid, err := uuid.Parse(strings.TrimSpace(*body.GitCredentialID))
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "Credencial Git inválida")
+			writeError(w, http.StatusBadRequest, "Invalid Git credential")
 			return
 		}
 		if _, err := s.store.Queries.GetGitCredentialByIDAndOrg(ctx, sqlc.GetGitCredentialByIDAndOrgParams{
 			ID:             cid,
 			OrganizationID: tenant.Organization.ID,
 		}); errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusBadRequest, "Credencial Git não encontrada")
+			writeError(w, http.StatusBadRequest, "Git credential not found")
 			return
 		} else if err != nil {
-			s.logger.Error("buscar credencial git", "error", err)
-			writeError(w, http.StatusInternalServerError, "Falha ao criar projeto")
+			s.logger.Error("get git credential", "error", err)
+			writeError(w, http.StatusInternalServerError, "Failed to create project")
 			return
 		}
 		gitCredentialID = &cid
@@ -357,12 +357,12 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		CollectionMode:         mode,
 	})
 	if err != nil {
-		s.logger.Error("criar projeto", "error", err)
-		writeError(w, http.StatusInternalServerError, "Falha ao criar projeto")
+		s.logger.Error("create project", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to create project")
 		return
 	}
 
-	// No modo pull o Warden clona o repositório e nunca recebe uploads; o token pode ser gerado depois se mudar para push
+	// In pull mode Warden clones the repository and never receives uploads; a token can be generated later when switching to push
 	if mode == sqlc.CollectionModePull {
 		writeJSON(w, http.StatusCreated, map[string]any{
 			"project":     toProjectDTO(created, tenant.Group.Name),
@@ -373,8 +373,8 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 
 	rawToken, prefix, hash, err := crypto.GenerateIngestToken()
 	if err != nil {
-		s.logger.Error("gerar token", "error", err)
-		writeError(w, http.StatusInternalServerError, "Falha ao gerar token de ingestão")
+		s.logger.Error("generate token", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to generate ingest token")
 		return
 	}
 	tokenRec, err := s.store.Queries.CreateIngestToken(ctx, sqlc.CreateIngestTokenParams{
@@ -384,8 +384,8 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		TokenHash:   hash,
 	})
 	if err != nil {
-		s.logger.Error("salvar token", "error", err)
-		writeError(w, http.StatusInternalServerError, "Falha ao gerar token de ingestão")
+		s.logger.Error("save token", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to generate ingest token")
 		return
 	}
 
@@ -403,30 +403,30 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleGetProject(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		writeError(w, http.StatusNotFound, "Projeto não encontrado")
+		writeError(w, http.StatusNotFound, "Project not found")
 		return
 	}
 	ctx := r.Context()
 
 	proj, err := s.store.Queries.GetProjectByID(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "Projeto não encontrado")
+		writeError(w, http.StatusNotFound, "Project not found")
 		return
 	}
 	if err != nil {
-		s.logger.Error("buscar projeto", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao buscar projeto")
+		s.logger.Error("get project", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to load project")
 		return
 	}
 	if p, ok := principalFromContext(ctx); ok && !p.CanReadProject(proj.OrganizationID, proj.GroupID, proj.ID) {
-		writeError(w, http.StatusForbidden, "Sem permissão para acessar este projeto")
+		writeError(w, http.StatusForbidden, "No permission to access this project")
 		return
 	}
 
 	tokensRows, err := s.store.Queries.ListProjectTokens(ctx, id)
 	if err != nil {
-		s.logger.Error("listar tokens", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao buscar projeto")
+		s.logger.Error("list tokens", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to load project")
 		return
 	}
 	tokens := make([]projectTokenDTO, 0, len(tokensRows))
@@ -502,7 +502,7 @@ func (o *optionalNullableInt32) UnmarshalJSON(data []byte) error {
 func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		writeError(w, http.StatusNotFound, "Projeto não encontrado")
+		writeError(w, http.StatusNotFound, "Project not found")
 		return
 	}
 
@@ -522,30 +522,30 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 		PrivatePackagePatterns     *[]string              `json:"privatePackagePatterns"`
 	}
 	if err := decodeJSON(r, &body, false); err != nil {
-		writeError(w, http.StatusBadRequest, "Payload inválido")
+		writeError(w, http.StatusBadRequest, "Invalid payload")
 		return
 	}
 
 	ctx := r.Context()
 	current, err := s.store.Queries.GetProjectByID(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "Projeto não encontrado")
+		writeError(w, http.StatusNotFound, "Project not found")
 		return
 	}
 	if err != nil {
-		s.logger.Error("buscar projeto", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao atualizar projeto")
+		s.logger.Error("get project", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to update project")
 		return
 	}
 	if p, ok := principalFromContext(ctx); ok && !p.CanMaintainProject(current.OrganizationID, current.GroupID, current.ID) {
-		writeError(w, http.StatusForbidden, "Sem permissão para editar este projeto")
+		writeError(w, http.StatusForbidden, "No permission to edit this project")
 		return
 	}
 
 	name := current.Name
 	if body.Name != nil {
 		if len(*body.Name) < 1 || len(*body.Name) > 120 {
-			writeError(w, http.StatusBadRequest, "Payload inválido")
+			writeError(w, http.StatusBadRequest, "Invalid payload")
 			return
 		}
 		name = *body.Name
@@ -554,7 +554,7 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	repoRef := current.RepoRef
 	if body.RepoRef.Set {
 		if body.RepoRef.Value != nil && len(*body.RepoRef.Value) > 200 {
-			writeError(w, http.StatusBadRequest, "Payload inválido")
+			writeError(w, http.StatusBadRequest, "Invalid payload")
 			return
 		}
 		repoRef = body.RepoRef.Value
@@ -567,18 +567,18 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 		} else {
 			cid, err := uuid.Parse(strings.TrimSpace(*body.GitCredentialID.Value))
 			if err != nil {
-				writeError(w, http.StatusBadRequest, "Credencial Git inválida")
+				writeError(w, http.StatusBadRequest, "Invalid Git credential")
 				return
 			}
 			if _, err := s.store.Queries.GetGitCredentialByIDAndOrg(ctx, sqlc.GetGitCredentialByIDAndOrgParams{
 				ID:             cid,
 				OrganizationID: current.OrganizationID,
 			}); errors.Is(err, pgx.ErrNoRows) {
-				writeError(w, http.StatusBadRequest, "Credencial Git não encontrada")
+				writeError(w, http.StatusBadRequest, "Git credential not found")
 				return
 			} else if err != nil {
-				s.logger.Error("buscar credencial git", "error", err)
-				writeError(w, http.StatusInternalServerError, "Erro ao atualizar projeto")
+				s.logger.Error("get git credential", "error", err)
+				writeError(w, http.StatusInternalServerError, "Failed to update project")
 				return
 			}
 			gitCredentialID = &cid
@@ -588,7 +588,7 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	mode := current.CollectionMode
 	if body.CollectionMode != nil {
 		if *body.CollectionMode != "push" && *body.CollectionMode != "pull" {
-			writeError(w, http.StatusBadRequest, "Payload inválido")
+			writeError(w, http.StatusBadRequest, "Invalid payload")
 			return
 		}
 		mode = sqlc.CollectionMode(*body.CollectionMode)
@@ -597,7 +597,7 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	interval := current.ScanIntervalHours
 	if body.ScanIntervalHours != nil {
 		if !validScanInterval(*body.ScanIntervalHours) {
-			writeError(w, http.StatusBadRequest, "Payload inválido")
+			writeError(w, http.StatusBadRequest, "Invalid payload")
 			return
 		}
 		interval = *body.ScanIntervalHours
@@ -606,7 +606,7 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	stale := current.StaleAfterDays
 	if body.StaleAfterDays != nil {
 		if *body.StaleAfterDays < 1 || *body.StaleAfterDays > 365 {
-			writeError(w, http.StatusBadRequest, "Payload inválido")
+			writeError(w, http.StatusBadRequest, "Invalid payload")
 			return
 		}
 		v := *body.StaleAfterDays
@@ -623,7 +623,7 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 
 	if mode == sqlc.CollectionModePull {
 		if _, ok := pull.ResolveRepoURL(repoRef); !ok {
-			writeError(w, http.StatusBadRequest, "Modo pull exige um repositório no formato owner/repo (GitHub) ou uma URL https")
+			writeError(w, http.StatusBadRequest, "Pull mode requires a repository as owner/repo (GitHub) or an https URL")
 			return
 		}
 	}
@@ -659,7 +659,7 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 			}
 			if err != nil {
 				s.logger.Error("get remediation git credential", "error", err)
-				writeError(w, http.StatusInternalServerError, "Erro ao atualizar projeto")
+				writeError(w, http.StatusInternalServerError, "Failed to update project")
 				return
 			}
 			if cred.AccessScope != sqlc.GitAccessScopeReadWrite {
@@ -688,7 +688,7 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 				return
 			} else if err != nil {
 				s.logger.Error("get agent profile", "error", err)
-				writeError(w, http.StatusInternalServerError, "Erro ao atualizar projeto")
+				writeError(w, http.StatusInternalServerError, "Failed to update project")
 				return
 			}
 			defaultAgentProfileID = &aid
@@ -745,8 +745,8 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 		RemediationTimeoutSeconds:  remediationTimeout,
 	})
 	if err != nil {
-		s.logger.Error("atualizar projeto", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao atualizar projeto")
+		s.logger.Error("update project", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to update project")
 		return
 	}
 
@@ -791,27 +791,27 @@ func equalUUIDPtr(a, b *uuid.UUID) bool {
 func (s *Server) handleCollectProject(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		writeError(w, http.StatusNotFound, "Projeto não encontrado")
+		writeError(w, http.StatusNotFound, "Project not found")
 		return
 	}
 	ctx := r.Context()
 
 	proj, err := s.store.Queries.GetProjectByID(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "Projeto não encontrado")
+		writeError(w, http.StatusNotFound, "Project not found")
 		return
 	}
 	if err != nil {
-		s.logger.Error("buscar projeto para coleta", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao buscar projeto")
+		s.logger.Error("get project for collection", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to load project")
 		return
 	}
 	if p, ok := principalFromContext(ctx); ok && !p.CanMaintainProject(proj.OrganizationID, proj.GroupID, proj.ID) {
-		writeError(w, http.StatusForbidden, "Sem permissão para coletar este projeto")
+		writeError(w, http.StatusForbidden, "No permission to collect this project")
 		return
 	}
 	if proj.CollectionMode != sqlc.CollectionModePull {
-		writeError(w, http.StatusConflict, "O projeto não está em modo pull")
+		writeError(w, http.StatusConflict, "The project is not in pull mode")
 		return
 	}
 
@@ -845,20 +845,20 @@ func (s *Server) handleCollectProject(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleListProjectDependencies(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		writeError(w, http.StatusNotFound, "Projeto não encontrado")
+		writeError(w, http.StatusNotFound, "Project not found")
 		return
 	}
 	ctx := r.Context()
 
 	if proj, err := s.store.Queries.GetProjectByID(ctx, id); errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "Projeto não encontrado")
+		writeError(w, http.StatusNotFound, "Project not found")
 		return
 	} else if err != nil {
-		s.logger.Error("buscar projeto", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao buscar projeto")
+		s.logger.Error("get project", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to load project")
 		return
 	} else if p, ok := principalFromContext(ctx); ok && !p.CanReadProject(proj.OrganizationID, proj.GroupID, proj.ID) {
-		writeError(w, http.StatusForbidden, "Sem permissão para acessar este projeto")
+		writeError(w, http.StatusForbidden, "No permission to access this project")
 		return
 	}
 
@@ -873,22 +873,22 @@ func (s *Server) handleListProjectDependencies(w http.ResponseWriter, r *http.Re
 		return
 	}
 	if err != nil {
-		s.logger.Error("buscar snapshot", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao listar dependências")
+		s.logger.Error("get snapshot", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to list dependencies")
 		return
 	}
 
 	comps, err := s.store.Queries.ListSnapshotComponentsWithPackage(ctx, latestSnap.ID)
 	if err != nil {
-		s.logger.Error("listar componentes", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao listar dependências")
+		s.logger.Error("list components", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to list dependencies")
 		return
 	}
 
 	activePkgIDs, err := s.store.Queries.ListActiveFindingPackageIDsByProject(ctx, id)
 	if err != nil {
-		s.logger.Error("listar findings ativos", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao listar dependências")
+		s.logger.Error("list active findings", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to list dependencies")
 		return
 	}
 	affected := make(map[uuid.UUID]struct{}, len(activePkgIDs))
@@ -951,20 +951,20 @@ func (s *Server) handleListProjectDependencies(w http.ResponseWriter, r *http.Re
 func (s *Server) handleCreateProjectToken(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		writeError(w, http.StatusNotFound, "Projeto não encontrado")
+		writeError(w, http.StatusNotFound, "Project not found")
 		return
 	}
 	ctx := r.Context()
 
 	if proj, err := s.store.Queries.GetProjectByID(ctx, id); errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "Projeto não encontrado")
+		writeError(w, http.StatusNotFound, "Project not found")
 		return
 	} else if err != nil {
-		s.logger.Error("buscar projeto", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao criar token")
+		s.logger.Error("get project", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to create token")
 		return
 	} else if p, ok := principalFromContext(ctx); ok && !p.CanMaintainProject(proj.OrganizationID, proj.GroupID, proj.ID) {
-		writeError(w, http.StatusForbidden, "Sem permissão para gerenciar tokens deste projeto")
+		writeError(w, http.StatusForbidden, "No permission to manage tokens for this project")
 		return
 	}
 
@@ -972,13 +972,13 @@ func (s *Server) handleCreateProjectToken(w http.ResponseWriter, r *http.Request
 		Name *string `json:"name"`
 	}
 	if err := decodeJSON(r, &body, true); err != nil {
-		writeError(w, http.StatusBadRequest, "Payload inválido")
+		writeError(w, http.StatusBadRequest, "Invalid payload")
 		return
 	}
 	name := "ci"
 	if body.Name != nil {
 		if len(*body.Name) < 1 || len(*body.Name) > 80 {
-			writeError(w, http.StatusBadRequest, "Payload inválido")
+			writeError(w, http.StatusBadRequest, "Invalid payload")
 			return
 		}
 		name = *body.Name
@@ -986,8 +986,8 @@ func (s *Server) handleCreateProjectToken(w http.ResponseWriter, r *http.Request
 
 	rawToken, prefix, hash, err := crypto.GenerateIngestToken()
 	if err != nil {
-		s.logger.Error("gerar token", "error", err)
-		writeError(w, http.StatusInternalServerError, "Falha ao gerar token de ingestão")
+		s.logger.Error("generate token", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to generate ingest token")
 		return
 	}
 	rec, err := s.store.Queries.CreateIngestToken(ctx, sqlc.CreateIngestTokenParams{
@@ -997,8 +997,8 @@ func (s *Server) handleCreateProjectToken(w http.ResponseWriter, r *http.Request
 		TokenHash:   hash,
 	})
 	if err != nil {
-		s.logger.Error("salvar token", "error", err)
-		writeError(w, http.StatusInternalServerError, "Falha ao gerar token de ingestão")
+		s.logger.Error("save token", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to generate ingest token")
 		return
 	}
 
@@ -1013,25 +1013,25 @@ func (s *Server) handleCreateProjectToken(w http.ResponseWriter, r *http.Request
 func (s *Server) handleRevokeProjectToken(w http.ResponseWriter, r *http.Request) {
 	projectID, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		writeError(w, http.StatusNotFound, "Token não encontrado")
+		writeError(w, http.StatusNotFound, "Token not found")
 		return
 	}
 	tokenID, err := uuid.Parse(r.PathValue("tokenId"))
 	if err != nil {
-		writeError(w, http.StatusNotFound, "Token não encontrado")
+		writeError(w, http.StatusNotFound, "Token not found")
 		return
 	}
 
 	ctx := r.Context()
 	if proj, err := s.store.Queries.GetProjectByID(ctx, projectID); errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "Token não encontrado")
+		writeError(w, http.StatusNotFound, "Token not found")
 		return
 	} else if err != nil {
-		s.logger.Error("buscar projeto", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao revogar token")
+		s.logger.Error("get project", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to revoke token")
 		return
 	} else if p, ok := principalFromContext(ctx); ok && !p.CanMaintainProject(proj.OrganizationID, proj.GroupID, proj.ID) {
-		writeError(w, http.StatusForbidden, "Sem permissão para revogar tokens deste projeto")
+		writeError(w, http.StatusForbidden, "No permission to revoke tokens for this project")
 		return
 	}
 
@@ -1042,12 +1042,12 @@ func (s *Server) handleRevokeProjectToken(w http.ResponseWriter, r *http.Request
 		ProjectID: projectID,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "Token não encontrado")
+		writeError(w, http.StatusNotFound, "Token not found")
 		return
 	}
 	if err != nil {
-		s.logger.Error("revogar token", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao revogar token")
+		s.logger.Error("revoke token", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to revoke token")
 		return
 	}
 

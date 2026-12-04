@@ -50,20 +50,20 @@ func toAlertRuleDTO(r sqlc.AlertRule) alertRuleDTO {
 func (s *Server) handleListAlertChannels(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	if p, ok := principalFromContext(ctx); ok && !p.IsMaintainerSomewhere() {
-		writeError(w, http.StatusForbidden, "Sem permissão para listar canais de alerta")
+		writeError(w, http.StatusForbidden, "No permission to list alert channels")
 		return
 	}
 	tenant, err := s.store.EnsureDefaultTenant(ctx)
 	if err != nil {
-		s.logger.Error("garantir tenant padrão", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao listar canais")
+		s.logger.Error("ensure default tenant", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to list channels")
 		return
 	}
 
 	rows, err := s.store.Queries.ListAlertChannelsByOrg(ctx, tenant.Organization.ID)
 	if err != nil {
-		s.logger.Error("listar canais de alerta", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao listar canais")
+		s.logger.Error("list alert channels", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to list channels")
 		return
 	}
 
@@ -82,7 +82,7 @@ func (s *Server) handleListAlertChannels(w http.ResponseWriter, r *http.Request)
 
 func (s *Server) handleCreateAlertChannel(w http.ResponseWriter, r *http.Request) {
 	if p, ok := principalFromContext(r.Context()); ok && !p.IsAdmin() {
-		writeError(w, http.StatusForbidden, "Apenas administradores podem gerenciar canais de alerta")
+		writeError(w, http.StatusForbidden, "Only admins can manage alert channels")
 		return
 	}
 	var body struct {
@@ -91,7 +91,7 @@ func (s *Server) handleCreateAlertChannel(w http.ResponseWriter, r *http.Request
 		WebhookURL string `json:"webhookUrl"`
 	}
 	if err := decodeJSON(r, &body, false); err != nil {
-		writeError(w, http.StatusBadRequest, "Payload inválido")
+		writeError(w, http.StatusBadRequest, "Invalid payload")
 		return
 	}
 
@@ -100,18 +100,18 @@ func (s *Server) handleCreateAlertChannel(w http.ResponseWriter, r *http.Request
 	chType := sqlc.ChannelType(body.Type)
 	provider, ok := s.alerts.Provider(chType)
 	if !ok || len(name) < 1 || len(name) > 80 || webhookURL == "" {
-		writeError(w, http.StatusBadRequest, "Payload inválido")
+		writeError(w, http.StatusBadRequest, "Invalid payload")
 		return
 	}
 
 	if !s.secrets.Configured() {
-		writeError(w, http.StatusServiceUnavailable, "ENCRYPTION_KEY não configurada no servidor")
+		writeError(w, http.StatusServiceUnavailable, "ENCRYPTION_KEY is not configured on the server")
 		return
 	}
 
 	target, valid := provider.ParseTarget(webhookURL)
 	if !valid {
-		writeError(w, http.StatusBadRequest, fmt.Sprintf("URL de webhook inválida para %s", chType))
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("Invalid webhook URL for %s", chType))
 		return
 	}
 
@@ -123,14 +123,14 @@ func (s *Server) handleCreateAlertChannel(w http.ResponseWriter, r *http.Request
 
 	encrypted, err := s.secrets.Encrypt(target.URL)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Falha ao criptografar webhook")
+		writeError(w, http.StatusInternalServerError, "Failed to encrypt webhook")
 		return
 	}
 
 	tenant, err := s.store.EnsureDefaultTenant(ctx)
 	if err != nil {
-		s.logger.Error("garantir tenant padrão", "error", err)
-		writeError(w, http.StatusInternalServerError, "Falha ao criar canal")
+		s.logger.Error("ensure default tenant", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to create channel")
 		return
 	}
 
@@ -142,8 +142,8 @@ func (s *Server) handleCreateAlertChannel(w http.ResponseWriter, r *http.Request
 		TargetHint:          target.Hint,
 	})
 	if err != nil {
-		s.logger.Error("criar canal de alerta", "error", err)
-		writeError(w, http.StatusInternalServerError, "Falha ao criar canal")
+		s.logger.Error("create alert channel", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to create channel")
 		return
 	}
 
@@ -160,29 +160,29 @@ func (s *Server) handleCreateAlertChannel(w http.ResponseWriter, r *http.Request
 
 func (s *Server) handleTestAlertChannel(w http.ResponseWriter, r *http.Request) {
 	if p, ok := principalFromContext(r.Context()); ok && !p.IsAdmin() {
-		writeError(w, http.StatusForbidden, "Apenas administradores podem testar canais de alerta")
+		writeError(w, http.StatusForbidden, "Only admins can test alert channels")
 		return
 	}
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		writeError(w, http.StatusNotFound, "Canal não encontrado")
+		writeError(w, http.StatusNotFound, "Channel not found")
 		return
 	}
 	ctx := r.Context()
 
 	ch, err := s.store.Queries.GetAlertChannelByID(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "Canal não encontrado")
+		writeError(w, http.StatusNotFound, "Channel not found")
 		return
 	}
 	if err != nil {
-		s.logger.Error("buscar canal", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao buscar canal")
+		s.logger.Error("get channel", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to load channel")
 		return
 	}
 
 	if err := s.alerts.SendTestMessage(ctx, ch); err != nil {
-		s.logger.Warn("falha no envio de teste do canal", "channelId", id, "error", err)
+		s.logger.Warn("channel test delivery failed", "channelId", id, "error", err)
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
@@ -191,35 +191,35 @@ func (s *Server) handleTestAlertChannel(w http.ResponseWriter, r *http.Request) 
 
 func (s *Server) handleDeleteAlertChannel(w http.ResponseWriter, r *http.Request) {
 	if p, ok := principalFromContext(r.Context()); ok && !p.IsAdmin() {
-		writeError(w, http.StatusForbidden, "Apenas administradores podem excluir canais de alerta")
+		writeError(w, http.StatusForbidden, "Only admins can delete alert channels")
 		return
 	}
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		writeError(w, http.StatusNotFound, "Canal não encontrado")
+		writeError(w, http.StatusNotFound, "Channel not found")
 		return
 	}
 	ctx := r.Context()
 
 	inUse, err := s.store.Queries.HasAlertRuleForChannel(ctx, id)
 	if err != nil {
-		s.logger.Error("verificar uso do canal", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao excluir canal")
+		s.logger.Error("check channel usage", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to delete channel")
 		return
 	}
 	if inUse {
-		writeError(w, http.StatusConflict, "Canal usado por regras de alerta; remova as regras antes.")
+		writeError(w, http.StatusConflict, "Channel is used by alert rules; remove those rules first.")
 		return
 	}
 
 	deletedID, err := s.store.Queries.DeleteAlertChannel(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "Canal não encontrado")
+		writeError(w, http.StatusNotFound, "Channel not found")
 		return
 	}
 	if err != nil {
-		s.logger.Error("excluir canal", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao excluir canal")
+		s.logger.Error("delete channel", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to delete channel")
 		return
 	}
 
@@ -229,20 +229,20 @@ func (s *Server) handleDeleteAlertChannel(w http.ResponseWriter, r *http.Request
 func (s *Server) handleListAlertRules(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	if p, ok := principalFromContext(ctx); ok && !p.IsMaintainerSomewhere() {
-		writeError(w, http.StatusForbidden, "Sem permissão para listar regras de alerta")
+		writeError(w, http.StatusForbidden, "No permission to list alert rules")
 		return
 	}
 	tenant, err := s.store.EnsureDefaultTenant(ctx)
 	if err != nil {
-		s.logger.Error("garantir tenant padrão", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao listar regras")
+		s.logger.Error("ensure default tenant", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to list rules")
 		return
 	}
 
 	rows, err := s.store.Queries.ListAlertRulesByOrg(ctx, tenant.Organization.ID)
 	if err != nil {
-		s.logger.Error("listar regras de alerta", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao listar regras")
+		s.logger.Error("list alert rules", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to list rules")
 		return
 	}
 
@@ -263,13 +263,13 @@ func (s *Server) handleCreateAlertRule(w http.ResponseWriter, r *http.Request) {
 		NotifyOnboarding *bool   `json:"notifyOnboarding"`
 	}
 	if err := decodeJSON(r, &body, false); err != nil {
-		writeError(w, http.StatusBadRequest, "Payload inválido")
+		writeError(w, http.StatusBadRequest, "Invalid payload")
 		return
 	}
 
 	channelID, err := uuid.Parse(body.ChannelID)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "Payload inválido")
+		writeError(w, http.StatusBadRequest, "Invalid payload")
 		return
 	}
 
@@ -277,7 +277,7 @@ func (s *Server) handleCreateAlertRule(w http.ResponseWriter, r *http.Request) {
 	if body.ProjectID != nil && *body.ProjectID != "" {
 		pid, err := uuid.Parse(*body.ProjectID)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "Payload inválido")
+			writeError(w, http.StatusBadRequest, "Invalid payload")
 			return
 		}
 		projectID = &pid
@@ -289,7 +289,7 @@ func (s *Server) handleCreateAlertRule(w http.ResponseWriter, r *http.Request) {
 		case sqlc.SeverityCritical, sqlc.SeverityHigh, sqlc.SeverityMedium, sqlc.SeverityLow:
 			minSev = sqlc.Severity(*body.MinSeverity)
 		default:
-			writeError(w, http.StatusBadRequest, "Payload inválido")
+			writeError(w, http.StatusBadRequest, "Invalid payload")
 			return
 		}
 	}
@@ -310,8 +310,8 @@ func (s *Server) handleCreateAlertRule(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	tenant, err := s.store.EnsureDefaultTenant(ctx)
 	if err != nil {
-		s.logger.Error("garantir tenant padrão", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao criar regra")
+		s.logger.Error("ensure default tenant", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to create rule")
 		return
 	}
 
@@ -319,31 +319,31 @@ func (s *Server) handleCreateAlertRule(w http.ResponseWriter, r *http.Request) {
 		ID:             channelID,
 		OrganizationID: tenant.Organization.ID,
 	}); errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusBadRequest, "Canal não encontrado")
+		writeError(w, http.StatusBadRequest, "Channel not found")
 		return
 	} else if err != nil {
-		s.logger.Error("buscar canal", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao criar regra")
+		s.logger.Error("get channel", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to create rule")
 		return
 	}
 
 	if projectID != nil {
 		proj, err := s.store.Queries.GetProjectByID(ctx, *projectID)
 		if errors.Is(err, pgx.ErrNoRows) || (err == nil && proj.OrganizationID != tenant.Organization.ID) {
-			writeError(w, http.StatusBadRequest, "Projeto não encontrado")
+			writeError(w, http.StatusBadRequest, "Project not found")
 			return
 		} else if err != nil {
-			s.logger.Error("buscar projeto", "error", err)
-			writeError(w, http.StatusInternalServerError, "Erro ao criar regra")
+			s.logger.Error("get project", "error", err)
+			writeError(w, http.StatusInternalServerError, "Failed to create rule")
 			return
 		}
 		if p, ok := principalFromContext(ctx); ok && !p.CanMaintainProject(proj.OrganizationID, proj.GroupID, proj.ID) {
-			writeError(w, http.StatusForbidden, "Sem permissão para criar regra neste projeto")
+			writeError(w, http.StatusForbidden, "No permission to create rules in this project")
 			return
 		}
 	} else {
 		if p, ok := principalFromContext(ctx); ok && !p.IsAdmin() {
-			writeError(w, http.StatusForbidden, "Apenas administradores podem criar regras padrão da organização")
+			writeError(w, http.StatusForbidden, "Only admins can create organization default rules")
 			return
 		}
 	}
@@ -358,8 +358,8 @@ func (s *Server) handleCreateAlertRule(w http.ResponseWriter, r *http.Request) {
 		NotifyOnboarding: notifyOnboarding,
 	})
 	if err != nil {
-		s.logger.Error("criar regra de alerta", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao criar regra")
+		s.logger.Error("create alert rule", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to create rule")
 		return
 	}
 
@@ -368,23 +368,23 @@ func (s *Server) handleCreateAlertRule(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleDeleteAlertRule(w http.ResponseWriter, r *http.Request) {
 	if p, ok := principalFromContext(r.Context()); ok && !p.IsMaintainerSomewhere() {
-		writeError(w, http.StatusForbidden, "Sem permissão para excluir regras de alerta")
+		writeError(w, http.StatusForbidden, "No permission to delete alert rules")
 		return
 	}
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		writeError(w, http.StatusNotFound, "Regra não encontrada")
+		writeError(w, http.StatusNotFound, "Rule not found")
 		return
 	}
 
 	deletedID, err := s.store.Queries.DeleteAlertRule(r.Context(), id)
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "Regra não encontrada")
+		writeError(w, http.StatusNotFound, "Rule not found")
 		return
 	}
 	if err != nil {
-		s.logger.Error("excluir regra", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao excluir regra")
+		s.logger.Error("delete rule", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to delete rule")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": true, "id": deletedID})

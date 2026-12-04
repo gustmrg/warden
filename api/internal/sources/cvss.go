@@ -32,7 +32,7 @@ func cvssRoundup(input float64) float64 {
 	return float64(intInput/10000+1) / 10
 }
 
-// CalculateCVSSv3Score calcula o Base Score CVSS v3.0 / v3.1 a partir do vetor.
+// CalculateCVSSv3Score computes the CVSS v3.0 / v3.1 Base Score from the vector.
 func CalculateCVSSv3Score(vector string) *float64 {
 	if !strings.HasPrefix(vector, "CVSS:3.1/") && !strings.HasPrefix(vector, "CVSS:3.0/") {
 		return nil

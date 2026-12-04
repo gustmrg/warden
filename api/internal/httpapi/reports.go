@@ -26,7 +26,7 @@ func (s *Server) handleReportSummary(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleReportExport(w http.ResponseWriter, r *http.Request) {
 	format := r.URL.Query().Get("format")
 	if format != "csv" && format != "pdf" {
-		writeError(w, http.StatusBadRequest, "Formato inválido: use csv ou pdf")
+		writeError(w, http.StatusBadRequest, "Invalid format: use csv or pdf")
 		return
 	}
 	report, ok := s.buildReport(w, r)
@@ -45,8 +45,8 @@ func (s *Server) handleReportExport(w http.ResponseWriter, r *http.Request) {
 		err = reports.WriteCSV(&buf, report)
 	}
 	if err != nil {
-		s.logger.Error("gerar relatório", "format", format, "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao gerar relatório")
+		s.logger.Error("generate report", "format", format, "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to generate report")
 		return
 	}
 
@@ -65,7 +65,7 @@ func (s *Server) buildReport(w http.ResponseWriter, r *http.Request) (reports.Re
 	ctx := r.Context()
 	p, _ := principalFromContext(ctx)
 	if !p.IsMaintainerSomewhere() {
-		writeError(w, http.StatusForbidden, "Relatórios exigem papel de maintainer ou admin")
+		writeError(w, http.StatusForbidden, "Reports require the maintainer or admin role")
 		return reports.Report{}, false
 	}
 
@@ -73,7 +73,7 @@ func (s *Server) buildReport(w http.ResponseWriter, r *http.Request) (reports.Re
 	if raw := r.URL.Query().Get("groupId"); raw != "" {
 		id, err := uuid.Parse(raw)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "groupId inválido")
+			writeError(w, http.StatusBadRequest, "Invalid groupId")
 			return reports.Report{}, false
 		}
 		groupID = &id
@@ -81,8 +81,8 @@ func (s *Server) buildReport(w http.ResponseWriter, r *http.Request) (reports.Re
 
 	allProjects, err := s.store.Queries.ListProjectsWithGroup(ctx)
 	if err != nil {
-		s.logger.Error("listar projetos para relatório", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao gerar relatório")
+		s.logger.Error("list projects for report", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to generate report")
 		return reports.Report{}, false
 	}
 	scoped := make([]sqlc.ListProjectsWithGroupRow, 0, len(allProjects))
@@ -100,7 +100,7 @@ func (s *Server) buildReport(w http.ResponseWriter, r *http.Request) (reports.Re
 	scope := "All clients"
 	if groupID != nil {
 		if len(scoped) == 0 {
-			writeError(w, http.StatusNotFound, "Cliente não encontrado")
+			writeError(w, http.StatusNotFound, "Client not found")
 			return reports.Report{}, false
 		}
 		scope = scoped[0].GroupName
@@ -112,8 +112,8 @@ func (s *Server) buildReport(w http.ResponseWriter, r *http.Request) (reports.Re
 		Since:      reports.Since(now),
 	})
 	if err != nil {
-		s.logger.Error("listar findings para relatório", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao gerar relatório")
+		s.logger.Error("list findings for report", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to generate report")
 		return reports.Report{}, false
 	}
 	return reports.Build(scope, scoped, rows, now), true

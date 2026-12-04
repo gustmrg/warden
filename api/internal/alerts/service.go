@@ -142,7 +142,7 @@ func (s *Service) buildMessage(input ProjectAlertInput, rules []sqlc.ListAlertRu
 	return &AlertMessage{Kind: "new_findings", Project: proj, Findings: matched}
 }
 
-// EnqueueProjectAlerts grava entregas pendentes dentro da mesma transação da avaliação.
+// EnqueueProjectAlerts stores pending deliveries in the same transaction as the evaluation.
 func (s *Service) EnqueueProjectAlerts(ctx context.Context, q *sqlc.Queries, input ProjectAlertInput) error {
 	pid := input.ProjectID
 	rows, err := q.ListAlertRulesForProjectOrOrg(ctx, sqlc.ListAlertRulesForProjectOrOrgParams{
@@ -153,7 +153,7 @@ func (s *Service) EnqueueProjectAlerts(ctx context.Context, q *sqlc.Queries, inp
 		return err
 	}
 
-	// Regras do projeto sobrescrevem as da organização.
+	// Project rules override organization rules.
 	projectRows := make([]sqlc.ListAlertRulesForProjectOrOrgRow, 0)
 	for _, r := range rows {
 		if r.RuleProjectID != nil && *r.RuleProjectID == input.ProjectID {
@@ -165,7 +165,7 @@ func (s *Service) EnqueueProjectAlerts(ctx context.Context, q *sqlc.Queries, inp
 		activeRows = projectRows
 	}
 
-	// Agrupa por canal mantendo ordem estável.
+	// Group by channel, keeping a stable order.
 	byChannel := make(map[uuid.UUID][]sqlc.ListAlertRulesForProjectOrOrgRow)
 	channelOrder := make([]uuid.UUID, 0)
 	for _, r := range activeRows {
@@ -198,7 +198,7 @@ func (s *Service) EnqueueProjectAlerts(ctx context.Context, q *sqlc.Queries, inp
 func (s *Service) SendToChannel(ctx context.Context, channelType sqlc.ChannelType, encryptedWebhook string, msg AlertMessage) error {
 	provider, ok := s.providers[channelType]
 	if !ok {
-		return fmt.Errorf("provedor de alerta não suportado: %s", channelType)
+		return fmt.Errorf("unsupported alert provider: %s", channelType)
 	}
 	webhookURL, err := s.secrets.Decrypt(encryptedWebhook)
 	if err != nil {
@@ -214,7 +214,7 @@ func (s *Service) SendTestMessage(ctx context.Context, ch sqlc.NotificationChann
 	})
 }
 
-// DeliverNextAlert consome uma entrega vencida com FOR UPDATE SKIP LOCKED.
+// DeliverNextAlert consumes one due delivery with FOR UPDATE SKIP LOCKED.
 func (s *Service) DeliverNextAlert(ctx context.Context) (bool, error) {
 	processed := false
 	err := s.store.WithTx(ctx, func(q *sqlc.Queries) error {
@@ -245,7 +245,7 @@ func (s *Service) DeliverNextAlert(ctx context.Context) (bool, error) {
 				retryAfter = delErr.RetryAfterSeconds
 			}
 
-			s.logger.Warn("Falha na entrega de alerta",
+			s.logger.Warn("Alert delivery failed",
 				"id", row.DeliveryID,
 				"channelId", row.ChannelID,
 				"attempts", attempts,
@@ -275,7 +275,7 @@ func (s *Service) DeliverNextAlert(ctx context.Context) (bool, error) {
 	return processed, err
 }
 
-// StartWorker inicia o loop em background que drena entregas pendentes até ctx ser cancelado.
+// StartWorker starts the background loop that drains pending deliveries until ctx is cancelled.
 func (s *Service) StartWorker(ctx context.Context) <-chan struct{} {
 	done := make(chan struct{})
 	go func() {
@@ -285,7 +285,7 @@ func (s *Service) StartWorker(ctx context.Context) <-chan struct{} {
 				more, err := s.DeliverNextAlert(ctx)
 				if err != nil {
 					if ctx.Err() == nil {
-						s.logger.Error("Erro ao processar entregas de alerta", "error", err)
+						s.logger.Error("Failed to process alert deliveries", "error", err)
 					}
 					return
 				}

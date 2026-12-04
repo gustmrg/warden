@@ -237,7 +237,7 @@ func (s *Service) generateInventory(ctx context.Context, repoURL, token string) 
 		return sbom.TrivyReport{}, err
 	}
 
-	// Decodificação em streaming direto do pipe do Trivy (sem maxBuffer em memória).
+	// Stream-decode straight from Trivy's pipe (no in-memory maxBuffer).
 	var report sbom.TrivyReport
 	decErr := json.NewDecoder(stdout).Decode(&report)
 	waitErr := cmd.Wait()
@@ -249,7 +249,7 @@ func (s *Service) generateInventory(ctx context.Context, repoURL, token string) 
 		return sbom.TrivyReport{}, fmt.Errorf("%s", sanitizeToken(msg, tok))
 	}
 	if decErr != nil {
-		return sbom.TrivyReport{}, fmt.Errorf("Relatório JSON do Trivy inválido: %w", decErr)
+		return sbom.TrivyReport{}, fmt.Errorf("invalid Trivy JSON report: %w", decErr)
 	}
 	return report, nil
 }

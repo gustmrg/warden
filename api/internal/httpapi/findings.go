@@ -119,8 +119,8 @@ func (s *Server) handleListFindings(w http.ResponseWriter, r *http.Request) {
 	p, _ := principalFromContext(ctx)
 	allProjects, err := s.store.Queries.ListProjectsWithGroup(ctx)
 	if err != nil {
-		s.logger.Error("listar projetos visíveis", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao listar achados")
+		s.logger.Error("list visible projects", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to list findings")
 		return
 	}
 	visibleProjectIDs := make(map[uuid.UUID]struct{}, len(allProjects))
@@ -132,8 +132,8 @@ func (s *Server) handleListFindings(w http.ResponseWriter, r *http.Request) {
 
 	rawRows, err := s.store.Queries.ListFindingsEnriched(ctx, params)
 	if err != nil {
-		s.logger.Error("listar findings", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao listar achados")
+		s.logger.Error("list findings", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to list findings")
 		return
 	}
 	rows := make([]sqlc.ListFindingsEnrichedRow, 0, len(rawRows))
@@ -155,8 +155,8 @@ func (s *Server) handleListFindings(w http.ResponseWriter, r *http.Request) {
 		}
 		events, err := s.store.Queries.ListFindingEventsByFindingIDs(ctx, ids)
 		if err != nil {
-			s.logger.Error("listar eventos de findings", "error", err)
-			writeError(w, http.StatusInternalServerError, "Erro ao listar achados")
+			s.logger.Error("list finding events", "error", err)
+			writeError(w, http.StatusInternalServerError, "Failed to list findings")
 			return
 		}
 		for _, ev := range events {
@@ -295,32 +295,32 @@ func (s *Server) handleListFindings(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleGetFinding(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		writeError(w, http.StatusNotFound, "Achado não encontrado")
+		writeError(w, http.StatusNotFound, "Finding not found")
 		return
 	}
 	ctx := r.Context()
 
 	row, err := s.store.Queries.GetFindingDetailByID(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "Achado não encontrado")
+		writeError(w, http.StatusNotFound, "Finding not found")
 		return
 	}
 	if err != nil {
-		s.logger.Error("buscar detalhe de achado", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao buscar achado")
+		s.logger.Error("get finding detail", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to load finding")
 		return
 	}
 	if proj, err := s.store.Queries.GetProjectByID(ctx, row.ProjectID); err == nil {
 		if p, ok := principalFromContext(ctx); ok && !p.CanReadProject(proj.OrganizationID, proj.GroupID, proj.ID) {
-			writeError(w, http.StatusForbidden, "Sem permissão para acessar este achado")
+			writeError(w, http.StatusForbidden, "No permission to access this finding")
 			return
 		}
 	}
 
 	eventsRows, err := s.store.Queries.ListFindingEventsByFindingIDDesc(ctx, id)
 	if err != nil {
-		s.logger.Error("buscar eventos do achado", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao buscar achado")
+		s.logger.Error("get finding events", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to load finding")
 		return
 	}
 
@@ -408,7 +408,7 @@ func (s *Server) handleGetFinding(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handlePatchFinding(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		writeError(w, http.StatusNotFound, "Achado não encontrado")
+		writeError(w, http.StatusNotFound, "Finding not found")
 		return
 	}
 
@@ -421,31 +421,31 @@ func (s *Server) handlePatchFinding(w http.ResponseWriter, r *http.Request) {
 		ExternalIssueUrl  optionalNullableString `json:"externalIssueUrl"`
 	}
 	if err := decodeJSON(r, &body, false); err != nil {
-		writeError(w, http.StatusBadRequest, "Payload inválido")
+		writeError(w, http.StatusBadRequest, "Invalid payload")
 		return
 	}
 
 	ctx := r.Context()
 	existing, err := s.store.Queries.GetFindingByID(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "Achado não encontrado")
+		writeError(w, http.StatusNotFound, "Finding not found")
 		return
 	}
 	if err != nil {
-		s.logger.Error("buscar achado", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao atualizar achado")
+		s.logger.Error("get finding", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to update finding")
 		return
 	}
 
 	p, _ := principalFromContext(ctx)
 	proj, err := s.store.Queries.GetProjectByID(ctx, existing.ProjectID)
 	if err != nil {
-		s.logger.Error("buscar projeto do achado", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao atualizar achado")
+		s.logger.Error("get finding project", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to update finding")
 		return
 	}
 	if !p.CanMaintainProject(proj.OrganizationID, proj.GroupID, proj.ID) {
-		writeError(w, http.StatusForbidden, "Sem permissão para triar achados deste projeto")
+		writeError(w, http.StatusForbidden, "No permission to triage findings in this project")
 		return
 	}
 
@@ -455,14 +455,14 @@ func (s *Server) handlePatchFinding(w http.ResponseWriter, r *http.Request) {
 	}
 	actorUserID := p.User.ID
 
-	// Caso 1: vincular/desvincular ticket externo
+	// Case 1: link/unlink an external ticket
 	if body.ExternalIssueUrl.Set && body.Status == nil {
 		var issueURL *string
 		if body.ExternalIssueUrl.Value != nil {
 			trimmed := strings.TrimSpace(*body.ExternalIssueUrl.Value)
 			u, err := url.Parse(trimmed)
 			if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-				writeError(w, http.StatusBadRequest, "URL do ticket inválida")
+				writeError(w, http.StatusBadRequest, "Invalid ticket URL")
 				return
 			}
 			issueURL = &trimmed
@@ -472,8 +472,8 @@ func (s *Server) handlePatchFinding(w http.ResponseWriter, r *http.Request) {
 			ExternalIssueUrl: issueURL,
 		})
 		if err != nil {
-			s.logger.Error("atualizar ticket do achado", "error", err)
-			writeError(w, http.StatusInternalServerError, "Erro ao atualizar achado")
+			s.logger.Error("update finding ticket", "error", err)
+			writeError(w, http.StatusInternalServerError, "Failed to update finding")
 			return
 		}
 
@@ -501,9 +501,9 @@ func (s *Server) handlePatchFinding(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Caso 2: triagem (accepted | not_applicable | open)
+	// Case 2: triage (accepted | not_applicable | open)
 	if body.Status == nil {
-		writeError(w, http.StatusBadRequest, "Payload inválido")
+		writeError(w, http.StatusBadRequest, "Invalid payload")
 		return
 	}
 
@@ -516,18 +516,18 @@ func (s *Server) handlePatchFinding(w http.ResponseWriter, r *http.Request) {
 	switch *body.Status {
 	case "accepted":
 		if body.Justification == nil || len(*body.Justification) < 5 {
-			writeError(w, http.StatusBadRequest, "Justificativa obrigatória")
+			writeError(w, http.StatusBadRequest, "Justification is required")
 			return
 		}
 		if body.AcceptedExpiresAt == nil {
-			writeError(w, http.StatusBadRequest, "Data de expiração obrigatória")
+			writeError(w, http.StatusBadRequest, "Expiration date is required")
 			return
 		}
 		exp, err := time.Parse(time.RFC3339Nano, *body.AcceptedExpiresAt)
 		if err != nil {
 			exp, err = time.Parse(time.RFC3339, *body.AcceptedExpiresAt)
 			if err != nil {
-				writeError(w, http.StatusBadRequest, "Data de expiração inválida")
+				writeError(w, http.StatusBadRequest, "Invalid expiration date")
 				return
 			}
 		}
@@ -539,7 +539,7 @@ func (s *Server) handlePatchFinding(w http.ResponseWriter, r *http.Request) {
 
 	case "not_applicable":
 		if body.Justification == nil || len(*body.Justification) < 5 {
-			writeError(w, http.StatusBadRequest, "Justificativa obrigatória")
+			writeError(w, http.StatusBadRequest, "Justification is required")
 			return
 		}
 		params.Status = sqlc.FindingStatusNotApplicable
@@ -554,14 +554,14 @@ func (s *Server) handlePatchFinding(w http.ResponseWriter, r *http.Request) {
 		eventNote = body.Note
 
 	default:
-		writeError(w, http.StatusBadRequest, "Payload inválido")
+		writeError(w, http.StatusBadRequest, "Invalid payload")
 		return
 	}
 
 	updated, err := s.store.Queries.UpdateFindingTriage(ctx, params)
 	if err != nil {
-		s.logger.Error("atualizar triagem do achado", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao atualizar achado")
+		s.logger.Error("update finding triage", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to update finding")
 		return
 	}
 

@@ -27,7 +27,7 @@ func decodeJSON(r *http.Request, dst any, allowEmpty bool) error {
 		if allowEmpty {
 			return nil
 		}
-		return errors.New("corpo JSON obrigatório")
+		return errors.New("JSON body is required")
 	}
 	return json.Unmarshal(body, dst)
 }

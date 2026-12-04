@@ -258,7 +258,7 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 	}
 	resp.Body.Close()
 
-	patchTriage, _ := http.NewRequest(http.MethodPatch, ts.URL+"/api/v1/findings/"+findingID, bytes.NewBufferString(`{"status":"accepted","justification":"Mitigado por WAF temporariamente","acceptedExpiresAt":"2027-01-01T00:00:00Z","decidedBy":"ana"}`))
+	patchTriage, _ := http.NewRequest(http.MethodPatch, ts.URL+"/api/v1/findings/"+findingID, bytes.NewBufferString(`{"status":"accepted","justification":"Temporarily mitigated by WAF","acceptedExpiresAt":"2027-01-01T00:00:00Z","decidedBy":"ana"}`))
 	resp, err = doAuthed(patchTriage)
 	if err != nil || resp.StatusCode != 200 {
 		t.Fatalf("triage failed: %v %v", resp, err)
@@ -290,7 +290,7 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 	resp.Body.Close()
 	if summary.Totals.Projects != 1 || summary.Totals.OpenProduction != 0 || summary.Totals.AcceptedRisks != 1 || len(summary.Clients) != 1 ||
 		len(summary.AcceptedRisks) != 1 || summary.AcceptedRisks[0].AdvisoryID != "CVE-2026-9999" ||
-		summary.AcceptedRisks[0].Justification != "Mitigado por WAF temporariamente" {
+		summary.AcceptedRisks[0].Justification != "Temporarily mitigated by WAF" {
 		t.Fatalf("unexpected report summary: %+v", summary)
 	}
 

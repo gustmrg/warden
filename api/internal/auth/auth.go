@@ -30,10 +30,10 @@ const (
 )
 
 var (
-	ErrAccessDenied        = errors.New("acesso não autorizado para este e-mail")
-	ErrEmailNotVerified    = errors.New("e-mail não verificado pelo provedor")
-	ErrProviderUnavailable = errors.New("provedor SSO não configurado")
-	ErrInvalidToken        = errors.New("credencial inválida ou expirada")
+	ErrAccessDenied        = errors.New("access not authorized for this email")
+	ErrEmailNotVerified    = errors.New("email not verified by the provider")
+	ErrProviderUnavailable = errors.New("SSO provider not configured")
+	ErrInvalidToken        = errors.New("invalid or expired credential")
 	ErrInvalidEmail        = errors.New("invalid email address")
 )
 
@@ -86,7 +86,7 @@ func (p Principal) IsMaintainerSomewhere() bool {
 	return false
 }
 
-// RoleInProject retorna o maior papel efetivo do usuário no projeto (org > group > project).
+// RoleInProject returns the user's highest effective role in the project (org > group > project).
 func (p Principal) RoleInProject(orgID, groupID, projectID uuid.UUID) (sqlc.UserRole, bool) {
 	var best sqlc.UserRole
 	bestRank := 0
@@ -251,18 +251,18 @@ func (s *Service) ExchangeGoogleCode(ctx context.Context, callbackURL, code, exp
 	}
 	tok, err := oauthCfg.Exchange(ctx, code, oauth2.VerifierOption(codeVerifier))
 	if err != nil {
-		return OIDCClaims{}, fmt.Errorf("trocar authorization code com Google: %w", err)
+		return OIDCClaims{}, fmt.Errorf("exchange authorization code with Google: %w", err)
 	}
 	rawIDToken, ok := tok.Extra("id_token").(string)
 	if !ok || rawIDToken == "" {
-		return OIDCClaims{}, errors.New("id_token ausente na resposta do Google")
+		return OIDCClaims{}, errors.New("id_token missing from Google response")
 	}
 	idToken, err := verifier.Verify(ctx, rawIDToken)
 	if err != nil {
-		return OIDCClaims{}, fmt.Errorf("validar id_token do Google: %w", err)
+		return OIDCClaims{}, fmt.Errorf("validate Google id_token: %w", err)
 	}
 	if expectedNonce != "" && idToken.Nonce != expectedNonce {
-		return OIDCClaims{}, errors.New("nonce inválido no id_token")
+		return OIDCClaims{}, errors.New("invalid nonce in id_token")
 	}
 
 	var claims struct {
@@ -273,7 +273,7 @@ func (s *Service) ExchangeGoogleCode(ctx context.Context, callbackURL, code, exp
 		Picture       string `json:"picture"`
 	}
 	if err := idToken.Claims(&claims); err != nil {
-		return OIDCClaims{}, fmt.Errorf("ler claims do id_token: %w", err)
+		return OIDCClaims{}, fmt.Errorf("read id_token claims: %w", err)
 	}
 
 	return OIDCClaims{
@@ -296,7 +296,7 @@ func EmailDomainAllowed(email string, allowedDomains []string) bool {
 	return slices.Contains(allowedDomains, parts[1])
 }
 
-// CompleteOIDCLogin aplica as regras de autorização/provisionamento e retorna o usuário autenticado.
+// CompleteOIDCLogin applies the authorization/provisioning rules and returns the authenticated user.
 func (s *Service) CompleteOIDCLogin(ctx context.Context, provider string, claims OIDCClaims) (sqlc.AppUser, error) {
 	if !claims.EmailVerified || claims.Email == "" || claims.Subject == "" {
 		return sqlc.AppUser{}, ErrEmailNotVerified
@@ -320,7 +320,7 @@ func (s *Service) CompleteOIDCLogin(ctx context.Context, provider string, claims
 
 	var result sqlc.AppUser
 	err = s.store.WithTx(ctx, func(q *sqlc.Queries) error {
-		// 1. Identidade já vinculada?
+		// 1. Identity already linked?
 		if user, err := q.GetUserByIdentity(ctx, sqlc.GetUserByIdentityParams{
 			Provider:        provider,
 			ProviderSubject: claims.Subject,
@@ -340,7 +340,7 @@ func (s *Service) CompleteOIDCLogin(ctx context.Context, provider string, claims
 			return err
 		}
 
-		// 2. Usuário já pré-cadastrado (convite por e-mail)?
+		// 2. User already pre-registered (email invite)?
 		if invited, err := q.GetUserByOrgAndEmail(ctx, sqlc.GetUserByOrgAndEmailParams{
 			OrganizationID: orgID,
 			Lower:          claims.Email,
@@ -367,7 +367,7 @@ func (s *Service) CompleteOIDCLogin(ctx context.Context, provider string, claims
 			return err
 		}
 
-		// 3. Bootstrap do 1º admin (banco vazio ou e-mail configurado em BOOTSTRAP_ADMIN_EMAIL)
+		// 3. Bootstrap the first admin (empty database or email set in BOOTSTRAP_ADMIN_EMAIL)
 		totalUsers, err := q.CountUsersByOrg(ctx, orgID)
 		if err != nil {
 			return err

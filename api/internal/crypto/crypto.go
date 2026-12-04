@@ -13,8 +13,8 @@ import (
 )
 
 const (
-	// Formato armazenado: v1.<iv>.<authTag>.<ciphertext> (base64url).
-	// Compatível com o formato anterior em Node.js (AES-256-GCM, IV de 12 bytes, tag de 16 bytes).
+	// Stored format: v1.<iv>.<authTag>.<ciphertext> (base64url).
+	// Compatible with the previous Node.js format (AES-256-GCM, 12-byte IV, 16-byte tag).
 	secretVersion  = "v1"
 	gcmNonceSize   = 12
 	gcmTagSize     = 16
@@ -57,7 +57,7 @@ func (b *SecretBox) Encrypt(plain string) (string, error) {
 		return "", err
 	}
 
-	// Go concatena ciphertext || tag; separamos para preservar v1.<iv>.<tag>.<ciphertext>.
+	// Go appends the tag to the ciphertext; split them to keep the v1.<iv>.<tag>.<ciphertext> format.
 	sealed := gcm.Seal(nil, iv, []byte(plain), nil)
 	ciphertext := sealed[:len(sealed)-gcmTagSize]
 	tag := sealed[len(sealed)-gcmTagSize:]
@@ -73,21 +73,21 @@ func (b *SecretBox) Decrypt(stored string) (string, error) {
 
 	parts := strings.Split(stored, ".")
 	if len(parts) != 4 || parts[0] != secretVersion || parts[1] == "" || parts[2] == "" || parts[3] == "" {
-		return "", errors.New("formato de segredo criptografado inválido")
+		return "", errors.New("invalid encrypted secret format")
 	}
 
 	dec := base64.RawURLEncoding.DecodeString
 	iv, err := dec(parts[1])
 	if err != nil || len(iv) != gcmNonceSize {
-		return "", errors.New("formato de segredo criptografado inválido")
+		return "", errors.New("invalid encrypted secret format")
 	}
 	tag, err := dec(parts[2])
 	if err != nil || len(tag) != gcmTagSize {
-		return "", errors.New("formato de segredo criptografado inválido")
+		return "", errors.New("invalid encrypted secret format")
 	}
 	ciphertext, err := dec(parts[3])
 	if err != nil {
-		return "", errors.New("formato de segredo criptografado inválido")
+		return "", errors.New("invalid encrypted secret format")
 	}
 
 	block, err := aes.NewCipher(b.key)
@@ -105,7 +105,7 @@ func (b *SecretBox) Decrypt(stored string) (string, error) {
 
 	plain, err := gcm.Open(nil, iv, combined, nil)
 	if err != nil {
-		return "", fmt.Errorf("falha ao descriptografar segredo: %w", err)
+		return "", fmt.Errorf("decrypt secret: %w", err)
 	}
 	return string(plain), nil
 }

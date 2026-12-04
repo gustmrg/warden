@@ -19,31 +19,31 @@ const maxIngestBodyBytes = 25 * 1024 * 1024
 func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
 	authHeader := r.Header.Get("Authorization")
 	if !strings.HasPrefix(authHeader, "Bearer ") {
-		writeError(w, http.StatusUnauthorized, "Header Authorization: Bearer <token> obrigatório")
+		writeError(w, http.StatusUnauthorized, "Authorization: Bearer <token> header is required")
 		return
 	}
 
 	rawToken := strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
 	if rawToken == "" {
-		writeError(w, http.StatusUnauthorized, "Token inválido, expirado ou revogado")
+		writeError(w, http.StatusUnauthorized, "Invalid, expired, or revoked token")
 		return
 	}
 
 	ctx := r.Context()
 	tokenRow, err := s.store.Queries.GetActiveTokenWithProject(ctx, crypto.HashToken(rawToken))
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusUnauthorized, "Token inválido, expirado ou revogado")
+		writeError(w, http.StatusUnauthorized, "Invalid, expired, or revoked token")
 		return
 	}
 	if err != nil {
-		s.logger.Error("autenticar token de ingestão", "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao autenticar token")
+		s.logger.Error("authenticate ingest token", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to authenticate token")
 		return
 	}
 
 	now := time.Now().UTC()
 	if tokenRow.ExpiresAt != nil && tokenRow.ExpiresAt.Before(now) {
-		writeError(w, http.StatusUnauthorized, "Token inválido, expirado ou revogado")
+		writeError(w, http.StatusUnauthorized, "Invalid, expired, or revoked token")
 		return
 	}
 
@@ -58,10 +58,10 @@ func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var maxErr *http.MaxBytesError
 		if errors.As(err, &maxErr) {
-			writeError(w, http.StatusRequestEntityTooLarge, "Payload excede o limite de 25 MiB")
+			writeError(w, http.StatusRequestEntityTooLarge, "Payload exceeds the 25 MiB limit")
 			return
 		}
-		writeError(w, http.StatusBadRequest, "Falha ao ler corpo da requisição")
+		writeError(w, http.StatusBadRequest, "Failed to read request body")
 		return
 	}
 
@@ -78,8 +78,8 @@ func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
 
 	result, err := s.ingest.StoreInventory(ctx, tokenRow.ProjectID, tokenRow.OrganizationID, components, commitSHA, format)
 	if err != nil {
-		s.logger.Error("armazenar inventário", "projectId", tokenRow.ProjectID, "error", err)
-		writeError(w, http.StatusInternalServerError, "Erro ao processar inventário")
+		s.logger.Error("store inventory", "projectId", tokenRow.ProjectID, "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to process inventory")
 		return
 	}
 
@@ -88,7 +88,7 @@ func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
 			"deduplicated": true,
 			"snapshotId":   result.SnapshotID,
 			"projectId":    result.ProjectID,
-			"message":      "Inventário idêntico ao snapshot vigente; nada alterado.",
+			"message":      "Inventory is identical to the current snapshot; nothing changed.",
 		})
 		return
 	}

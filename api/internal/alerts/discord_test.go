@@ -48,7 +48,7 @@ func TestDiscordPayloadDescriptionLimit(t *testing.T) {
 			t.Fatalf("overflow=%d: len=%d, want %d", overflow, got, wantLen)
 		}
 		if overflow == 1 {
-			if embed.Footer == nil || embed.Footer.Text != "+1 outros no painel" {
+			if embed.Footer == nil || embed.Footer.Text != "+1 more in the dashboard" {
 				t.Fatalf("overflow=1: unexpected footer %+v", embed.Footer)
 			}
 		} else if embed.Footer != nil {
@@ -109,7 +109,7 @@ func TestDiscordPayloadMaxFifteenFindings(t *testing.T) {
 	if lines := len(strings.Split(embed.Description, "\n")); lines != 15 {
 		t.Fatalf("got %d lines, want 15", lines)
 	}
-	if embed.Footer == nil || embed.Footer.Text != "+1 outros no painel" {
+	if embed.Footer == nil || embed.Footer.Text != "+1 more in the dashboard" {
 		t.Fatalf("unexpected footer: %+v", embed.Footer)
 	}
 }

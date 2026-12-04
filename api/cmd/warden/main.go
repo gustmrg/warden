@@ -41,7 +41,7 @@ func main() {
 		return
 	}
 	if err := run(logger); err != nil {
-		logger.Error("warden encerrado com erro", "error", err)
+		logger.Error("warden exited with error", "error", err)
 		os.Exit(1)
 	}
 }
@@ -101,7 +101,7 @@ func runWorker(logger *slog.Logger, args []string) error {
 func run(logger *slog.Logger) error {
 	cfg, err := config.Load()
 	if err != nil {
-		return fmt.Errorf("configuração inválida: %w", err)
+		return fmt.Errorf("invalid configuration: %w", err)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -116,9 +116,9 @@ func run(logger *slog.Logger) error {
 	if err := store.Migrate(ctx, st.Pool); err != nil {
 		return err
 	}
-	logger.Info("Migrações aplicadas")
+	logger.Info("Migrations applied")
 
-	// Suporta subcomando `warden migrate` para rodar só as migrações e sair.
+	// `warden migrate` runs the migrations and exits.
 	if len(os.Args) > 1 && os.Args[1] == "migrate" {
 		return nil
 	}
@@ -181,7 +181,7 @@ func run(logger *slog.Logger) error {
 
 	errCh := make(chan error, 1)
 	go func() {
-		logger.Info("Warden API escutando", "addr", addr)
+		logger.Info("Warden API listening", "addr", addr)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}

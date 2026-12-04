@@ -79,13 +79,13 @@ type PrioritizableFinding struct {
 	IsDev    bool
 }
 
-// CompareFindingPriority ordena de forma determinística:
+// CompareFindingPriority sorts deterministically:
 // 1. in_kev = true
-// 2. EPSS >= 0.10 combinado com Crítica/Alta em produção
-// 3. Produção antes de dev
-// 4. Severidade decrescente
-// 5. EPSS decrescente
-// Retorna < 0 se a tem maior prioridade que b.
+// 2. EPSS >= 0.10 combined with Critical/High in production
+// 3. Production before dev
+// 4. Severity, descending
+// 5. EPSS, descending
+// Returns < 0 if a has higher priority than b.
 func CompareFindingPriority(a, b PrioritizableFinding) int {
 	epssA, epssB := 0.0, 0.0
 	if a.EPSS != nil {
