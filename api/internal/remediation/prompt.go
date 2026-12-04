@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"github.com/google/uuid"
+	"golang.org/x/text/unicode/norm"
 
 	"warden/api/internal/store/sqlc"
 )
@@ -72,7 +73,11 @@ func ParseGitHubOwnerRepo(repoURL string) (string, string, bool) {
 func SlugifySegment(raw string) string {
 	var b strings.Builder
 	lastDash := false
-	for _, r := range strings.ToLower(strings.TrimSpace(raw)) {
+	// NFD splits "ç" into "c" plus a combining mark, which is dropped so accents transliterate instead of becoming dashes.
+	for _, r := range norm.NFD.String(strings.ToLower(strings.TrimSpace(raw))) {
+		if unicode.Is(unicode.Mn, r) {
+			continue
+		}
 		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
 			b.WriteRune(r)
 			lastDash = false
