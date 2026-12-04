@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ExternalLinkIcon } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Spinner } from '@/components/ui/spinner'
@@ -6,6 +6,7 @@ import { Mono } from '@/components/page'
 import { Tag } from '@/components/tags'
 import { fetchRemediationDetailApi } from '@/lib/api'
 import { ACTIVE_STATUSES, STATUS_META, runScopeLabel } from '@/lib/remediation-runs'
+import { useSession } from '@/providers/session'
 import type { RemediationRun, RemediationStatus } from '@/types/domain'
 
 export function RemediationRunStatusTag({ status }: { status: RemediationStatus }) {
@@ -29,25 +30,39 @@ export function RemediationRunDetailsDialog({ run, onClose }: { run: Remediation
 }
 
 function RunDetails({ summary }: { summary: RemediationRun }) {
+  const { remediationTick } = useSession()
   const [run, setRun] = useState(summary)
   const [loading, setLoading] = useState(true)
+  const isActive = ACTIVE_STATUSES.has(run.status)
+  const logRef = useRef<HTMLPreElement>(null)
+  const followLog = useRef(true)
 
+  // Live events refresh the run; the interval covers a dropped event stream while the agent runs.
   useEffect(() => {
     let active = true
-    fetchRemediationDetailApi(summary.id)
-      .then((full) => {
-        if (active) setRun(full)
-      })
-      .catch(() => {
-        // keep the summary version already shown
-      })
-      .finally(() => {
-        if (active) setLoading(false)
-      })
+    const load = () =>
+      fetchRemediationDetailApi(summary.id)
+        .then((full) => {
+          if (active) setRun(full)
+        })
+        .catch(() => {
+          // keep the version already shown
+        })
+        .finally(() => {
+          if (active) setLoading(false)
+        })
+    void load()
+    const id = isActive ? window.setInterval(load, 4000) : undefined
     return () => {
       active = false
+      window.clearInterval(id)
     }
-  }, [summary.id])
+  }, [summary.id, remediationTick, isActive])
+
+  useEffect(() => {
+    const el = logRef.current
+    if (el && followLog.current) el.scrollTop = el.scrollHeight
+  }, [run.logTail])
 
   return (
     <>
@@ -107,13 +122,20 @@ function RunDetails({ summary }: { summary: RemediationRun }) {
             {loading && <Spinner className="size-3" />}
           </div>
           {run.logTail ? (
-            <pre className="max-h-72 overflow-auto rounded-md border bg-code p-3 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap">
+            <pre
+              ref={logRef}
+              onScroll={(e) => {
+                const el = e.currentTarget
+                followLog.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24
+              }}
+              className="max-h-72 overflow-auto rounded-md border bg-code p-3 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap"
+            >
               {run.logTail}
             </pre>
           ) : (
             <p className="rounded-md border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">
-              {ACTIVE_STATUSES.has(run.status)
-                ? 'Waiting for the Warden worker to stream logs…'
+              {isActive
+                ? 'No agent output yet. The log updates every few seconds while the agent runs, but some CLIs only print when they finish.'
                 : 'No CLI output captured for this run.'}
             </p>
           )}

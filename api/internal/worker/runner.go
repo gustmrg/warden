@@ -193,12 +193,15 @@ func (r *Runner) ProcessJob(ctx context.Context, job *remediation.ClaimedJob) {
 	jobCtx, cancelJob := context.WithTimeout(ctx, time.Duration(timeoutSec)*time.Second)
 	defer cancelJob()
 
-	// Poll the API while the agent is running so user cancellations terminate the CLI promptly.
+	// Poll the API while the agent is running so user cancellations terminate the CLI promptly,
+	// and push new agent output so the dashboard shows the log before the run finishes.
+	liveLog := newTailBuffer(maxCapturedLogBytes)
 	watchDone := make(chan struct{})
 	go func() {
 		defer close(watchDone)
 		ticker := time.NewTicker(r.cancelPollInterval())
 		defer ticker.Stop()
+		sentLog := ""
 		for {
 			select {
 			case <-jobCtx.Done():
@@ -210,6 +213,15 @@ func (r *Runner) ProcessJob(ctx context.Context, job *remediation.ClaimedJob) {
 					cancelJob()
 					return
 				}
+				if out := liveLog.String(); out != sentLog {
+					sanitized := SanitizeToken(out, job.GitHubToken)
+					if err := r.Client.UpdateProgress(jobCtx, job.RunID, ProgressPayload{
+						Status:  sqlc.RemediationStatusRunning,
+						LogTail: &sanitized,
+					}); err == nil {
+						sentLog = out
+					}
+				}
 			}
 		}
 	}()
@@ -219,6 +231,7 @@ func (r *Runner) ProcessJob(ctx context.Context, job *remediation.ClaimedJob) {
 		WorktreeDir: worktreeDir,
 		LogFile:     logFile,
 		Prompt:      job.Prompt,
+		Output:      liveLog,
 	})
 	cancelJob()
 	<-watchDone

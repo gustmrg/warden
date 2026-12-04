@@ -116,6 +116,8 @@ type CLIRunRequest struct {
 	WorktreeDir string
 	LogFile     string
 	Prompt      string
+	// Output, when set, receives a live copy of the agent's stdout and stderr.
+	Output io.Writer
 }
 
 type CLIRunResult struct {
@@ -186,18 +188,20 @@ func (r *ExecCLIRunner) Run(ctx context.Context, req CLIRunRequest) (CLIRunResul
 	}
 
 	tail := newTailBuffer(maxCapturedLogBytes)
-	var writer io.Writer = tail
+	writers := []io.Writer{tail}
+	if req.Output != nil {
+		writers = append(writers, req.Output)
+	}
 
-	var logFile *os.File
 	if strings.TrimSpace(req.LogFile) != "" {
 		if mkErr := os.MkdirAll(filepath.Dir(req.LogFile), 0o755); mkErr == nil {
 			if f, openErr := os.Create(req.LogFile); openErr == nil {
-				logFile = f
-				defer logFile.Close()
-				writer = io.MultiWriter(tail, logFile)
+				defer f.Close()
+				writers = append(writers, f)
 			}
 		}
 	}
+	writer := io.MultiWriter(writers...)
 
 	cmd := exec.CommandContext(ctx, binary, args...)
 	cmd.Dir = req.WorktreeDir
