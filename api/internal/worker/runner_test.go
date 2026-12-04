@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -365,6 +366,52 @@ func TestRunnerProcessJobRespectsUserCancellation(t *testing.T) {
 		if u.Status == sqlc.RemediationStatusFailed || u.Status == sqlc.RemediationStatusSucceeded {
 			t.Fatalf("cancelled run should not overwrite terminal status with %q", u.Status)
 		}
+	}
+}
+
+func TestRunnerProcessJobStreamsAgentOutputWhileRunning(t *testing.T) {
+	api := &fakeAPIClient{}
+	git := &fakeGitOps{commitSHA: "abc1234"}
+	job := sampleJob()
+	var liveTail string
+	cli := &fakeCLIRunner{
+		fn: func(ctx context.Context, req CLIRunRequest) (CLIRunResult, error) {
+			_, _ = io.WriteString(req.Output, "upgrading lodash with "+job.GitHubToken+"\n")
+			deadline := time.After(2 * time.Second)
+			for liveTail == "" {
+				select {
+				case <-deadline:
+					return CLIRunResult{}, errors.New("no live log update before the agent finished")
+				case <-time.After(5 * time.Millisecond):
+				}
+				api.mu.Lock()
+				for _, u := range api.updates {
+					if u.Status == sqlc.RemediationStatusRunning && u.LogTail != nil {
+						liveTail = *u.LogTail
+					}
+				}
+				api.mu.Unlock()
+			}
+			return CLIRunResult{OutputTail: "done"}, nil
+		},
+	}
+
+	runner := &Runner{
+		Client:             api,
+		Git:                git,
+		CLI:                cli,
+		PRs:                &fakePRCreator{result: PRResult{URL: "https://github.com/acme/billing-api/pull/1", Number: 1}},
+		WorkspaceDir:       t.TempDir(),
+		CancelPollInterval: 10 * time.Millisecond,
+	}
+
+	runner.ProcessJob(context.Background(), job)
+
+	if !strings.Contains(liveTail, "upgrading lodash") {
+		t.Fatalf("live log tail = %q, want agent output", liveTail)
+	}
+	if strings.Contains(liveTail, job.GitHubToken) {
+		t.Fatalf("live log tail leaked the GitHub token: %q", liveTail)
 	}
 }
 
