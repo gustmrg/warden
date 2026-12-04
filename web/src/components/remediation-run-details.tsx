@@ -134,9 +134,11 @@ function RunDetails({ summary }: { summary: RemediationRun }) {
             </pre>
           ) : (
             <p className="rounded-md border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">
-              {isActive
-                ? 'No agent output yet. The log updates every few seconds while the agent runs, but some CLIs only print when they finish.'
-                : 'No CLI output captured for this run.'}
+              {run.status === 'queued'
+                ? 'Waiting for a Warden worker to pick up this run.'
+                : isActive
+                  ? 'No agent output yet. The log updates every few seconds while the agent runs, but some CLIs only print when they finish.'
+                  : 'No CLI output captured for this run.'}
             </p>
           )}
         </div>
