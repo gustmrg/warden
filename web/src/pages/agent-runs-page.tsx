@@ -115,6 +115,14 @@ export function AgentRunsPage() {
     }
   }, [hasActive])
 
+  // Tick the clock locally so in-progress durations count every second between list refreshes.
+  const hasRunInProgress = runs.some((r) => r.startedAt && !r.finishedAt)
+  useEffect(() => {
+    if (!hasRunInProgress) return
+    const id = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(id)
+  }, [hasRunInProgress])
+
   const handleCancel = async (run: RemediationRun) => {
     setCancellingId(run.id)
     try {

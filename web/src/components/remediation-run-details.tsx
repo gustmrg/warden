@@ -13,7 +13,7 @@ export function RemediationRunStatusTag({ status }: { status: RemediationStatus 
   const meta = STATUS_META[status]
   return (
     <Tag tone={meta.tone} className="inline-flex items-center gap-1">
-      {ACTIVE_STATUSES.has(status) && <Spinner className="size-3" />}
+      {ACTIVE_STATUSES.has(status) && status !== 'queued' && <Spinner className="size-3" />}
       {meta.label}
     </Tag>
   )
