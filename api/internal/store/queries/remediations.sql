@@ -61,7 +61,8 @@ RETURNING
     id, organization_id, project_id, agent_profile_id, triggered_by_user_id,
     scope_type, package_key, status, prompt_snapshot, base_branch, branch_name,
     open_as_draft, workspace_path, commit_sha, pr_url, pr_number,
-    summary, error_message, log_tail, started_at, finished_at, created_at, updated_at;
+    summary, error_message, log_tail, started_at, finished_at, created_at, updated_at,
+    agent_name, agent_model;
 
 -- name: AddRemediationRunFinding :exec
 INSERT INTO remediation_run_finding (run_id, finding_id)
@@ -74,11 +75,13 @@ SELECT
     r.scope_type, r.package_key, r.status, r.prompt_snapshot, r.base_branch, r.branch_name,
     r.open_as_draft, r.workspace_path, r.commit_sha, r.pr_url, r.pr_number,
     r.summary, r.error_message, r.log_tail, r.started_at, r.finished_at, r.created_at, r.updated_at,
+    r.agent_name, r.agent_model,
     p.name AS project_name,
     p.group_id AS project_group_id,
     g.name AS group_name,
     o.name AS org_name,
     ap.name AS agent_profile_name,
+    ap.model AS agent_profile_model,
     u.name AS triggered_by_name,
     u.email AS triggered_by_email
 FROM remediation_run r
@@ -96,9 +99,11 @@ SELECT
     r.scope_type, r.package_key, r.status, r.prompt_snapshot, r.base_branch, r.branch_name,
     r.open_as_draft, r.workspace_path, r.commit_sha, r.pr_url, r.pr_number,
     r.summary, r.error_message, r.log_tail, r.started_at, r.finished_at, r.created_at, r.updated_at,
+    r.agent_name, r.agent_model,
     p.name AS project_name,
     p.group_id AS project_group_id,
     ap.name AS agent_profile_name,
+    ap.model AS agent_profile_model,
     u.name AS triggered_by_name,
     u.email AS triggered_by_email
 FROM remediation_run r
@@ -142,7 +147,8 @@ RETURNING
     r.id, r.organization_id, r.project_id, r.agent_profile_id, r.triggered_by_user_id,
     r.scope_type, r.package_key, r.status, r.prompt_snapshot, r.base_branch, r.branch_name,
     r.open_as_draft, r.workspace_path, r.commit_sha, r.pr_url, r.pr_number,
-    r.summary, r.error_message, r.log_tail, r.started_at, r.finished_at, r.created_at, r.updated_at;
+    r.summary, r.error_message, r.log_tail, r.started_at, r.finished_at, r.created_at, r.updated_at,
+    r.agent_name, r.agent_model;
 
 -- name: UpdateRemediationRunProgress :one
 UPDATE remediation_run
@@ -165,7 +171,8 @@ RETURNING
     id, organization_id, project_id, agent_profile_id, triggered_by_user_id,
     scope_type, package_key, status, prompt_snapshot, base_branch, branch_name,
     open_as_draft, workspace_path, commit_sha, pr_url, pr_number,
-    summary, error_message, log_tail, started_at, finished_at, created_at, updated_at;
+    summary, error_message, log_tail, started_at, finished_at, created_at, updated_at,
+    agent_name, agent_model;
 
 -- name: CancelRemediationRun :one
 UPDATE remediation_run
@@ -180,7 +187,8 @@ RETURNING
     id, organization_id, project_id, agent_profile_id, triggered_by_user_id,
     scope_type, package_key, status, prompt_snapshot, base_branch, branch_name,
     open_as_draft, workspace_path, commit_sha, pr_url, pr_number,
-    summary, error_message, log_tail, started_at, finished_at, created_at, updated_at;
+    summary, error_message, log_tail, started_at, finished_at, created_at, updated_at,
+    agent_name, agent_model;
 
 -- name: HasActiveRemediationScopeConflict :one
 SELECT EXISTS (
@@ -190,3 +198,8 @@ SELECT EXISTS (
       AND status IN ('queued', 'cloning', 'running', 'verifying', 'opening_pr')
       AND (scope_type = 'project' OR sqlc.arg(project_scope)::boolean)
 ) AS conflict;
+
+-- name: SetRemediationRunAgentSnapshot :exec
+UPDATE remediation_run
+SET agent_name = $2, agent_model = $3
+WHERE id = $1;

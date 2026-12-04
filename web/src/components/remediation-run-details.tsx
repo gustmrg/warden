@@ -72,7 +72,8 @@ function RunDetails({ summary }: { summary: RemediationRun }) {
           <Tag tone={STATUS_META[run.status].tone}>{STATUS_META[run.status].label}</Tag>
         </DialogTitle>
         <DialogDescription className="text-[12.5px]">
-          {run.projectName} · {runScopeLabel(run)} · {run.agentProfileName ?? 'Coding agent'} · branch{' '}
+          {run.projectName} · {runScopeLabel(run)} · {run.agentProfileName ?? 'Coding agent'}
+          {run.agentModel ? <> (<Mono>{run.agentModel}</Mono>)</> : null} · branch{' '}
           <Mono>{run.branchName}</Mono>
           {run.baseBranch ? (
             <>

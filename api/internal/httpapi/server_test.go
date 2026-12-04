@@ -1132,6 +1132,19 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 	}
 	resp.Body.Close()
 
+	// Editing the agent profile after the run must not rewrite the agent the run executed with
+	renameAgentReq, _ := http.NewRequest(
+		http.MethodPatch,
+		ts.URL+"/api/v1/agent-profiles/"+codexProfile.Profile.ID,
+		strings.NewReader(`{"name":"Codex renamed","model":"gpt-5-codex"}`),
+	)
+	renameAgentReq.Header.Set("Content-Type", "application/json")
+	resp, err = doAuthed(renameAgentReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("rename codex agent profile failed: %v %v", resp, err)
+	}
+	resp.Body.Close()
+
 	// List remediations filtered by findingId returns the succeeded run
 	listRemReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/remediations?findingId="+findingID, nil)
 	resp, err = doAuthed(listRemReq)
@@ -1140,10 +1153,12 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 	}
 	var listedRem struct {
 		Runs []struct {
-			ID       string  `json:"id"`
-			Status   string  `json:"status"`
-			PRURL    *string `json:"prUrl"`
-			PRNumber *int32  `json:"prNumber"`
+			ID               string  `json:"id"`
+			Status           string  `json:"status"`
+			PRURL            *string `json:"prUrl"`
+			PRNumber         *int32  `json:"prNumber"`
+			AgentProfileName *string `json:"agentProfileName"`
+			AgentModel       *string `json:"agentModel"`
 		} `json:"runs"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&listedRem); err != nil {
@@ -1154,6 +1169,9 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 		listedRem.Runs[0].PRURL == nil || *listedRem.Runs[0].PRURL != "https://github.com/org/payments-api/pull/42" ||
 		listedRem.Runs[0].PRNumber == nil || *listedRem.Runs[0].PRNumber != 42 {
 		t.Fatalf("unexpected listed remediation runs: %+v", listedRem.Runs)
+	}
+	if name := listedRem.Runs[0].AgentProfileName; name == nil || *name != "Codex CLI" || listedRem.Runs[0].AgentModel != nil {
+		t.Fatalf("listed run agent = %v / %v, want the claimed Codex CLI with no model", name, listedRem.Runs[0].AgentModel)
 	}
 
 	// Trigger a package-scoped run and cancel it while queued
