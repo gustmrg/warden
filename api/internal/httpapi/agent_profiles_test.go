@@ -16,6 +16,7 @@ func TestParseAgentPresetAndDefaultBinary(t *testing.T) {
 		{"codex", sqlc.AgentPresetCodex, "codex"},
 		{"opencode", sqlc.AgentPresetOpencode, "opencode"},
 		{"gemini", sqlc.AgentPresetGemini, "gemini"},
+		{"pi", sqlc.AgentPresetPi, "pi"},
 		{"custom", sqlc.AgentPresetCustom, ""},
 	}
 	for _, tc := range cases {

@@ -51,7 +51,7 @@ export interface GitCredential {
   updatedAt: string
 }
 
-export type AgentPreset = 'claude' | 'codex' | 'opencode' | 'gemini' | 'custom'
+export type AgentPreset = 'claude' | 'codex' | 'opencode' | 'gemini' | 'pi' | 'custom'
 
 export interface AgentProfile {
   id: string

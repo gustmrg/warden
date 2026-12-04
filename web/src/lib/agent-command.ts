@@ -53,30 +53,57 @@ export function formatArgs(args: string[]): string {
   return args.map(quoteArg).join(' ')
 }
 
+function hasFlag(args: string[], names: string[]): boolean {
+  return args.some((a) => names.some((name) => a === name || a.startsWith(`${name}=`)))
+}
+
 function hasCodexSandboxArg(args: string[]): boolean {
-  return args.some(
-    (a) => a === '-s' || a === '--sandbox' || a.startsWith('--sandbox=') || a === '--dangerously-bypass-approvals-and-sandbox',
-  )
+  return hasFlag(args, ['-s', '--sandbox', '--dangerously-bypass-approvals-and-sandbox'])
 }
 
 // Mirrors BuildAgentCommand in api/internal/worker/cli.go so the form can show the exact command.
 export function buildAgentCommand(preset: AgentPreset, model: string, extraArgs: string[]): string[] {
   const modelArgs = model.trim() ? ['--model', model.trim()] : []
   switch (preset) {
-    case 'claude':
-      return ['-p', '--permission-mode', 'acceptEdits', ...modelArgs, ...extraArgs]
+    case 'claude': {
+      const jsonArgs: string[] = []
+      if (!hasFlag(extraArgs, ['--output-format'])) {
+        jsonArgs.push('--output-format', 'stream-json')
+        if (!hasFlag(extraArgs, ['--verbose'])) jsonArgs.push('--verbose')
+        if (!hasFlag(extraArgs, ['--include-partial-messages'])) jsonArgs.push('--include-partial-messages')
+      }
+      return ['-p', '--permission-mode', 'acceptEdits', ...jsonArgs, ...modelArgs, ...extraArgs]
+    }
     case 'codex':
       return [
         'exec',
+        ...(hasFlag(extraArgs, ['--json', '--experimental-json']) ? [] : ['--json']),
         ...(hasCodexSandboxArg(extraArgs) ? [] : ['--sandbox', 'workspace-write']),
         ...modelArgs,
         ...extraArgs,
         '-',
       ]
     case 'opencode':
-      return ['run', ...modelArgs, ...extraArgs]
+      return [
+        'run',
+        ...(hasFlag(extraArgs, ['--format']) ? [] : ['--format', 'json']),
+        ...modelArgs,
+        ...extraArgs,
+      ]
     case 'gemini':
-      return ['-p', '', ...modelArgs, ...extraArgs]
+      return [
+        '-p',
+        '',
+        ...(hasFlag(extraArgs, ['--output-format', '-o']) ? [] : ['--output-format', 'stream-json']),
+        ...modelArgs,
+        ...extraArgs,
+      ]
+    case 'pi':
+      return [
+        ...(hasFlag(extraArgs, ['--mode']) ? [] : ['--mode', 'json']),
+        ...modelArgs,
+        ...extraArgs,
+      ]
     case 'custom':
       return [...modelArgs, ...extraArgs]
   }
