@@ -87,7 +87,13 @@ export function RemediationRunsPanel({
                 <RowTitle className="flex flex-wrap items-center gap-1.5">
                   <RemediationRunStatusTag status={run.status} />
                   <span>{run.agentProfileName ?? 'Coding agent'}</span>
-                  <span className="text-xs font-normal text-muted-foreground">· {runScopeLabel(run)}</span>
+                  <span
+                    className="text-xs font-normal text-muted-foreground"
+                    title={run.scopeType === 'project' ? undefined : run.packageKey}
+                  >
+                    · {runScopeLabel(run)}
+                    {projectId && run.scopeType !== 'project' && ` (${run.scopeType})`}
+                  </span>
                   <Mono className="text-xs font-normal text-muted-foreground">{run.branchName}</Mono>
                 </RowTitle>
                 <Muted className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">

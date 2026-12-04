@@ -9,9 +9,9 @@ import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { FilterSelect } from '@/components/filter-select'
 import { Field, Mono, Note } from '@/components/page'
-import { fetchAgentProfilesApi, triggerRemediationApi } from '@/lib/api'
+import { fetchAgentProfilesApi, fetchGitCredentialsApi, triggerRemediationApi } from '@/lib/api'
 import { useSession } from '@/providers/session'
-import type { AgentProfile, Project, RemediationRun } from '@/types/domain'
+import type { AgentProfile, GitCredential, Project, RemediationRun } from '@/types/domain'
 
 export type RemediationAgentTarget =
   | {
@@ -69,6 +69,8 @@ function RemediationAgentForm({
 
   const [profiles, setProfiles] = useState<AgentProfile[]>([])
   const [loadingProfiles, setLoadingProfiles] = useState(true)
+  const [gitCredentials, setGitCredentials] = useState<GitCredential[] | null>(null)
+  const [loadingCredentials, setLoadingCredentials] = useState(true)
   const [agentProfileId, setAgentProfileId] = useState<string>('')
   const [baseBranch, setBaseBranch] = useState(project.defaultBaseBranch ?? '')
   const [openAsDraft, setOpenAsDraft] = useState(project.openPrAsDraft ?? true)
@@ -98,8 +100,40 @@ function RemediationAgentForm({
     }
   }, [project.defaultAgentProfileId])
 
+  useEffect(() => {
+    let active = true
+    fetchGitCredentialsApi()
+      .then((res) => {
+        if (active) setGitCredentials(res.credentials)
+      })
+      .catch(() => {
+        // Fall back to server-side validation on transient credential fetch errors.
+      })
+      .finally(() => {
+        if (active) setLoadingCredentials(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
   const hasRepo = Boolean(project.repoRef?.trim())
-  const canSubmit = hasRepo && profiles.length > 0 && Boolean(agentProfileId) && !loadingProfiles && !submitting
+  const effectiveCredentialId = project.remediationGitCredentialId || project.gitCredentialId
+  const hasWriteCredential =
+    gitCredentials === null
+      ? true
+      : Boolean(
+          effectiveCredentialId &&
+            gitCredentials.some((c) => c.id === effectiveCredentialId && c.accessScope === 'read_write'),
+        )
+  const canSubmit =
+    hasRepo &&
+    hasWriteCredential &&
+    profiles.length > 0 &&
+    Boolean(agentProfileId) &&
+    !loadingProfiles &&
+    !loadingCredentials &&
+    !submitting
   const selectedAgent = profiles.find((ap) => ap.id === agentProfileId)
   const branchPrefix = project.branchPrefix || 'warden/fix-'
 
@@ -166,6 +200,20 @@ function RemediationAgentForm({
           This project has no GitHub repository configured. Set it under{' '}
           <Link to={`/projects/${project.id}/settings`} onClick={onClose} className="font-medium text-primary hover:underline">
             Project → Settings
+          </Link>
+          .
+        </Note>
+      )}
+
+      {!loadingCredentials && !hasWriteCredential && (
+        <Note tone="warn" className="mb-0">
+          Automated PRs need a <b>Read &amp; write</b> GitHub credential assigned under{' '}
+          <Link to={`/projects/${project.id}/settings`} onClick={onClose} className="font-medium text-primary hover:underline">
+            Project → Settings → Automated remediation
+          </Link>
+          . Create or update tokens in{' '}
+          <Link to="/integrations" onClick={onClose} className="font-medium text-primary hover:underline">
+            Integrations
           </Link>
           .
         </Note>
