@@ -231,7 +231,7 @@ export function AgentRunsPage() {
                 <Th>Project</Th>
                 <Th>Scope</Th>
                 <Th>Agent</Th>
-                <Th>Started</Th>
+                <Th>Triggered</Th>
                 <Th>Duration</Th>
                 <Th className="w-px" />
               </TableRow>
@@ -269,7 +269,10 @@ export function AgentRunsPage() {
                     <TableCell className="px-3.5 py-3 align-top text-muted-foreground">
                       {run.agentProfileName ?? 'Coding agent'}
                     </TableCell>
-                    <TableCell className="px-3.5 py-3 align-top whitespace-nowrap" title={formatDateTime(run.createdAt)}>
+                    <TableCell
+                      className="px-3.5 py-3 align-top whitespace-nowrap"
+                      title={`Triggered ${formatDateTime(run.createdAt)} · ${run.startedAt ? `started ${formatDateTime(run.startedAt)}` : 'waiting for a worker'}`}
+                    >
                       {relativeTime(run.createdAt)}
                     </TableCell>
                     <TableCell className="px-3.5 py-3 align-top font-mono whitespace-nowrap tabular-nums text-muted-foreground">
