@@ -45,6 +45,8 @@ func parseAgentPreset(raw string) (sqlc.AgentPreset, bool) {
 		return sqlc.AgentPresetOpencode, true
 	case string(sqlc.AgentPresetGemini):
 		return sqlc.AgentPresetGemini, true
+	case string(sqlc.AgentPresetPi):
+		return sqlc.AgentPresetPi, true
 	case string(sqlc.AgentPresetCustom):
 		return sqlc.AgentPresetCustom, true
 	default:
@@ -62,6 +64,8 @@ func defaultBinaryForPreset(preset sqlc.AgentPreset) string {
 		return "opencode"
 	case sqlc.AgentPresetGemini:
 		return "gemini"
+	case sqlc.AgentPresetPi:
+		return "pi"
 	default:
 		return ""
 	}
@@ -217,7 +221,7 @@ func (s *Server) handleCreateAgentProfile(w http.ResponseWriter, r *http.Request
 	}
 	preset, ok := parseAgentPreset(body.Preset)
 	if !ok {
-		writeError(w, http.StatusBadRequest, "Invalid preset; use claude, codex, opencode, gemini, or custom")
+		writeError(w, http.StatusBadRequest, "Invalid preset; use claude, codex, opencode, gemini, pi, or custom")
 		return
 	}
 
@@ -353,7 +357,7 @@ func (s *Server) handleUpdateAgentProfile(w http.ResponseWriter, r *http.Request
 	if body.Preset != nil {
 		parsed, ok := parseAgentPreset(*body.Preset)
 		if !ok {
-			writeError(w, http.StatusBadRequest, "Invalid preset; use claude, codex, opencode, gemini, or custom")
+			writeError(w, http.StatusBadRequest, "Invalid preset; use claude, codex, opencode, gemini, pi, or custom")
 			return
 		}
 		preset = parsed

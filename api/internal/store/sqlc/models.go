@@ -20,6 +20,7 @@ const (
 	AgentPresetOpencode AgentPreset = "opencode"
 	AgentPresetGemini   AgentPreset = "gemini"
 	AgentPresetCustom   AgentPreset = "custom"
+	AgentPresetPi       AgentPreset = "pi"
 )
 
 func (e *AgentPreset) Scan(src interface{}) error {

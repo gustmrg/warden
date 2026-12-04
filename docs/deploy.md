@@ -121,7 +121,7 @@ docker compose -f compose.prod.yml up -d --force-recreate api
 
 ## Automated remediation worker (optional)
 
-To enable **Fix with agent** pull requests without adding language toolchains or coding agent CLIs to the API container, run `warden worker` on a host that has `git` and your preferred coding agent CLI (`claude`, `codex`, `opencode`, `gemini`, or custom) installed:
+To enable **Fix with agent** pull requests without adding language toolchains or coding agent CLIs to the API container, run `warden worker` on a host that has `git` and your preferred coding agent CLI (`claude`, `codex`, `opencode`, `gemini`, `pi`, or custom) installed:
 
 ```bash
 warden worker \
@@ -132,7 +132,7 @@ warden worker \
 
 Each coding agent CLI uses the sign-in that exists on the worker host. The worker passes the host environment to the CLI, except Warden's own secrets. If more than one person can trigger runs, authenticate the CLI with an API key, not a personal subscription login. Provider terms tie subscription plans (such as Claude Pro or Max, or ChatGPT plans) to the individual account holder, and [Anthropic does not allow third-party tools](https://code.claude.com/docs/en/legal-and-compliance) such as OpenCode to use Claude subscription credentials. For example, set `ANTHROPIC_API_KEY` for `claude`, set `GEMINI_API_KEY` for `gemini`, or run `codex login --with-api-key` for `codex`. Check each provider's current terms before you rely on a subscription login.
 
-The worker organizes bare Git caches under `~/.warden/repos/`, creates an isolated Git worktree per run under `~/.warden/workspaces/`, and writes CLI output to `~/.warden/logs/`. While the agent runs, the worker also sends new output to the dashboard every few seconds, so **Logs** on a run shows it live. Some CLIs print only their final answer in non-interactive mode, so their log stays empty until they finish. Configure write-scoped GitHub credentials and coding agent profiles under **Integrations**, then assign them under **Project → Settings → Automated remediation**.
+The worker organizes bare Git caches under `~/.warden/repos/`, creates an isolated Git worktree per run under `~/.warden/workspaces/`, and writes CLI output to `~/.warden/logs/`. Built-in presets (`claude`, `codex`, `opencode`, `gemini`, and `pi`) enable structured JSON event output by default unless overridden in extra arguments. While the agent runs, the worker sends new output to the dashboard every few seconds, where **Logs** renders a formatted live timeline (messages, collapsible thought process, and tool calls) with a **Raw** toggle. Configure write-scoped GitHub credentials and coding agent profiles under **Integrations**, then assign them under **Project → Settings → Automated remediation**.
 
 Before cloning, the worker checks that the profile's CLI binary is on its `PATH`. If it is missing, the run fails right away with a message naming the binary.
 

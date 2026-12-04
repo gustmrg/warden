@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ExternalLinkIcon } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Spinner } from '@/components/ui/spinner'
+import { AgentLogViewer } from '@/components/agent-log-viewer'
 import { Mono } from '@/components/page'
 import { Tag } from '@/components/tags'
 import { fetchRemediationDetailApi } from '@/lib/api'
@@ -22,7 +23,7 @@ export function RemediationRunStatusTag({ status }: { status: RemediationStatus 
 export function RemediationRunDetailsDialog({ run, onClose }: { run: RemediationRun | null; onClose: () => void }) {
   return (
     <Dialog open={run !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-3xl">
         {run && <RunDetails key={run.id} summary={run} />}
       </DialogContent>
     </Dialog>
@@ -34,8 +35,6 @@ function RunDetails({ summary }: { summary: RemediationRun }) {
   const [run, setRun] = useState(summary)
   const [loading, setLoading] = useState(true)
   const isActive = ACTIVE_STATUSES.has(run.status)
-  const logRef = useRef<HTMLPreElement>(null)
-  const followLog = useRef(true)
 
   // Live events refresh the run; the interval covers a dropped event stream while the agent runs.
   useEffect(() => {
@@ -58,11 +57,6 @@ function RunDetails({ summary }: { summary: RemediationRun }) {
       window.clearInterval(id)
     }
   }, [summary.id, remediationTick, isActive])
-
-  useEffect(() => {
-    const el = logRef.current
-    if (el && followLog.current) el.scrollTop = el.scrollHeight
-  }, [run.logTail])
 
   return (
     <>
@@ -117,23 +111,14 @@ function RunDetails({ summary }: { summary: RemediationRun }) {
           </div>
         )}
 
-        <div>
-          <div className="mb-1 flex items-center gap-2 text-xs font-medium text-muted-foreground">
-            <span>Worker log output</span>
-            {loading && <Spinner className="size-3" />}
-          </div>
-          {run.logTail ? (
-            <pre
-              ref={logRef}
-              onScroll={(e) => {
-                const el = e.currentTarget
-                followLog.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24
-              }}
-              className="max-h-72 overflow-auto rounded-md border bg-code p-3 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap"
-            >
-              {run.logTail}
-            </pre>
-          ) : (
+        {run.logTail ? (
+          <AgentLogViewer logTail={run.logTail} isActive={isActive} loading={loading} />
+        ) : (
+          <div>
+            <div className="mb-1 flex items-center gap-2 text-xs font-medium text-muted-foreground">
+              <span>Worker log output</span>
+              {loading && <Spinner className="size-3" />}
+            </div>
             <p className="rounded-md border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">
               {run.status === 'queued'
                 ? 'Waiting for a Warden worker to pick up this run.'
@@ -141,8 +126,8 @@ function RunDetails({ summary }: { summary: RemediationRun }) {
                   ? 'No agent output yet. The log updates every few seconds while the agent runs, but some CLIs only print when they finish.'
                   : 'No CLI output captured for this run.'}
             </p>
-          )}
-        </div>
+          </div>
+        )}
       </div>
     </>
   )

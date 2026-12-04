@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -44,6 +45,15 @@ func BuildAgentCommand(agent remediation.ClaimedAgentConfig) (string, []string, 
 	switch agent.Preset {
 	case sqlc.AgentPresetClaude:
 		args = append(args, "-p", "--permission-mode", "acceptEdits")
+		if !hasFlag(agent.ExtraArgs, "--output-format") {
+			args = append(args, "--output-format", "stream-json")
+			if !hasFlag(agent.ExtraArgs, "--verbose") {
+				args = append(args, "--verbose")
+			}
+			if !hasFlag(agent.ExtraArgs, "--include-partial-messages") {
+				args = append(args, "--include-partial-messages")
+			}
+		}
 		if model != "" {
 			args = append(args, "--model", model)
 		}
@@ -52,6 +62,9 @@ func BuildAgentCommand(agent remediation.ClaimedAgentConfig) (string, []string, 
 		// Codex CLI dropped --full-auto from `codex exec`; workspace-write is its non-interactive
 		// equivalent. Repeating --sandbox makes the CLI exit, so a mode set in extra args wins.
 		args = append(args, "exec")
+		if !hasFlag(agent.ExtraArgs, "--json", "--experimental-json") {
+			args = append(args, "--json")
+		}
 		if !hasCodexSandboxArg(agent.ExtraArgs) {
 			args = append(args, "--sandbox", "workspace-write")
 		}
@@ -62,12 +75,26 @@ func BuildAgentCommand(agent remediation.ClaimedAgentConfig) (string, []string, 
 		args = append(args, "-")
 	case sqlc.AgentPresetOpencode:
 		args = append(args, "run")
+		if !hasFlag(agent.ExtraArgs, "--format") {
+			args = append(args, "--format", "json")
+		}
 		if model != "" {
 			args = append(args, "--model", model)
 		}
 		args = append(args, agent.ExtraArgs...)
 	case sqlc.AgentPresetGemini:
 		args = append(args, "-p", "")
+		if !hasFlag(agent.ExtraArgs, "--output-format", "-o") {
+			args = append(args, "--output-format", "stream-json")
+		}
+		if model != "" {
+			args = append(args, "--model", model)
+		}
+		args = append(args, agent.ExtraArgs...)
+	case sqlc.AgentPresetPi:
+		if !hasFlag(agent.ExtraArgs, "--mode") {
+			args = append(args, "--mode", "json")
+		}
 		if model != "" {
 			args = append(args, "--model", model)
 		}
@@ -84,14 +111,19 @@ func BuildAgentCommand(agent remediation.ClaimedAgentConfig) (string, []string, 
 	return binary, args, nil
 }
 
-func hasCodexSandboxArg(args []string) bool {
+func hasFlag(args []string, names ...string) bool {
 	for _, a := range args {
-		if a == "-s" || a == "--sandbox" || strings.HasPrefix(a, "--sandbox=") ||
-			a == "--dangerously-bypass-approvals-and-sandbox" {
-			return true
+		for _, name := range names {
+			if a == name || strings.HasPrefix(a, name+"=") {
+				return true
+			}
 		}
 	}
 	return false
+}
+
+func hasCodexSandboxArg(args []string) bool {
+	return hasFlag(args, "-s", "--sandbox", "--dangerously-bypass-approvals-and-sandbox")
 }
 
 // SanitizedAgentEnv returns os.Environ() with Warden's own secret variables removed.
@@ -101,7 +133,7 @@ func SanitizedAgentEnv() []string {
 
 // DetectAvailableCLIs probes PATH for common agent and tooling binaries.
 func DetectAvailableCLIs() []string {
-	candidates := []string{"claude", "codex", "opencode", "gemini", "git", "trivy"}
+	candidates := []string{"claude", "codex", "opencode", "gemini", "pi", "git", "trivy"}
 	found := make([]string, 0, len(candidates))
 	for _, bin := range candidates {
 		if _, err := exec.LookPath(bin); err == nil {
@@ -175,10 +207,134 @@ func extractAgentSummary(output string) string {
 	if trimmed == "" {
 		return ""
 	}
+	if extracted := extractStructuredSummary(trimmed); extracted != "" {
+		trimmed = extracted
+	}
 	if len(trimmed) <= 2000 {
 		return trimmed
 	}
 	return "…\n" + strings.TrimSpace(trimmed[len(trimmed)-2000:])
+}
+
+// extractStructuredSummary pulls the final human-readable assistant text out of JSONL event
+// streams emitted by Pi, Claude Code, Codex, OpenCode, or Gemini CLI. Returns "" for plain text.
+func extractStructuredSummary(output string) string {
+	var (
+		jsonLines     int
+		resultText    string
+		lastMessage   string
+		streamedText  strings.Builder
+		hasStreamText bool
+	)
+
+	for _, rawLine := range strings.Split(output, "\n") {
+		line := strings.TrimSpace(rawLine)
+		if !strings.HasPrefix(line, "{") || !strings.HasSuffix(line, "}") {
+			continue
+		}
+		var obj map[string]any
+		if err := json.Unmarshal([]byte(line), &obj); err != nil {
+			continue
+		}
+		typ, _ := obj["type"].(string)
+		if typ == "" {
+			continue
+		}
+		jsonLines++
+
+		switch typ {
+		case "result":
+			if s, ok := obj["result"].(string); ok && strings.TrimSpace(s) != "" {
+				resultText = strings.TrimSpace(s)
+			} else if s, ok := obj["response"].(string); ok && strings.TrimSpace(s) != "" {
+				resultText = strings.TrimSpace(s)
+			}
+		case "assistant":
+			if msg, ok := obj["message"].(map[string]any); ok {
+				if txt := extractContentText(msg["content"]); txt != "" {
+					lastMessage = txt
+				}
+			}
+		case "message_end":
+			if msg, ok := obj["message"].(map[string]any); ok {
+				if role, _ := msg["role"].(string); role == "assistant" {
+					if txt := extractContentText(msg["content"]); txt != "" {
+						lastMessage = txt
+						streamedText.Reset()
+						hasStreamText = false
+					}
+				}
+			}
+		case "message_update":
+			if ame, ok := obj["assistantMessageEvent"].(map[string]any); ok {
+				if ameType, _ := ame["type"].(string); ameType == "text_delta" {
+					if delta, _ := ame["delta"].(string); delta != "" {
+						streamedText.WriteString(delta)
+						hasStreamText = true
+					}
+				}
+			}
+		case "message":
+			if role, _ := obj["role"].(string); role == "assistant" {
+				if content, _ := obj["content"].(string); content != "" {
+					streamedText.WriteString(content)
+					hasStreamText = true
+				}
+			}
+		case "item.completed":
+			if item, ok := obj["item"].(map[string]any); ok {
+				if itemType, _ := item["type"].(string); itemType == "agent_message" {
+					if txt, _ := item["text"].(string); strings.TrimSpace(txt) != "" {
+						lastMessage = strings.TrimSpace(txt)
+					}
+				}
+			}
+		case "text":
+			if part, ok := obj["part"].(map[string]any); ok {
+				if txt, _ := part["text"].(string); strings.TrimSpace(txt) != "" {
+					lastMessage = strings.TrimSpace(txt)
+				}
+			} else if txt, _ := obj["text"].(string); strings.TrimSpace(txt) != "" {
+				lastMessage = strings.TrimSpace(txt)
+			}
+		}
+	}
+
+	if jsonLines == 0 {
+		return ""
+	}
+	if resultText != "" {
+		return resultText
+	}
+	if hasStreamText {
+		if s := strings.TrimSpace(streamedText.String()); s != "" {
+			return s
+		}
+	}
+	return strings.TrimSpace(lastMessage)
+}
+
+func extractContentText(content any) string {
+	if s, ok := content.(string); ok {
+		return strings.TrimSpace(s)
+	}
+	blocks, ok := content.([]any)
+	if !ok {
+		return ""
+	}
+	var parts []string
+	for _, b := range blocks {
+		m, ok := b.(map[string]any)
+		if !ok {
+			continue
+		}
+		if t, _ := m["type"].(string); t == "text" {
+			if txt, _ := m["text"].(string); strings.TrimSpace(txt) != "" {
+				parts = append(parts, strings.TrimSpace(txt))
+			}
+		}
+	}
+	return strings.Join(parts, "\n\n")
 }
 
 func (r *ExecCLIRunner) Run(ctx context.Context, req CLIRunRequest) (CLIRunResult, error) {

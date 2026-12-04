@@ -37,6 +37,7 @@ const AGENT_PRESET_META: Record<AgentPreset, { label: string; defaultBinary: str
   codex: { label: 'Codex CLI', defaultBinary: 'codex', modelPlaceholder: 'e.g. o3 or gpt-5-codex' },
   opencode: { label: 'OpenCode', defaultBinary: 'opencode', modelPlaceholder: 'e.g. anthropic/claude-sonnet-4-6' },
   gemini: { label: 'Gemini CLI', defaultBinary: 'gemini', modelPlaceholder: 'e.g. gemini-2.5-pro' },
+  pi: { label: 'Pi Coding Agent', defaultBinary: 'pi', modelPlaceholder: 'e.g. anthropic/claude-sonnet-4-6' },
   custom: { label: 'Custom CLI', defaultBinary: '', modelPlaceholder: 'Optional model flag value' },
 }
 
