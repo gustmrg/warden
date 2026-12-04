@@ -3,8 +3,13 @@ import type { RemediationRun, RemediationStatus } from '@/types/domain'
 
 export const ACTIVE_STATUSES = new Set<RemediationStatus>(['queued', 'cloning', 'running', 'verifying', 'opening_pr'])
 
+// A queued run is active (it can still be cancelled) but has not been picked up by a worker yet.
+export function isInProgress(status: RemediationStatus): boolean {
+  return ACTIVE_STATUSES.has(status) && status !== 'queued'
+}
+
 export const STATUS_META: Record<RemediationStatus, { label: string; tone: TagTone }> = {
-  queued: { label: 'Queued', tone: 'info' },
+  queued: { label: 'Queued', tone: 'neutral' },
   cloning: { label: 'Cloning repo', tone: 'info' },
   running: { label: 'Agent running', tone: 'info' },
   verifying: { label: 'Verifying fix', tone: 'info' },

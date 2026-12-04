@@ -5,6 +5,7 @@ import {
   CircleCheckIcon,
   CircleSlashIcon,
   CircleXIcon,
+  ClockIcon,
   ExternalLinkIcon,
   FileTextIcon,
   LoaderIcon,
@@ -21,18 +22,20 @@ import { RemediationRunDetailsDialog, RemediationRunStatusTag } from '@/componen
 import { cancelRemediationApi, fetchRemediationsApi } from '@/lib/api'
 import { formatDateTime, relativeTime } from '@/lib/dates'
 import { hasRole } from '@/lib/domain'
-import { ACTIVE_STATUSES, runScopeLabel } from '@/lib/remediation-runs'
+import { ACTIVE_STATUSES, isInProgress, runScopeLabel } from '@/lib/remediation-runs'
 import { useSession } from '@/providers/session'
 import type { RemediationRun, RemediationStatus } from '@/types/domain'
 
 const RUN_LIMIT = 200
 const POLL_MS = 5000
 
-type StatusFilter = 'all' | 'active' | 'succeeded' | 'failed' | 'cancelled'
+type StatusFilter = 'all' | 'queued' | 'active' | 'succeeded' | 'failed' | 'cancelled'
+
+const STATUS_FILTERS: StatusFilter[] = ['queued', 'active', 'succeeded', 'failed', 'cancelled']
 
 function matchesStatus(status: RemediationStatus, filter: StatusFilter): boolean {
   if (filter === 'all') return true
-  if (filter === 'active') return ACTIVE_STATUSES.has(status)
+  if (filter === 'active') return isInProgress(status)
   return status === filter
 }
 
@@ -57,10 +60,7 @@ export function AgentRunsPage() {
   const [now, setNow] = useState(() => Date.now())
 
   const statusParam = params.get('status')
-  const statusFilter: StatusFilter =
-    statusParam === 'active' || statusParam === 'succeeded' || statusParam === 'failed' || statusParam === 'cancelled'
-      ? statusParam
-      : 'all'
+  const statusFilter: StatusFilter = STATUS_FILTERS.find((f) => f === statusParam) ?? 'all'
   const projectFilter = params.get('project') ?? ALL
 
   const setParam = (key: 'status' | 'project', value: string, defaultVal: string) =>
@@ -115,6 +115,14 @@ export function AgentRunsPage() {
     }
   }, [hasActive])
 
+  // Tick the clock locally so in-progress durations count every second between list refreshes.
+  const hasRunInProgress = runs.some((r) => r.startedAt && !r.finishedAt)
+  useEffect(() => {
+    if (!hasRunInProgress) return
+    const id = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(id)
+  }, [hasRunInProgress])
+
   const handleCancel = async (run: RemediationRun) => {
     setCancellingId(run.id)
     try {
@@ -130,7 +138,8 @@ export function AgentRunsPage() {
 
   const byProject = projectFilter === ALL ? runs : runs.filter((r) => r.projectId === projectFilter)
   const counts = {
-    active: byProject.filter((r) => ACTIVE_STATUSES.has(r.status)).length,
+    queued: byProject.filter((r) => r.status === 'queued').length,
+    active: byProject.filter((r) => isInProgress(r.status)).length,
     succeeded: byProject.filter((r) => r.status === 'succeeded').length,
     failed: byProject.filter((r) => r.status === 'failed').length,
     cancelled: byProject.filter((r) => r.status === 'cancelled').length,
@@ -153,6 +162,13 @@ export function AgentRunsPage() {
       )}
 
       <Stats>
+        <Stat
+          value={counts.queued}
+          label="Queued"
+          icon={<ClockIcon />}
+          active={statusFilter === 'queued'}
+          onClick={() => toggleStatus('queued')}
+        />
         <Stat
           value={counts.active}
           label="In progress"
@@ -215,7 +231,7 @@ export function AgentRunsPage() {
                 <Th>Project</Th>
                 <Th>Scope</Th>
                 <Th>Agent</Th>
-                <Th>Started</Th>
+                <Th>Triggered</Th>
                 <Th>Duration</Th>
                 <Th className="w-px" />
               </TableRow>
@@ -253,7 +269,10 @@ export function AgentRunsPage() {
                     <TableCell className="px-3.5 py-3 align-top text-muted-foreground">
                       {run.agentProfileName ?? 'Coding agent'}
                     </TableCell>
-                    <TableCell className="px-3.5 py-3 align-top whitespace-nowrap" title={formatDateTime(run.createdAt)}>
+                    <TableCell
+                      className="px-3.5 py-3 align-top whitespace-nowrap"
+                      title={`Triggered ${formatDateTime(run.createdAt)} · ${run.startedAt ? `started ${formatDateTime(run.startedAt)}` : 'waiting for a worker'}`}
+                    >
                       {relativeTime(run.createdAt)}
                     </TableCell>
                     <TableCell className="px-3.5 py-3 align-top font-mono whitespace-nowrap tabular-nums text-muted-foreground">

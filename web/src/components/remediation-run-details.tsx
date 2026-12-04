@@ -5,7 +5,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { Mono } from '@/components/page'
 import { Tag } from '@/components/tags'
 import { fetchRemediationDetailApi } from '@/lib/api'
-import { ACTIVE_STATUSES, STATUS_META, runScopeLabel } from '@/lib/remediation-runs'
+import { ACTIVE_STATUSES, STATUS_META, isInProgress, runScopeLabel } from '@/lib/remediation-runs'
 import { useSession } from '@/providers/session'
 import type { RemediationRun, RemediationStatus } from '@/types/domain'
 
@@ -13,7 +13,7 @@ export function RemediationRunStatusTag({ status }: { status: RemediationStatus 
   const meta = STATUS_META[status]
   return (
     <Tag tone={meta.tone} className="inline-flex items-center gap-1">
-      {ACTIVE_STATUSES.has(status) && <Spinner className="size-3" />}
+      {isInProgress(status) && <Spinner className="size-3" />}
       {meta.label}
     </Tag>
   )
@@ -134,9 +134,11 @@ function RunDetails({ summary }: { summary: RemediationRun }) {
             </pre>
           ) : (
             <p className="rounded-md border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">
-              {isActive
-                ? 'No agent output yet. The log updates every few seconds while the agent runs, but some CLIs only print when they finish.'
-                : 'No CLI output captured for this run.'}
+              {run.status === 'queued'
+                ? 'Waiting for a Warden worker to pick up this run.'
+                : isActive
+                  ? 'No agent output yet. The log updates every few seconds while the agent runs, but some CLIs only print when they finish.'
+                  : 'No CLI output captured for this run.'}
             </p>
           )}
         </div>
