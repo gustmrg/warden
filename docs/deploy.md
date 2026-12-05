@@ -136,7 +136,7 @@ The worker organizes bare Git caches under `~/.warden/repos/`, creates an isolat
 
 Before cloning, the worker checks that the profile's CLI binary is on its `PATH`. If it is missing, the run fails right away with a message naming the binary.
 
-Each coding agent profile has a timeout of 1–60 minutes (15 by default). A project can override it under **Project → Settings → Automated remediation → Agent timeout**, for example for a slow test suite or project-wide runs. When the timeout is reached, the worker stops the CLI and the run fails without committing.
+Each coding agent profile has a timeout of 1–60 minutes (15 by default). A project can override it under **Project → Settings → Automated remediation → Agent timeout**, for example for a slow test suite or project-wide runs. The worker tells the agent its time budget in minutes, so it can leave time for the report and skip or narrow checks that would not fit. When the timeout is reached, the worker stops the CLI and the run fails without committing.
 
 The prompt asks the agent to write a `.warden-report.json` file at the repository root with its summary, approach, per-package status, file notes, checks, and follow-ups. The worker deletes the file before committing and uses it, with the advisory data and `git diff --numstat`, to write the pull request description. If the agent does not write a valid report, the description shows the agent's raw output in a collapsed **Agent output** block instead.
 
