@@ -1219,6 +1219,72 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 		t.Fatalf("expected cancelled status, got %q", statusResp.Status)
 	}
 
+	// A run whose agent justified making no changes ends as no_changes, and stays terminal
+	resp, err = doAuthed(func() *http.Request {
+		req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/projects/"+createdProj.Project.ID+"/remediations",
+			strings.NewReader(`{"scopeType":"package","findingId":"`+findingID+`"}`))
+		req.Header.Set("Content-Type", "application/json")
+		return req
+	}())
+	if err != nil || resp.StatusCode != 202 {
+		t.Fatalf("trigger no-changes remediation failed: %v %v", resp, err)
+	}
+	var noChangesRun struct {
+		Run struct {
+			ID string `json:"id"`
+		} `json:"run"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&noChangesRun); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	claimNoChangesReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/worker/remediations/claim", nil)
+	claimNoChangesReq.Header.Set("Authorization", "Bearer "+workerToken)
+	resp, err = http.DefaultClient.Do(claimNoChangesReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("worker claim of no-changes run failed: %v %v", resp, err)
+	}
+	resp.Body.Close()
+	patchWorkerRun := func(runID, body string) int {
+		req, _ := http.NewRequest(http.MethodPatch, ts.URL+"/api/v1/worker/remediations/"+runID, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+workerToken)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	if code := patchWorkerRun(noChangesRun.Run.ID, `{"status":"no_changes","summary":"lodash is not reachable."}`); code != 200 {
+		t.Fatalf("worker update no_changes = %d, want 200", code)
+	}
+	if code := patchWorkerRun(noChangesRun.Run.ID, `{"status":"failed","errorMessage":"late update"}`); code != 200 {
+		t.Fatalf("late worker update = %d, want 200", code)
+	}
+	listNoChangesReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/remediations?status=no_changes", nil)
+	resp, err = doAuthed(listNoChangesReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("list no_changes remediations failed: %v %v", resp, err)
+	}
+	var listedNoChanges struct {
+		Runs []struct {
+			ID           string  `json:"id"`
+			Summary      *string `json:"summary"`
+			ErrorMessage *string `json:"errorMessage"`
+			FinishedAt   *string `json:"finishedAt"`
+		} `json:"runs"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&listedNoChanges); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if len(listedNoChanges.Runs) != 1 || listedNoChanges.Runs[0].ID != noChangesRun.Run.ID ||
+		listedNoChanges.Runs[0].Summary == nil || *listedNoChanges.Runs[0].Summary != "lodash is not reachable." ||
+		listedNoChanges.Runs[0].ErrorMessage != nil || listedNoChanges.Runs[0].FinishedAt == nil {
+		t.Fatalf("unexpected no_changes runs: %+v", listedNoChanges.Runs)
+	}
+
 	if code, got := patchTimeout(`{"remediationTimeoutSeconds":null}`); code != 200 || got != nil {
 		t.Fatalf("clear project timeout = (%d, %v), want (200, nil)", code, got)
 	}

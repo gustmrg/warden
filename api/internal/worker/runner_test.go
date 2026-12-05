@@ -300,6 +300,59 @@ func TestRunnerProcessJobNoChangesDoesNotPushOrOpenPR(t *testing.T) {
 	}
 }
 
+func writeReportAgent(report string) *fakeCLIRunner {
+	return &fakeCLIRunner{
+		fn: func(_ context.Context, req CLIRunRequest) (CLIRunResult, error) {
+			if err := os.MkdirAll(req.WorktreeDir, 0o755); err != nil {
+				return CLIRunResult{}, err
+			}
+			if err := os.WriteFile(filepath.Join(req.WorktreeDir, remediation.ReportFileName), []byte(report), 0o644); err != nil {
+				return CLIRunResult{}, err
+			}
+			return CLIRunResult{OutputTail: "agent output"}, nil
+		},
+	}
+}
+
+func TestRunnerProcessJobReportedNoChangesFinishesWithoutPR(t *testing.T) {
+	api := &fakeAPIClient{}
+	git := &fakeGitOps{commitErr: ErrNoChanges}
+	cli := writeReportAgent(`{"summary":"The vulnerable API is never called.","packages":[{"name":"ip","from":"2.0.1","to":"2.0.1","status":"not_fixed","note":"Only ip.toString() is used, in the tracker server."}]}`)
+	prs := &fakePRCreator{}
+
+	runner := &Runner{Client: api, Git: git, CLI: cli, PRs: prs, WorkspaceDir: t.TempDir()}
+	runner.ProcessJob(context.Background(), sampleJob())
+
+	if git.pushedBranch != "" || len(prs.created) != 0 {
+		t.Fatal("expected no push or PR when the agent reported that no changes were needed")
+	}
+	last := api.updates[len(api.updates)-1]
+	if last.Status != sqlc.RemediationStatusNoChanges || last.ErrorMessage != nil {
+		t.Fatalf("unexpected final update: %+v", last)
+	}
+	if last.Summary == nil || !strings.Contains(*last.Summary, "The vulnerable API is never called.") ||
+		!strings.Contains(*last.Summary, "Only ip.toString() is used") {
+		t.Fatalf("expected the report justification in the run summary, got %v", last.Summary)
+	}
+	if last.LogTail == nil {
+		t.Fatal("expected the agent log to be kept")
+	}
+}
+
+func TestRunnerProcessJobNoChangesFailsWhenReportClaimsAFix(t *testing.T) {
+	api := &fakeAPIClient{}
+	git := &fakeGitOps{commitErr: ErrNoChanges}
+	cli := writeReportAgent(`{"summary":"Bumped lodash.","packages":[{"name":"lodash","from":"4.17.20","to":"4.17.21","status":"fixed"}]}`)
+
+	runner := &Runner{Client: api, Git: git, CLI: cli, PRs: &fakePRCreator{}, WorkspaceDir: t.TempDir()}
+	runner.ProcessJob(context.Background(), sampleJob())
+
+	last := api.updates[len(api.updates)-1]
+	if last.Status != sqlc.RemediationStatusFailed || last.ErrorMessage == nil || !strings.Contains(*last.ErrorMessage, "without modifying") {
+		t.Fatalf("unexpected final update: %+v", last)
+	}
+}
+
 func TestRunnerProcessJobSanitizesTokenOnFailure(t *testing.T) {
 	job := sampleJob()
 	api := &fakeAPIClient{}

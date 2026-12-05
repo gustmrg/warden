@@ -282,6 +282,7 @@ const (
 	RemediationStatusSucceeded RemediationStatus = "succeeded"
 	RemediationStatusFailed    RemediationStatus = "failed"
 	RemediationStatusCancelled RemediationStatus = "cancelled"
+	RemediationStatusNoChanges RemediationStatus = "no_changes"
 )
 
 func (e *RemediationStatus) Scan(src interface{}) error {

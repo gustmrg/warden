@@ -267,6 +267,7 @@ func (s *Server) handleListRemediations(w http.ResponseWriter, r *http.Request) 
 			sqlc.RemediationStatusVerifying,
 			sqlc.RemediationStatusOpeningPr,
 			sqlc.RemediationStatusSucceeded,
+			sqlc.RemediationStatusNoChanges,
 			sqlc.RemediationStatusFailed,
 			sqlc.RemediationStatusCancelled:
 			params.Status = &st

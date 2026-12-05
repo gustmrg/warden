@@ -166,7 +166,7 @@ SET
     finished_at = COALESCE(sqlc.narg(finished_at), finished_at),
     updated_at = now()
 WHERE id = $1
-  AND status NOT IN ('succeeded', 'failed', 'cancelled')
+  AND status NOT IN ('succeeded', 'no_changes', 'failed', 'cancelled')
 RETURNING
     id, organization_id, project_id, agent_profile_id, triggered_by_user_id,
     scope_type, package_key, status, prompt_snapshot, base_branch, branch_name,

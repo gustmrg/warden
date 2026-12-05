@@ -79,6 +79,37 @@ func ReadAgentReport(worktreeDir string) (*AgentReport, error) {
 	return &report, nil
 }
 
+// justifiesNoChanges reports whether the agent explained an empty diff: it listed the task's
+// packages and claimed no fix. Without that, an empty diff means the agent did not do the work.
+func (r *AgentReport) justifiesNoChanges() bool {
+	if r == nil || len(r.Packages) == 0 {
+		return false
+	}
+	for _, p := range r.Packages {
+		if p.Status == "fixed" {
+			return false
+		}
+	}
+	return true
+}
+
+// noChangesSummary is the run summary for a run that ended without changes, keeping each
+// package's justification since there is no pull request to carry the report.
+func (r *AgentReport) noChangesSummary() string {
+	var b strings.Builder
+	b.WriteString(strings.TrimSpace(r.Summary))
+	if b.Len() == 0 {
+		b.WriteString("The agent made no changes.")
+	}
+	for _, p := range r.Packages {
+		fmt.Fprintf(&b, "\n- %s %s (%s)", p.Name, p.From, p.Status)
+		if note := strings.TrimSpace(p.Note); note != "" {
+			b.WriteString(": " + note)
+		}
+	}
+	return b.String()
+}
+
 // sanitized returns a copy with the GitHub token redacted from every free-text field.
 func (r *AgentReport) sanitized(token string) *AgentReport {
 	if r == nil {
