@@ -271,6 +271,21 @@ func (r *Runner) ProcessJob(ctx context.Context, job *remediation.ClaimedJob) {
 
 	commitMsg := BuildPRTitle(job)
 	commitSHA, err := r.Git.CommitChanges(ctx, worktreeDir, baseBranch, commitMsg, author)
+	if errors.Is(err, ErrNoChanges) && report.justifiesNoChanges() {
+		summary := report.noChangesSummary()
+		if uerr := r.Client.UpdateProgress(ctx, job.RunID, ProgressPayload{
+			Status:     sqlc.RemediationStatusNoChanges,
+			BaseBranch: baseBranch,
+			BranchName: job.BranchName,
+			Summary:    &summary,
+			LogTail:    &sanitizedLog,
+		}); uerr != nil {
+			log.Error("failed to report no-changes status", "error", uerr)
+			return
+		}
+		log.Info("remediation finished without changes")
+		return
+	}
 	if err != nil {
 		reportFailure(err)
 		return

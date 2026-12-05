@@ -15,6 +15,7 @@ export const STATUS_META: Record<RemediationStatus, { label: string; tone: TagTo
   verifying: { label: 'Verifying fix', tone: 'info' },
   opening_pr: { label: 'Opening PR', tone: 'info' },
   succeeded: { label: 'PR opened', tone: 'ok' },
+  no_changes: { label: 'No changes needed', tone: 'neutral' },
   failed: { label: 'Failed', tone: 'danger' },
   cancelled: { label: 'Cancelled', tone: 'muted' },
 }

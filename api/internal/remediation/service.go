@@ -665,7 +665,15 @@ func (s *Service) ClaimNext(ctx context.Context) (*ClaimedJob, error) {
 }
 
 func isTerminalStatus(st sqlc.RemediationStatus) bool {
-	return st == sqlc.RemediationStatusSucceeded || st == sqlc.RemediationStatusFailed || st == sqlc.RemediationStatusCancelled
+	switch st {
+	case sqlc.RemediationStatusSucceeded,
+		sqlc.RemediationStatusNoChanges,
+		sqlc.RemediationStatusFailed,
+		sqlc.RemediationStatusCancelled:
+		return true
+	default:
+		return false
+	}
 }
 
 func isValidWorkerStatus(st sqlc.RemediationStatus) bool {
@@ -675,6 +683,7 @@ func isValidWorkerStatus(st sqlc.RemediationStatus) bool {
 		sqlc.RemediationStatusVerifying,
 		sqlc.RemediationStatusOpeningPr,
 		sqlc.RemediationStatusSucceeded,
+		sqlc.RemediationStatusNoChanges,
 		sqlc.RemediationStatusFailed:
 		return true
 	default:
@@ -743,6 +752,20 @@ func (s *Service) UpdateProgress(ctx context.Context, runID uuid.UUID, up Progre
 				FindingID:      fid,
 				ActorUserID:    updated.TriggeredByUserID,
 				EventType:      "remediation_pr_opened",
+				Note:           &note,
+			})
+		}
+	} else if up.Status == sqlc.RemediationStatusNoChanges {
+		note := "Automated remediation finished without changes"
+		if updated.Summary != nil && strings.TrimSpace(*updated.Summary) != "" {
+			note += ": " + trimSummary(*updated.Summary, 240)
+		}
+		for _, fid := range detail.FindingIDs {
+			_ = s.store.Queries.CreateFindingEvent(ctx, sqlc.CreateFindingEventParams{
+				OrganizationID: updated.OrganizationID,
+				FindingID:      fid,
+				ActorUserID:    updated.TriggeredByUserID,
+				EventType:      "remediation_no_changes",
 				Note:           &note,
 			})
 		}

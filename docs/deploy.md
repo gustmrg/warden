@@ -140,6 +140,8 @@ Each coding agent profile has a timeout of 1–60 minutes (15 by default). A pro
 
 The prompt asks the agent to write a `.warden-report.json` file at the repository root with its summary, approach, per-package status, file notes, checks, and follow-ups. The worker deletes the file before committing and uses it, with the advisory data and `git diff --numstat`, to write the pull request description. If the agent does not write a valid report, the description shows the agent's raw output in a collapsed **Agent output** block instead.
 
+Sometimes the right outcome is no change, for example when the vulnerable code path is not reachable. When the agent leaves the repository unchanged and its report lists every package without marking any as `fixed`, the run ends as **No changes needed** and opens no pull request. The run's **Agent summary** keeps the report summary and each package's note. A run with no changes and no valid report, or with a report that claims a fix, still fails.
+
 A project-wide run (**Projects → Fix**, or **Project → Vulnerabilities → Fix all with agent**) fixes every open finding of the project in one pull request. While it is active, Warden rejects new finding or package runs for that project, and the other way around. The Trivy lockfile check runs only for finding and package runs.
 
 ## Backups

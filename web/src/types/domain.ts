@@ -76,6 +76,7 @@ export type RemediationStatus =
   | 'verifying'
   | 'opening_pr'
   | 'succeeded'
+  | 'no_changes'
   | 'failed'
   | 'cancelled'
 

@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router'
 import {
   BotIcon,
   CircleCheckIcon,
+  CircleMinusIcon,
   CircleSlashIcon,
   CircleXIcon,
   ClockIcon,
@@ -29,9 +30,9 @@ import type { RemediationRun, RemediationStatus } from '@/types/domain'
 const RUN_LIMIT = 200
 const POLL_MS = 5000
 
-type StatusFilter = 'all' | 'queued' | 'active' | 'succeeded' | 'failed' | 'cancelled'
+type StatusFilter = 'all' | 'queued' | 'active' | 'succeeded' | 'no_changes' | 'failed' | 'cancelled'
 
-const STATUS_FILTERS: StatusFilter[] = ['queued', 'active', 'succeeded', 'failed', 'cancelled']
+const STATUS_FILTERS: StatusFilter[] = ['queued', 'active', 'succeeded', 'no_changes', 'failed', 'cancelled']
 
 function matchesStatus(status: RemediationStatus, filter: StatusFilter): boolean {
   if (filter === 'all') return true
@@ -141,6 +142,7 @@ export function AgentRunsPage() {
     queued: byProject.filter((r) => r.status === 'queued').length,
     active: byProject.filter((r) => isInProgress(r.status)).length,
     succeeded: byProject.filter((r) => r.status === 'succeeded').length,
+    noChanges: byProject.filter((r) => r.status === 'no_changes').length,
     failed: byProject.filter((r) => r.status === 'failed').length,
     cancelled: byProject.filter((r) => r.status === 'cancelled').length,
   }
@@ -184,6 +186,13 @@ export function AgentRunsPage() {
           icon={<CircleCheckIcon />}
           active={statusFilter === 'succeeded'}
           onClick={() => toggleStatus('succeeded')}
+        />
+        <Stat
+          value={counts.noChanges}
+          label="No changes needed"
+          icon={<CircleMinusIcon />}
+          active={statusFilter === 'no_changes'}
+          onClick={() => toggleStatus('no_changes')}
         />
         <Stat
           value={counts.failed}
