@@ -21,7 +21,7 @@ Trivy reads **lockfiles** without building or installing anything. A repository 
 | Ecosystem | What Trivy needs |
 | --- | --- |
 | npm / pnpm / Yarn | `package-lock.json`, `pnpm-lock.yaml` or `yarn.lock` committed. `devDependencies` are marked as dev. |
-| .NET | `packages.lock.json`. Enable it with `<RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>` and commit the file. Push mode can also run `dotnet restore --use-lock-file` in CI. |
+| .NET | `packages.lock.json`. Trivy does not read `PackageReference` items in `.csproj` files. Enable the lockfile with `<RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>` and commit the file. Push mode can also run `dotnet restore --use-lock-file` in CI. |
 | Go | `go.mod` (and `go.sum`) |
 | Others | See Trivy's [language coverage](https://trivy.dev/latest/docs/coverage/language/) |
 
@@ -158,7 +158,7 @@ Alternatives, if you do not use Tailscale:
 | --- | --- |
 | **Collect now**: `Authentication failed`, `Repository not found` or `could not read Username` | The repository is private and `GITHUB_TOKEN` is missing, expired or does not include that repository. |
 | **Collect now**: `Repositório não configurado ou inválido` ("repository not configured or invalid") | The repository field is empty or not in `owner/repo` or `https://` form. |
-| The collection succeeds with 0 components | No lockfile in the repository. See [Before you start: lockfiles](#before-you-start-lockfiles). |
+| The collection succeeds with 0 components (**No components** in the project list) | No lockfile in the repository. See [Before you start: lockfiles](#before-you-start-lockfiles). |
 | Workflow: `curl: (6) Could not resolve host … ts.net` | The Tailscale step did not run or failed. Check the OAuth secrets and that the client is restricted to `tag:warden-ci`. |
 | Workflow: `curl: (28) … timed out` or `connection refused` | The policy grant does not cover the port Warden is served on, or `tailscale serve` is not running on the host. |
 | Workflow: `401` | `WARDEN_TOKEN` is wrong or the token was revoked. Generate a new token under **Project → Settings**. |

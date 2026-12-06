@@ -7,7 +7,7 @@ import { ConfigTab } from '@/pages/project/config-tab'
 import { DependenciesTab } from '@/pages/project/dependencies-tab'
 import { VulnerabilitiesTab } from '@/pages/project/vulnerabilities-tab'
 import { daysAgo, formatDate, formatDateTime } from '@/lib/dates'
-import { hasRole, isStale } from '@/lib/domain'
+import { LOCKFILES_DOCS_URL, hasEmptyInventory, hasRole, isStale } from '@/lib/domain'
 import { useSession } from '@/providers/session'
 
 const TABS = [
@@ -44,7 +44,7 @@ export function ProjectPage() {
         title={p.name}
         sub={
           <>
-            {p.eco} · {p.provider} · Last inventory: {p.inventory ? formatDate(p.inventory) : 'none'} (
+            {p.ecosystems?.length ? p.ecosystems.join(', ') : '—'} · {p.provider} · Last inventory: {p.inventory ? formatDate(p.inventory) : 'none'} (
             <InventoryAge project={p} />) · Last source check: {formatDateTime(p.lastEvaluatedAt)}
           </>
         }
@@ -65,6 +65,15 @@ export function ProjectPage() {
               </button>
             </>
           )}
+        </Note>
+      )}
+      {hasEmptyInventory(p) && (
+        <Note tone="warn">
+          <b>The latest inventory has no components</b>, so nothing is being checked for vulnerabilities. This usually means
+          the repository has no lockfile Trivy can read (for example, a .NET project without <code>packages.lock.json</code>).{' '}
+          <a href={LOCKFILES_DOCS_URL} target="_blank" rel="noreferrer" className="font-medium underline hover:no-underline">
+            See which files Warden needs
+          </a>
         </Note>
       )}
       {isStale(p) && (

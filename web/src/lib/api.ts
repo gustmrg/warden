@@ -78,7 +78,7 @@ interface ApiProject {
   lastEvaluatedAt: string | null
   lastPullError?: string | null
   lastPullAttemptAt?: string | null
-  primaryEcosystem?: string | null
+  ecosystems?: string[]
   componentsCount?: number
   latestSnapshot?: {
     id: string
@@ -178,7 +178,8 @@ export async function fetchDashboardData(): Promise<{
       id: p.id,
       group: p.groupId,
       name: p.name,
-      eco: p.primaryEcosystem ?? '—',
+      eco: p.ecosystems?.[0] ?? '—',
+      ecosystems: p.ecosystems ?? [],
       provider: 'GitHub',
       mode: p.collectionMode,
       interval: mapInterval(p.scanIntervalHours),

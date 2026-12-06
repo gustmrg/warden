@@ -519,7 +519,7 @@ function ciSnippet(p: Project): string {
   // Warden servido só na tailnet: o runner entra como nó efêmero para alcançar a API
   const onTailnet = window.location.hostname.endsWith('.ts.net')
   const dotnetStep =
-    p.eco === 'NuGet'
+    p.ecosystems?.includes('NuGet')
       ? '\n      # Trivy only reads packages.lock.json for .NET; generate it if the repo does not commit one\n      - run: dotnet restore --use-lock-file\n'
       : ''
   const tailscaleStep = onTailnet
