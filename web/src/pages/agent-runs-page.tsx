@@ -254,11 +254,6 @@ export function AgentRunsPage() {
                   <TableRow key={run.id} onClick={() => setDetailRun(run)} className="cursor-pointer transition-colors hover:bg-hover">
                     <TableCell className="px-3.5 py-3 align-top">
                       <RemediationRunStatusTag status={run.status} />
-                      {run.status === 'failed' && run.errorMessage && (
-                        <div className="mt-1 line-clamp-2 max-w-44 text-[11.5px] leading-snug whitespace-normal text-danger-text" title={run.errorMessage}>
-                          {run.errorMessage}
-                        </div>
-                      )}
                     </TableCell>
                     <TableCell className="px-3.5 py-3 align-top">
                       <Link
