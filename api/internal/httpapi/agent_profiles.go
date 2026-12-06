@@ -16,7 +16,7 @@ import (
 const (
 	defaultAgentTimeoutSeconds = 900
 	minAgentTimeoutSeconds     = 60
-	maxAgentTimeoutSeconds     = 3600
+	maxAgentTimeoutSeconds     = 86400
 	maxAgentExtraArgs          = 20
 )
 
@@ -250,7 +250,7 @@ func (s *Server) handleCreateAgentProfile(w http.ResponseWriter, r *http.Request
 	timeout := int32(defaultAgentTimeoutSeconds)
 	if body.TimeoutSeconds != nil {
 		if !validateTimeoutSeconds(*body.TimeoutSeconds) {
-			writeError(w, http.StatusBadRequest, "Timeout must be between 60 and 3600 seconds")
+			writeError(w, http.StatusBadRequest, "Timeout must be between 1 minute and 24 hours")
 			return
 		}
 		timeout = *body.TimeoutSeconds
@@ -403,7 +403,7 @@ func (s *Server) handleUpdateAgentProfile(w http.ResponseWriter, r *http.Request
 	timeout := current.TimeoutSeconds
 	if body.TimeoutSeconds != nil {
 		if !validateTimeoutSeconds(*body.TimeoutSeconds) {
-			writeError(w, http.StatusBadRequest, "Timeout must be between 60 and 3600 seconds")
+			writeError(w, http.StatusBadRequest, "Timeout must be between 1 minute and 24 hours")
 			return
 		}
 		timeout = *body.TimeoutSeconds

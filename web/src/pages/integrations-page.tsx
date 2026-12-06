@@ -22,7 +22,7 @@ import {
   updateGitCredentialApi,
 } from '@/lib/api'
 import { formatDate } from '@/lib/dates'
-import { buildAgentCommand, formatArgs, parseArgs } from '@/lib/agent-command'
+import { MAX_AGENT_TIMEOUT_MINUTES, buildAgentCommand, formatArgs, parseArgs } from '@/lib/agent-command'
 import { isAdmin } from '@/lib/domain'
 import { useSession } from '@/providers/session'
 import type { AgentPreset, AgentProfile, GitAccessScope, GitCredential } from '@/types/domain'
@@ -630,8 +630,8 @@ function AgentProfileForm({
       return
     }
     const mins = Number(form.timeoutMinutes)
-    if (!Number.isFinite(mins) || mins < 1 || mins > 60) {
-      toast.error('Timeout must be between 1 and 60 minutes')
+    if (!Number.isInteger(mins) || mins < 1 || mins > MAX_AGENT_TIMEOUT_MINUTES) {
+      toast.error(`Timeout must be a whole number of minutes between 1 and ${MAX_AGENT_TIMEOUT_MINUTES}`)
       return
     }
     const payload = {
@@ -723,7 +723,7 @@ function AgentProfileForm({
               id="agent-timeout"
               type="number"
               min={1}
-              max={60}
+              max={MAX_AGENT_TIMEOUT_MINUTES}
               value={form.timeoutMinutes}
               onChange={(e) => setForm((f) => ({ ...f, timeoutMinutes: e.target.value }))}
             />

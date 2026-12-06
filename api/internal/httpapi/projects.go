@@ -723,7 +723,7 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	remediationTimeout := current.RemediationTimeoutSeconds
 	if body.RemediationTimeoutSeconds.Set {
 		if v := body.RemediationTimeoutSeconds.Value; v != nil && !validateTimeoutSeconds(*v) {
-			writeError(w, http.StatusBadRequest, "Agent timeout must be between 1 and 60 minutes")
+			writeError(w, http.StatusBadRequest, "Agent timeout must be between 1 minute and 24 hours")
 			return
 		}
 		remediationTimeout = body.RemediationTimeoutSeconds.Value
