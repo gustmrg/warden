@@ -273,6 +273,7 @@ Except for `/health`, `/api/v1/auth/*` and `/api/v1/ingest`, every endpoint requ
 | `POST` | `/api/v1/auth/dev/login` | Email-only sign-in, when `AUTH_DEV_LOGIN` is enabled |
 | `POST` | `/api/v1/auth/logout` | End the current session |
 | `GET` | `/api/v1/auth/me` | Current user and roles |
+| `GET` | `/api/v1/version` | Running Warden version (`dev` for local builds) |
 | `GET` `POST` `DELETE` | `/api/v1/me/tokens` | Manage your personal API tokens |
 | `GET` | `/api/v1/groups` | List client groups |
 | `GET` `POST` `DELETE` | `/api/v1/members` | List, invite and remove members; manage roles under `/members/:id/roles` (admin) |
