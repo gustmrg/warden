@@ -953,7 +953,7 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 	}
 	resp.Body.Close()
 
-	// Project-level agent timeout overrides the profile timeout and accepts only 1-60 minutes
+	// Project-level agent timeout overrides the profile timeout and accepts 1 minute to 24 hours
 	patchTimeout := func(body string) (int, *int32) {
 		req, _ := http.NewRequest(http.MethodPatch, ts.URL+"/api/v1/projects/"+createdProj.Project.ID, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
@@ -973,10 +973,13 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 	if code, _ := patchTimeout(`{"remediationTimeoutSeconds":30}`); code != 400 {
 		t.Fatalf("expected 400 for a project timeout below 60s, got %d", code)
 	}
-	if code, got := patchTimeout(`{"remediationTimeoutSeconds":2700}`); code != 200 || got == nil || *got != 2700 {
-		t.Fatalf("set project timeout = (%d, %v), want (200, 2700)", code, got)
+	if code, _ := patchTimeout(`{"remediationTimeoutSeconds":86401}`); code != 400 {
+		t.Fatalf("expected 400 for a project timeout above 24h, got %d", code)
 	}
-	if code, got := patchTimeout(`{"openPrAsDraft":false}`); code != 200 || got == nil || *got != 2700 {
+	if code, got := patchTimeout(`{"remediationTimeoutSeconds":7200}`); code != 200 || got == nil || *got != 7200 {
+		t.Fatalf("set project timeout = (%d, %v), want (200, 7200)", code, got)
+	}
+	if code, got := patchTimeout(`{"openPrAsDraft":false}`); code != 200 || got == nil || *got != 7200 {
 		t.Fatalf("unrelated project update changed the timeout: (%d, %v)", code, got)
 	}
 	listTimeoutReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/projects", nil)
@@ -995,7 +998,7 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 	}
 	resp.Body.Close()
 	for _, lp := range listedTimeout.Projects {
-		if lp.ID == createdProj.Project.ID && (lp.RemediationTimeoutSeconds == nil || *lp.RemediationTimeoutSeconds != 2700) {
+		if lp.ID == createdProj.Project.ID && (lp.RemediationTimeoutSeconds == nil || *lp.RemediationTimeoutSeconds != 7200) {
 			t.Fatalf("project list missing timeout override: %v", lp.RemediationTimeoutSeconds)
 		}
 	}
@@ -1097,7 +1100,7 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 	resp.Body.Close()
 	if claimed.Job.RunID != triggered.Run.ID || claimed.Job.RepoOwner != "org" || claimed.Job.RepoName != "payments-api" ||
 		claimed.Job.GitHubToken != "github_pat_write_1234567890" || claimed.Job.Agent.Binary != "codex" ||
-		claimed.Job.ProjectSlug != "payments-api" || claimed.Job.Agent.TimeoutSeconds != 2700 || len(claimed.Job.Findings) != 1 ||
+		claimed.Job.ProjectSlug != "payments-api" || claimed.Job.Agent.TimeoutSeconds != 7200 || len(claimed.Job.Findings) != 1 ||
 		claimed.Job.Findings[0].AdvisoryID != "CVE-2026-9999" || claimed.Job.Findings[0].PackageName != "lodash" {
 		t.Fatalf("unexpected claimed worker job: %+v", claimed.Job)
 	}

@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { FilterSelect } from '@/components/filter-select'
 import { Field, Mono, Note, PaddedCard, SectionTitle } from '@/components/page'
+import { MAX_AGENT_TIMEOUT_MINUTES } from '@/lib/agent-command'
 import { fetchAgentProfilesApi, updateProjectApi } from '@/lib/api'
 import { useSession } from '@/providers/session'
 import type { AgentProfile, GitCredential, Project } from '@/types/domain'
@@ -77,8 +78,8 @@ export function ProjectRemediationSection({
     }
     const timeoutText = form.timeoutMinutes.trim()
     const timeoutMinutes = Number(timeoutText)
-    if (timeoutText && (!Number.isInteger(timeoutMinutes) || timeoutMinutes < 1 || timeoutMinutes > 60)) {
-      setTimeoutError('Enter a whole number of minutes between 1 and 60, or leave blank.')
+    if (timeoutText && (!Number.isInteger(timeoutMinutes) || timeoutMinutes < 1 || timeoutMinutes > MAX_AGENT_TIMEOUT_MINUTES)) {
+      setTimeoutError(`Enter a whole number of minutes between 1 and ${MAX_AGENT_TIMEOUT_MINUTES}, or leave blank.`)
       return
     }
     setBranchError(undefined)
@@ -188,7 +189,10 @@ export function ProjectRemediationSection({
                 id="rem-base-branch"
                 placeholder="Default repository branch"
                 value={form.defaultBaseBranch}
-                onChange={(e) => setForm((f) => ({ ...f, defaultBaseBranch: e.target.value }))}
+                onChange={(e) => {
+                  setForm((f) => ({ ...f, defaultBaseBranch: e.target.value }))
+                  setBranchError(undefined)
+                }}
                 aria-invalid={!!branchError}
               />
               {branchError && <p className="mt-1.25 text-[11.5px] text-danger-text">{branchError}</p>}
@@ -199,7 +203,10 @@ export function ProjectRemediationSection({
                 id="rem-branch-prefix"
                 placeholder="warden/fix-"
                 value={form.branchPrefix}
-                onChange={(e) => setForm((f) => ({ ...f, branchPrefix: e.target.value }))}
+                onChange={(e) => {
+                  setForm((f) => ({ ...f, branchPrefix: e.target.value }))
+                  setPrefixError(undefined)
+                }}
                 aria-invalid={!!prefixError}
               />
               {prefixError && <p className="mt-1.25 text-[11.5px] text-danger-text">{prefixError}</p>}
@@ -212,10 +219,13 @@ export function ProjectRemediationSection({
               type="number"
               inputMode="numeric"
               min={1}
-              max={60}
+              max={MAX_AGENT_TIMEOUT_MINUTES}
               placeholder="Use the coding agent's timeout"
               value={form.timeoutMinutes}
-              onChange={(e) => setForm((f) => ({ ...f, timeoutMinutes: e.target.value }))}
+              onChange={(e) => {
+                setForm((f) => ({ ...f, timeoutMinutes: e.target.value }))
+                setTimeoutError(undefined)
+              }}
               aria-invalid={!!timeoutError}
               className="max-w-60"
             />

@@ -1,5 +1,8 @@
 import type { AgentPreset } from '@/types/domain'
 
+// Mirrors maxAgentTimeoutSeconds in the API; only a guard against typos, not a policy.
+export const MAX_AGENT_TIMEOUT_MINUTES = 24 * 60
+
 export type ParsedArgs = { ok: true; args: string[] } | { ok: false; error: string }
 
 // Splits a command line into arguments with POSIX-shell quoting rules (spaces and newlines
