@@ -293,6 +293,8 @@ func automationGuidelines(scope string) []string {
 		"- You are running inside an isolated Git worktree prepared by Warden on a dedicated remediation branch.",
 		fmt.Sprintf("- Keep changes minimal and scoped strictly to %s; do not modify unrelated files or CI workflow permissions.", scope),
 		"- Do **not** run `git push` or create a pull request yourself — Warden verifies your changes, pushes the branch, and opens the PR automatically.",
+		"- On slow or loaded machines, prefer targeted checks (tests related to the changed dependencies, typecheck, build) over repeatedly rerunning a long full test suite.",
+		"- If a test fails with a timeout but passes when run alone, treat it as environmental: record it in `checks` as `failed` with details and finish instead of retrying the full suite.",
 		"",
 		"## Report",
 		fmt.Sprintf("Before you finish, write `%s` at the repository root. Warden reads it to write the pull request description and deletes it before committing. Use valid JSON with this shape, in English:", ReportFileName),
@@ -312,6 +314,23 @@ func automationGuidelines(scope string) []string {
 		"- `checks[].result` is `passed`, `failed`, or `skipped`. List every typecheck, build, test, or lockfile command you ran.",
 		"- End your response with the same short summary.",
 	}
+}
+
+// TimeBudgetSection tells the agent the run's effective time limit. The worker appends it at run
+// time because the limit is resolved at claim time, after the prompt snapshot is stored.
+func TimeBudgetSection(timeoutSeconds int32) string {
+	minutes := max(timeoutSeconds/60, 1)
+	unit := "minutes"
+	if minutes == 1 {
+		unit = "minute"
+	}
+	return strings.Join([]string{
+		"",
+		"## Time budget",
+		fmt.Sprintf("- You have %d %s in total. After that, Warden stops you and discards all of your work.", minutes, unit),
+		fmt.Sprintf("- Leave enough time to write `%s` before the limit.", ReportFileName),
+		"- If a verification step would not fit in the remaining time, skip or narrow it and record that in `checks`.",
+	}, "\n")
 }
 
 // BuildFindingPrompt renders the remediation prompt for a single finding.

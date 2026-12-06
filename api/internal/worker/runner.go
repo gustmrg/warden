@@ -230,7 +230,7 @@ func (r *Runner) ProcessJob(ctx context.Context, job *remediation.ClaimedJob) {
 		Agent:       job.Agent,
 		WorktreeDir: worktreeDir,
 		LogFile:     logFile,
-		Prompt:      job.Prompt,
+		Prompt:      job.Prompt + "\n" + remediation.TimeBudgetSection(timeoutSec),
 		Output:      liveLog,
 	})
 	cancelJob()

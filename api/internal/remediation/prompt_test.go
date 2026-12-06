@@ -164,6 +164,7 @@ func TestBuildProjectPromptGroupsPackagesInPriorityOrder(t *testing.T) {
 		"### 3. `minimist` (npm)",
 		"**target:** no fixed version available",
 		"scoped strictly to these vulnerability fixes",
+		"passes when run alone, treat it as environmental",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("project prompt missing %q:\n%s", want, prompt)
@@ -171,5 +172,20 @@ func TestBuildProjectPromptGroupsPackagesInPriorityOrder(t *testing.T) {
 	}
 	if strings.Count(prompt, "`lodash` (npm)") != 1 {
 		t.Fatalf("expected lodash findings grouped under one package section:\n%s", prompt)
+	}
+}
+
+func TestTimeBudgetSection(t *testing.T) {
+	for _, tc := range []struct {
+		seconds int32
+		want    string
+	}{
+		{2700, "You have 45 minutes in total"},
+		{90, "You have 1 minute in total"},
+		{30, "You have 1 minute in total"},
+	} {
+		if got := TimeBudgetSection(tc.seconds); !strings.Contains(got, tc.want) {
+			t.Fatalf("TimeBudgetSection(%d) missing %q:\n%s", tc.seconds, tc.want, got)
+		}
 	}
 }

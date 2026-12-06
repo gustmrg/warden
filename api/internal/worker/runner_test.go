@@ -166,6 +166,9 @@ func TestRunnerProcessJobSuccess(t *testing.T) {
 			if !strings.Contains(req.WorktreeDir, "workspaces") {
 				t.Fatalf("unexpected worktreeDir: %q", req.WorktreeDir)
 			}
+			if !strings.HasPrefix(req.Prompt, "Fix lodash\n") || !strings.Contains(req.Prompt, "You have 45 minutes in total") {
+				t.Fatalf("expected stored prompt followed by the effective time budget, got %q", req.Prompt)
+			}
 			return CLIRunResult{
 				OutputTail: "Upgraded lodash to 4.17.21\nAll tests passed.",
 				Summary:    "Upgraded lodash to 4.17.21.",
@@ -186,6 +189,7 @@ func TestRunnerProcessJobSuccess(t *testing.T) {
 	}
 
 	job := sampleJob()
+	job.Agent.TimeoutSeconds = 2700
 	runner.ProcessJob(context.Background(), job)
 
 	if !git.removedWT {
