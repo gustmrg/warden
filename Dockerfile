@@ -16,11 +16,12 @@ RUN pnpm build
 FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS api
 ARG TARGETOS
 ARG TARGETARCH
+ARG VERSION=dev
 WORKDIR /api
 COPY api/go.mod api/go.sum ./
 RUN go mod download
 COPY api/ .
-RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o /out/warden ./cmd/warden
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w -X warden/api/internal/httpapi.Version=${VERSION}" -o /out/warden ./cmd/warden
 
 FROM aquasec/trivy:0.58.1 AS trivy
 

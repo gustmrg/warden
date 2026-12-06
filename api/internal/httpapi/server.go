@@ -16,6 +16,10 @@ import (
 	"warden/api/internal/store"
 )
 
+// Version is set at build time with -ldflags "-X warden/api/internal/httpapi.Version=...".
+// It stays behind auth so anonymous clients can't fingerprint the release.
+var Version = "dev"
+
 type Server struct {
 	store       *store.Store
 	secrets     *crypto.SecretBox
@@ -87,6 +91,7 @@ func (s *Server) Handler() http.Handler {
 
 	// Session / personal tokens
 	mux.HandleFunc("GET /api/v1/auth/me", s.requireAuth(s.handleAuthMe))
+	mux.HandleFunc("GET /api/v1/version", s.requireAuth(s.handleVersion))
 	mux.HandleFunc("GET /api/v1/me/tokens", s.requireAuth(s.handleListMyTokens))
 	mux.HandleFunc("POST /api/v1/me/tokens", s.requireAuth(s.handleCreateMyToken))
 	mux.HandleFunc("DELETE /api/v1/me/tokens/{id}", s.requireAuth(s.handleRevokeMyToken))
@@ -192,4 +197,8 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "db": "connected"})
+}
+
+func (s *Server) handleVersion(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"version": Version})
 }

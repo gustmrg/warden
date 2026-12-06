@@ -504,6 +504,11 @@ export async function fetchAuthMeApi(): Promise<User | null> {
   return mapUser(data.user)
 }
 
+export async function fetchVersionApi(): Promise<string> {
+  const res = await request<{ version: string }>('/api/v1/version')
+  return res.version
+}
+
 export async function logoutApi() {
   await request<{ ok: boolean }>('/api/v1/auth/logout', { method: 'POST' })
 }

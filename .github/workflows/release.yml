@@ -139,6 +139,7 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: VERSION=${{ env.VERSION }}
           # Reuses the amd64 layers the verify job just built; only arm64 is new.
           cache-from: |
             type=gha,scope=amd64

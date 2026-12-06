@@ -181,7 +181,7 @@ func run(logger *slog.Logger) error {
 
 	errCh := make(chan error, 1)
 	go func() {
-		logger.Info("Warden API listening", "addr", addr)
+		logger.Info("Warden API listening", "addr", addr, "version", httpapi.Version)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}

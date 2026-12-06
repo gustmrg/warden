@@ -111,7 +111,7 @@ docker compose -f compose.prod.yml up -d
 docker image prune -f                    # optional: remove the previous image
 ```
 
-New migrations run when the container restarts. Read the release notes before skipping several versions.
+New migrations run when the container restarts. Read the release notes before skipping several versions. The running version appears at the bottom of the dashboard sidebar, on screens wider than a phone.
 
 After changing only `.env`, recreate the API container so it picks up the new values:
 

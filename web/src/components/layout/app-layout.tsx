@@ -14,7 +14,7 @@ import {
 import { cn } from '@/lib/utils'
 import { UserMenu } from '@/components/layout/user-menu'
 import { WardenLogo } from '@/components/layout/warden-logo'
-import { fetchAuthProvidersApi } from '@/lib/api'
+import { fetchAuthProvidersApi, fetchVersionApi } from '@/lib/api'
 import { isAdmin, isMaintainerSomewhere } from '@/lib/domain'
 import { useSession } from '@/providers/session'
 
@@ -32,11 +32,15 @@ export function AppLayout() {
   const { pathname } = useLocation()
   const scrollRef = useRef<HTMLDivElement>(null)
   const [devLogin, setDevLogin] = useState(false)
+  const [version, setVersion] = useState<string>()
 
   useEffect(() => {
     fetchAuthProvidersApi()
       .then((res) => setDevLogin(res.dev))
       .catch(() => setDevLogin(false))
+    fetchVersionApi()
+      .then(setVersion)
+      .catch(() => setVersion(undefined))
   }, [])
 
   useEffect(() => {
@@ -81,6 +85,7 @@ export function AppLayout() {
 
           <div className="mt-auto border-t pt-2.5">
             <UserMenu />
+            {version && <AppVersion version={version} />}
           </div>
         </div>
       </aside>
@@ -137,5 +142,21 @@ function NavCount({ value }: { value: number }) {
     <span className="ml-auto rounded-full bg-subtle px-1.75 py-px text-[11px] font-semibold text-text-secondary group-[.is-active]:bg-brand-border group-[.is-active]:text-primary">
       {value}
     </span>
+  )
+}
+
+function AppVersion({ version }: { version: string }) {
+  const label = version === 'dev' ? 'Warden dev build' : `Warden v${version}`
+  const className = 'mt-1.5 block px-1.5 font-mono text-[11px] text-muted-foreground max-md:hidden'
+  if (version === 'dev') return <span className={className}>{label}</span>
+  return (
+    <a
+      href={`https://github.com/gustmrg/warden/releases/tag/v${version}`}
+      target="_blank"
+      rel="noreferrer"
+      className={cn(className, 'transition-colors hover:text-foreground')}
+    >
+      {label}
+    </a>
   )
 }
