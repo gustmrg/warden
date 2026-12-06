@@ -74,7 +74,7 @@ function ToolCard({
 
   if (!hasDetails) {
     return (
-      <div className="flex items-center gap-2 rounded-md border bg-background px-2.5 py-1.5 text-xs">
+      <div className="flex min-w-0 items-center gap-2 rounded-md border bg-background px-2.5 py-1.5 text-xs">
         {icon}
         <span className="shrink-0 font-mono font-medium text-foreground">{item.name}</span>
         {item.summary && (
@@ -87,11 +87,11 @@ function ToolCard({
   return (
     <details
       className={cn(
-        'group rounded-md border bg-background text-xs',
+        'group min-w-0 rounded-md border bg-background text-xs',
         item.status === 'error' && 'border-danger-border/70',
       )}
     >
-      <summary className="flex cursor-pointer list-none items-center gap-2 px-2.5 py-1.5 select-none [&::-webkit-details-marker]:hidden">
+      <summary className="flex min-w-0 cursor-pointer list-none items-center gap-2 px-2.5 py-1.5 select-none [&::-webkit-details-marker]:hidden">
         <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
         {icon}
         <span className="shrink-0 font-mono font-medium text-foreground">{item.name}</span>
@@ -99,19 +99,19 @@ function ToolCard({
           <span className="min-w-0 truncate font-mono text-[11.5px] text-muted-foreground">{item.summary}</span>
         )}
       </summary>
-      <div className="grid gap-2 border-t bg-subtle/40 p-2.5">
+      <div className="flex min-w-0 flex-col gap-2 border-t bg-subtle/40 p-2.5">
         {argsText && (
-          <div>
+          <div className="min-w-0">
             <div className="mb-1 text-[11px] font-medium text-muted-foreground">Arguments</div>
-            <pre className="max-h-36 overflow-auto rounded border bg-code p-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all">
+            <pre className="max-h-36 overflow-x-hidden overflow-y-auto rounded border bg-code p-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap wrap-anywhere">
               {argsText}
             </pre>
           </div>
         )}
         {truncatedOutput && (
-          <div>
+          <div className="min-w-0">
             <div className="mb-1 text-[11px] font-medium text-muted-foreground">Output</div>
-            <pre className="max-h-52 overflow-auto rounded border bg-code p-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all">
+            <pre className="max-h-52 overflow-x-hidden overflow-y-auto rounded border bg-code p-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap wrap-anywhere">
               {truncatedOutput}
             </pre>
           </div>
@@ -130,13 +130,13 @@ function ThinkingBlock({
 }) {
   const streamingNow = Boolean(item.streaming && isActive)
   return (
-    <details open={streamingNow} className="group rounded-md border border-dashed bg-subtle/40 text-xs">
-      <summary className="flex cursor-pointer list-none items-center gap-1.5 px-2.5 py-1.5 text-muted-foreground select-none [&::-webkit-details-marker]:hidden">
+    <details open={streamingNow} className="group min-w-0 rounded-md border border-dashed bg-subtle/40 text-xs">
+      <summary className="flex min-w-0 cursor-pointer list-none items-center gap-1.5 px-2.5 py-1.5 text-muted-foreground select-none [&::-webkit-details-marker]:hidden">
         <ChevronRightIcon className="size-3.5 shrink-0 transition-transform group-open:rotate-90" />
         {streamingNow ? <Spinner className="size-3 shrink-0" /> : <BrainIcon className="size-3.5 shrink-0" />}
         <span className="font-medium">{streamingNow ? 'Thinking…' : 'Thought process'}</span>
       </summary>
-      <div className="border-t border-dashed px-2.5 py-2 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap text-muted-foreground">
+      <div className="min-w-0 border-t border-dashed px-2.5 py-2 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap wrap-anywhere text-muted-foreground">
         {item.text}
       </div>
     </details>
@@ -174,7 +174,7 @@ export function AgentLogViewer({
   }
 
   return (
-    <div>
+    <div className="min-w-0">
       <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
           <span>Worker log output</span>
@@ -215,7 +215,7 @@ export function AgentLogViewer({
         <div
           ref={scrollRef}
           onScroll={(e) => handleScroll(e.currentTarget)}
-          className="grid max-h-[26rem] gap-2 overflow-y-auto rounded-md border bg-subtle/30 p-3"
+          className="flex max-h-[26rem] min-w-0 flex-col gap-2 overflow-x-hidden overflow-y-auto rounded-md border bg-subtle/30 p-3"
         >
           {parsed.truncatedHead && (
             <div className="text-center text-[11px] text-muted-foreground">
@@ -227,8 +227,11 @@ export function AgentLogViewer({
             switch (item.kind) {
               case 'message':
                 return (
-                  <div key={item.id} className="rounded-md border bg-background px-3 py-2">
-                    <Markdown content={item.text} className="text-[12.5px]" />
+                  <div key={item.id} className="min-w-0 rounded-md border bg-background px-3 py-2">
+                    <Markdown
+                      content={item.text}
+                      className="min-w-0 text-[12.5px] wrap-anywhere [&_code]:wrap-anywhere [&_pre]:overflow-x-hidden [&_pre]:whitespace-pre-wrap [&_pre]:wrap-anywhere [&_table]:block [&_table]:max-w-full [&_table]:overflow-x-auto"
+                    />
                     {item.streaming && isActive && (
                       <span className="mt-1 inline-flex items-center gap-1 text-[11px] text-muted-foreground">
                         <Spinner className="size-2.5" /> Streaming…
@@ -242,26 +245,26 @@ export function AgentLogViewer({
                 return <ToolCard key={item.id} item={item} isActive={isActive} />
               case 'status':
                 return (
-                  <div key={item.id} className="flex items-center gap-1.5 px-1 text-[11.5px] text-muted-foreground">
+                  <div key={item.id} className="flex min-w-0 flex-wrap items-center gap-1.5 px-1 text-[11.5px] text-muted-foreground">
                     <span className="font-medium">{item.label}</span>
-                    {item.detail && <span className="font-mono text-[11px]">· {item.detail}</span>}
+                    {item.detail && <span className="min-w-0 font-mono text-[11px] wrap-anywhere">· {item.detail}</span>}
                   </div>
                 )
               case 'error':
                 return (
                   <div
                     key={item.id}
-                    className="flex items-start gap-2 rounded-md border border-danger-border bg-danger-soft px-2.5 py-2 text-xs text-danger-text"
+                    className="flex min-w-0 items-start gap-2 rounded-md border border-danger-border bg-danger-soft px-2.5 py-2 text-xs text-danger-text"
                   >
                     <AlertCircleIcon className="mt-0.5 size-3.5 shrink-0" />
-                    <span className="whitespace-pre-wrap break-words">{item.message}</span>
+                    <span className="min-w-0 whitespace-pre-wrap wrap-anywhere">{item.message}</span>
                   </div>
                 )
               case 'raw':
                 return (
                   <pre
                     key={item.id}
-                    className="overflow-x-auto rounded-md border bg-code px-2.5 py-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-muted-foreground"
+                    className="min-w-0 overflow-x-hidden rounded-md border bg-code px-2.5 py-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap wrap-anywhere text-muted-foreground"
                   >
                     {item.text}
                   </pre>
@@ -273,7 +276,7 @@ export function AgentLogViewer({
         <pre
           ref={rawRef}
           onScroll={(e) => handleScroll(e.currentTarget)}
-          className="max-h-[26rem] overflow-auto rounded-md border bg-code p-3 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap"
+          className="max-h-[26rem] min-w-0 overflow-x-hidden overflow-y-auto rounded-md border bg-code p-3 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap wrap-anywhere"
         >
           {logTail}
         </pre>

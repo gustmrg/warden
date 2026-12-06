@@ -1,29 +1,19 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import {
-  BotIcon,
-  CircleCheckIcon,
-  CircleMinusIcon,
-  CircleSlashIcon,
-  CircleXIcon,
-  ClockIcon,
-  ExternalLinkIcon,
-  FileTextIcon,
-  LoaderIcon,
-  XCircleIcon,
-} from 'lucide-react'
+import { BotIcon, ExternalLinkIcon, FileTextIcon, XCircleIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Spinner } from '@/components/ui/spinner'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ALL, FilterSelect } from '@/components/filter-select'
-import { Empty, EmptyState, Mono, Note, PageHeader, Stat, Stats } from '@/components/page'
+import { Empty, EmptyState, Mono, Note, PageHeader } from '@/components/page'
 import { RemediationRunDetailsDialog, RemediationRunStatusTag } from '@/components/remediation-run-details'
 import { cancelRemediationApi, fetchRemediationsApi } from '@/lib/api'
 import { formatDateTime, relativeTime } from '@/lib/dates'
 import { hasRole } from '@/lib/domain'
 import { ACTIVE_STATUSES, isInProgress, runScopeLabel } from '@/lib/remediation-runs'
+import { cn } from '@/lib/utils'
 import { useSession } from '@/providers/session'
 import type { RemediationRun, RemediationStatus } from '@/types/domain'
 
@@ -147,8 +137,25 @@ export function AgentRunsPage() {
     cancelled: byProject.filter((r) => r.status === 'cancelled').length,
   }
   const visible = byProject.filter((r) => matchesStatus(r.status, statusFilter))
-  const toggleStatus = (value: StatusFilter) => setParam('status', statusFilter === value ? 'all' : value, 'all')
+  const selectStatus = (value: StatusFilter) =>
+    setParam('status', value !== 'all' && statusFilter === value ? 'all' : value, 'all')
   const runProjects = myProjects.filter((p) => runs.some((r) => r.projectId === p.id))
+
+  const statusTabs: Array<{
+    value: StatusFilter
+    label: string
+    count: number
+    dotClass?: string
+    pulse?: boolean
+  }> = [
+    { value: 'all', label: 'All', count: byProject.length },
+    { value: 'active', label: 'In progress', count: counts.active, dotClass: 'bg-info-text', pulse: counts.active > 0 },
+    { value: 'queued', label: 'Queued', count: counts.queued, dotClass: 'bg-muted-foreground/60' },
+    { value: 'succeeded', label: 'PR opened', count: counts.succeeded, dotClass: 'bg-ok-text' },
+    { value: 'no_changes', label: 'No changes', count: counts.noChanges, dotClass: 'bg-muted-foreground/45' },
+    { value: 'failed', label: 'Failed', count: counts.failed, dotClass: 'bg-danger-text' },
+    { value: 'cancelled', label: 'Cancelled', count: counts.cancelled, dotClass: 'bg-muted-foreground/35' },
+  ]
 
   return (
     <>
@@ -163,64 +170,58 @@ export function AgentRunsPage() {
         </Note>
       )}
 
-      <Stats>
-        <Stat
-          value={counts.queued}
-          label="Queued"
-          icon={<ClockIcon />}
-          active={statusFilter === 'queued'}
-          onClick={() => toggleStatus('queued')}
-        />
-        <Stat
-          value={counts.active}
-          label="In progress"
-          tone="info"
-          icon={<LoaderIcon />}
-          active={statusFilter === 'active'}
-          onClick={() => toggleStatus('active')}
-        />
-        <Stat
-          value={counts.succeeded}
-          label="PR opened"
-          tone="ok"
-          icon={<CircleCheckIcon />}
-          active={statusFilter === 'succeeded'}
-          onClick={() => toggleStatus('succeeded')}
-        />
-        <Stat
-          value={counts.noChanges}
-          label="No changes needed"
-          icon={<CircleMinusIcon />}
-          active={statusFilter === 'no_changes'}
-          onClick={() => toggleStatus('no_changes')}
-        />
-        <Stat
-          value={counts.failed}
-          label="Failed"
-          tone="danger"
-          icon={<CircleXIcon />}
-          active={statusFilter === 'failed'}
-          onClick={() => toggleStatus('failed')}
-        />
-        <Stat
-          value={counts.cancelled}
-          label="Cancelled"
-          icon={<CircleSlashIcon />}
-          active={statusFilter === 'cancelled'}
-          onClick={() => toggleStatus('cancelled')}
-        />
-      </Stats>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div
+          role="group"
+          aria-label="Filter by status"
+          className="flex flex-wrap items-center gap-0.5 rounded-lg border bg-subtle p-1"
+        >
+          {statusTabs.map((tab) => {
+            const active = statusFilter === tab.value
+            const muted = !active && tab.value !== 'all' && tab.count === 0
+            return (
+              <button
+                key={tab.value}
+                type="button"
+                aria-pressed={active}
+                onClick={() => selectStatus(tab.value)}
+                className={cn(
+                  'inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-[12.5px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring',
+                  active
+                    ? 'bg-background font-semibold text-foreground shadow-xs'
+                    : 'font-medium text-muted-foreground hover:text-foreground',
+                  muted && 'opacity-65 hover:opacity-100',
+                )}
+              >
+                {tab.dotClass && (
+                  <span
+                    className={cn('size-1.5 shrink-0 rounded-full', tab.dotClass, tab.pulse && 'animate-pulse')}
+                    aria-hidden="true"
+                  />
+                )}
+                <span>{tab.label}</span>
+                <span
+                  className={cn(
+                    'rounded-full px-1.5 py-px text-[11px] font-semibold tabular-nums',
+                    active ? 'bg-brand-soft text-primary' : 'bg-background/70 text-muted-foreground',
+                  )}
+                >
+                  {tab.count}
+                </span>
+              </button>
+            )
+          })}
+        </div>
 
-      {runProjects.length > 1 && (
-        <div className="mb-3 flex flex-wrap items-center gap-2">
+        {runProjects.length > 1 && (
           <FilterSelect
             label="Project"
             value={projectFilter}
             onChange={(v) => setParam('project', v, ALL)}
             options={[[ALL, 'All projects'], ...runProjects.map((p) => [p.id, p.name] as [string, string])]}
           />
-        </div>
-      )}
+        )}
+      </div>
 
       <Card className="gap-0 overflow-hidden py-0">
         {loading ? (

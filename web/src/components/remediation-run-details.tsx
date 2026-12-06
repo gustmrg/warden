@@ -23,7 +23,7 @@ export function RemediationRunStatusTag({ status }: { status: RemediationStatus 
 export function RemediationRunDetailsDialog({ run, onClose }: { run: RemediationRun | null; onClose: () => void }) {
   return (
     <Dialog open={run !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-3xl">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] grid-cols-1 overflow-x-hidden overflow-y-auto sm:max-w-3xl">
         {run && <RunDetails key={run.id} summary={run} />}
       </DialogContent>
     </Dialog>
@@ -60,12 +60,12 @@ function RunDetails({ summary }: { summary: RemediationRun }) {
 
   return (
     <>
-      <DialogHeader>
+      <DialogHeader className="min-w-0">
         <DialogTitle className="flex flex-wrap items-center gap-2">
           <span>Remediation run</span>
           <Tag tone={STATUS_META[run.status].tone}>{STATUS_META[run.status].label}</Tag>
         </DialogTitle>
-        <DialogDescription className="text-[12.5px]">
+        <DialogDescription className="text-[12.5px] wrap-anywhere">
           {run.projectName} · {runScopeLabel(run)} · {run.agentProfileName ?? 'Coding agent'}
           {run.agentModel ? <> (<Mono>{run.agentModel}</Mono>)</> : null} · branch{' '}
           <Mono>{run.branchName}</Mono>
@@ -78,16 +78,16 @@ function RunDetails({ summary }: { summary: RemediationRun }) {
         </DialogDescription>
       </DialogHeader>
 
-      <div className="grid gap-3 text-[13px]">
+      <div className="flex min-w-0 flex-col gap-3 text-[13px]">
         {run.workspacePath && (
-          <div>
+          <div className="min-w-0">
             <div className="mb-1 text-xs font-medium text-muted-foreground">Workspace</div>
             <Mono className="block rounded-md border bg-subtle/40 px-2.5 py-1.5 text-xs break-all">{run.workspacePath}</Mono>
           </div>
         )}
 
         {run.prUrl && (
-          <div className="flex items-center justify-between gap-2 rounded-md border border-ok-border bg-ok-soft px-3 py-2 text-xs text-ok-text">
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-md border border-ok-border bg-ok-soft px-3 py-2 text-xs text-ok-text">
             <span>Pull request opened successfully.</span>
             <a href={run.prUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold underline">
               {run.prNumber ? `PR #${run.prNumber}` : run.prUrl}
@@ -97,15 +97,15 @@ function RunDetails({ summary }: { summary: RemediationRun }) {
         )}
 
         {run.errorMessage && (
-          <div className="rounded-md border border-danger-border bg-danger-soft px-3 py-2 text-xs text-danger-text">
+          <div className="min-w-0 rounded-md border border-danger-border bg-danger-soft px-3 py-2 text-xs wrap-anywhere text-danger-text">
             <b>Error:</b> {run.errorMessage}
           </div>
         )}
 
         {run.summary && (
-          <div>
+          <div className="min-w-0">
             <div className="mb-1 text-xs font-medium text-muted-foreground">Agent summary</div>
-            <pre className="max-h-48 overflow-auto rounded-md border bg-code p-3 font-mono text-xs whitespace-pre-wrap">
+            <pre className="max-h-48 overflow-x-hidden overflow-y-auto rounded-md border bg-code p-3 font-mono text-xs whitespace-pre-wrap wrap-anywhere">
               {run.summary}
             </pre>
           </div>
