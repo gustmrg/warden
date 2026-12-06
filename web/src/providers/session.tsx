@@ -15,11 +15,13 @@ import {
   fetchAlertChannelsApi,
   fetchAuthMeApi,
   fetchDashboardData,
+  fetchRemediationsApi,
   linkFindingTicketApi,
   logoutApi,
   triageFindingApi,
 } from '@/lib/api'
 import { isMaintainerSomewhere, setRuntimeCatalog, visibleProjects } from '@/lib/domain'
+import { ACTIVE_STATUSES } from '@/lib/remediation-runs'
 import type { AlertChannel, Finding, Group, Project, Source, User } from '@/types/domain'
 
 export type Decision = { status: 'accepted'; why: string; expires: string } | { status: 'na'; why: string }
@@ -37,6 +39,7 @@ interface SessionContextValue {
   setAlertChannels: Dispatch<SetStateAction<AlertChannel[] | null>>
   loading: boolean
   apiError: string | null
+  activeRemediationCount: number
   remediationTick: number
   notifyRemediationChange: () => void
   refresh: () => Promise<void>
@@ -57,6 +60,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [alertChannels, setAlertChannels] = useState<AlertChannel[] | null>(null)
   const [loading, setLoading] = useState(false)
   const [apiError, setApiError] = useState<string | null>(null)
+  const [activeRemediationCount, setActiveRemediationCount] = useState(0)
   const [remediationTick, setRemediationTick] = useState(0)
   const notifyRemediationChange = useCallback(() => setRemediationTick((n) => n + 1), [])
 
@@ -119,6 +123,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(() => loadDashboard(false), [loadDashboard])
 
+  const loadActiveRemediationCount = useCallback(async () => {
+    try {
+      const runs = await fetchRemediationsApi({ limit: 200 })
+      setActiveRemediationCount(runs.filter((r) => ACTIVE_STATUSES.has(r.status)).length)
+    } catch {
+      // keep the last known count on transient errors
+    }
+  }, [])
+
   useEffect(() => {
     if (!user) {
       setGroups([])
@@ -126,6 +139,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setFindings([])
       setSources([])
       setAlertChannels(null)
+      setActiveRemediationCount(0)
       setLoading(false)
       return
     }
@@ -155,6 +169,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
         void loadDashboard(true)
+        void loadActiveRemediationCount()
       }
     }
     document.addEventListener('visibilitychange', handleVisibility)
@@ -164,7 +179,30 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       events.close()
       document.removeEventListener('visibilitychange', handleVisibility)
     }
-  }, [user, loadDashboard])
+  }, [user, loadDashboard, loadActiveRemediationCount])
+
+  useEffect(() => {
+    if (!user) return
+    let active = true
+    fetchRemediationsApi({ limit: 200 })
+      .then((runs) => {
+        if (active) setActiveRemediationCount(runs.filter((r) => ACTIVE_STATUSES.has(r.status)).length)
+      })
+      .catch(() => {
+        // keep the last known count on transient errors
+      })
+    return () => {
+      active = false
+    }
+  }, [user, remediationTick])
+
+  useEffect(() => {
+    if (!user || activeRemediationCount === 0) return
+    const id = window.setInterval(() => {
+      void loadActiveRemediationCount()
+    }, 5000)
+    return () => window.clearInterval(id)
+  }, [user, activeRemediationCount, loadActiveRemediationCount])
 
   const logout = async () => {
     try {
@@ -236,6 +274,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         setAlertChannels,
         loading,
         apiError,
+        activeRemediationCount,
         remediationTick,
         notifyRemediationChange,
         refresh,
@@ -277,6 +316,7 @@ export function useSession(): Omit<SessionContextValue, 'user' | 'authLoading' |
     setAlertChannels,
     loading,
     apiError,
+    activeRemediationCount,
     remediationTick,
     notifyRemediationChange,
     refresh,
@@ -301,6 +341,7 @@ export function useSession(): Omit<SessionContextValue, 'user' | 'authLoading' |
     setAlertChannels,
     loading,
     apiError,
+    activeRemediationCount,
     remediationTick,
     notifyRemediationChange,
     refresh,

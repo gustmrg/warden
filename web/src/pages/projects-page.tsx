@@ -20,6 +20,7 @@ import { useSession } from '@/providers/session'
 import type { Finding, Project, Severity } from '@/types/domain'
 
 const DEFAULT_PAGE_SIZE = 25
+const COLLECT_CONCURRENCY = 3
 
 interface ProjectRiskSummary {
   open: number
@@ -77,9 +78,11 @@ function byProjectRisk(a: Project, b: Project, riskMap: Map<string, ProjectRiskS
 }
 
 export function ProjectsPage() {
-  const { me, groups, projects, myProjects, findings, loading, apiError } = useSession()
+  const { me, groups, projects, myProjects, findings, loading, apiError, refresh } = useSession()
   const [creating, setCreating] = useState(false)
   const [agentTarget, setAgentTarget] = useState<RemediationAgentTarget | null>(null)
+  const [collectingIds, setCollectingIds] = useState<Set<string>>(() => new Set())
+  const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null)
   const [params, setParams] = useSearchParams()
   const search = params.get('q') ?? ''
   const groupFilter = params.get('group') ?? ALL
@@ -123,6 +126,99 @@ export function ProjectsPage() {
   const hasQuickActions = pagedProjects.some(
     (p) => hasRole(me, p, 'maintainer') && (p.mode === 'pull' || (riskMap.get(p.id)?.open ?? 0) > 0),
   )
+  const hasAnyCollectible = myProjects.some((p) => p.mode === 'pull' && hasRole(me, p, 'maintainer'))
+  const collectibleProjects = filteredProjects.filter((p) => p.mode === 'pull' && hasRole(me, p, 'maintainer'))
+  const isFiltered = Boolean(q) || groupFilter !== ALL
+  const collectingAll = bulkProgress !== null
+
+  const setProjectCollecting = (id: string, active: boolean) => {
+    setCollectingIds((prev) => {
+      const next = new Set(prev)
+      if (active) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  }
+
+  const handleCollectProject = async (p: Project) => {
+    if (collectingIds.has(p.id)) return
+    setProjectCollecting(p.id, true)
+    try {
+      const res = await collectProjectApi(p.id)
+      if (res.deduplicated) {
+        toast.success(`${p.name}: inventory unchanged (${res.commitSha.slice(0, 7)})`)
+      } else {
+        toast.success(
+          `${p.name}: ${res.componentsCount} components, ${res.evaluation.findingsOpened} opened, ${res.evaluation.findingsResolved} resolved`,
+        )
+      }
+      await refresh()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : `Failed to collect ${p.name}`)
+      await refresh()
+    } finally {
+      setProjectCollecting(p.id, false)
+    }
+  }
+
+  const handleCollectAll = async () => {
+    if (collectingAll) return
+    const targets = collectibleProjects.filter((p) => !collectingIds.has(p.id))
+    if (targets.length === 0) return
+
+    setBulkProgress({ done: 0, total: targets.length })
+    let nextIndex = 0
+    let updated = 0
+    let unchanged = 0
+    const failed: Array<{ name: string; message: string }> = []
+
+    const worker = async () => {
+      while (true) {
+        const idx = nextIndex++
+        if (idx >= targets.length) return
+        const proj = targets[idx]
+        setProjectCollecting(proj.id, true)
+        try {
+          const res = await collectProjectApi(proj.id)
+          if (res.deduplicated) unchanged += 1
+          else updated += 1
+        } catch (err) {
+          failed.push({
+            name: proj.name,
+            message: err instanceof Error ? err.message : 'Collection failed',
+          })
+        } finally {
+          setProjectCollecting(proj.id, false)
+          setBulkProgress((prev) => (prev ? { ...prev, done: prev.done + 1 } : null))
+        }
+      }
+    }
+
+    try {
+      const workerCount = Math.min(COLLECT_CONCURRENCY, targets.length)
+      await Promise.all(Array.from({ length: workerCount }, () => worker()))
+      await refresh()
+
+      const succeeded = updated + unchanged
+      if (failed.length === 0) {
+        const details: string[] = []
+        if (updated > 0) details.push(`${updated} updated`)
+        if (unchanged > 0) details.push(`${unchanged} unchanged`)
+        const label = targets.length === 1 ? '1 project' : `${targets.length} projects`
+        toast.success(`Collected ${label}${details.length ? ` (${details.join(', ')})` : ''}`)
+      } else if (succeeded > 0) {
+        const failedNames = failed.slice(0, 3).map((f) => f.name).join(', ')
+        const extra = failed.length > 3 ? ` +${failed.length - 3} more` : ''
+        toast.warning(`Collected ${succeeded} of ${targets.length} projects (${failed.length} failed: ${failedNames}${extra})`)
+      } else if (failed.length === 1) {
+        toast.error(`${failed[0].name}: ${failed[0].message}`)
+      } else {
+        toast.error(`Failed to collect all ${failed.length} projects`)
+      }
+    } finally {
+      setBulkProgress(null)
+    }
+  }
 
   const countText =
     loading || projects.length === 0
@@ -137,11 +233,40 @@ export function ProjectsPage() {
         title="Projects"
         sub={`Each project monitors the dependencies of one repository for known vulnerabilities.${countText}`}
         actions={
-          canCreate && (
-            <Button size="lg" onClick={() => setCreating(true)}>
-              <PlusIcon data-icon="inline-start" />
-              New project
-            </Button>
+          (hasAnyCollectible || canCreate) && (
+            <>
+              {hasAnyCollectible && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="lg"
+                  disabled={collectingAll || collectibleProjects.length === 0}
+                  title={
+                    collectibleProjects.length === 0
+                      ? 'No pull projects match the current filters'
+                      : `Collect all ${collectibleProjects.length} pull ${collectibleProjects.length === 1 ? 'project' : 'projects'} in this list`
+                  }
+                  onClick={() => void handleCollectAll()}
+                >
+                  {collectingAll ? (
+                    <Spinner data-icon="inline-start" />
+                  ) : (
+                    <RefreshCwIcon data-icon="inline-start" />
+                  )}
+                  {bulkProgress
+                    ? `Collecting ${bulkProgress.done}/${bulkProgress.total}...`
+                    : isFiltered
+                      ? `Collect (${collectibleProjects.length})`
+                      : 'Collect all'}
+                </Button>
+              )}
+              {canCreate && (
+                <Button size="lg" onClick={() => setCreating(true)}>
+                  <PlusIcon data-icon="inline-start" />
+                  New project
+                </Button>
+              )}
+            </>
           )
         }
       />
@@ -210,7 +335,7 @@ export function ProjectsPage() {
                 <Th numeric>Components</Th>
                 <Th>Vulnerabilities</Th>
                 <Th>Inventory</Th>
-                {hasQuickActions && <Th className="w-10" />}
+                {hasQuickActions && <Th className="w-px" />}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -220,6 +345,8 @@ export function ProjectsPage() {
                   project={p}
                   risk={riskMap.get(p.id) ?? EMPTY_RISK}
                   showActionCol={hasQuickActions}
+                  collecting={collectingIds.has(p.id)}
+                  onCollect={handleCollectProject}
                   onTriggerAgent={setAgentTarget}
                 />
               ))}
@@ -258,39 +385,22 @@ function ProjectTableRow({
   project: p,
   risk,
   showActionCol,
+  collecting,
+  onCollect,
   onTriggerAgent,
 }: {
   project: Project
   risk: ProjectRiskSummary
   showActionCol: boolean
+  collecting: boolean
+  onCollect: (project: Project) => Promise<void>
   onTriggerAgent: (target: RemediationAgentTarget) => void
 }) {
-  const { me, refresh } = useSession()
+  const { me } = useSession()
   const navigate = useNavigate()
-  const [collecting, setCollecting] = useState(false)
   const isMaintainer = hasRole(me, p, 'maintainer')
   const canCollect = p.mode === 'pull' && isMaintainer
   const canFixWithAgent = isMaintainer && risk.open > 0
-
-  const handleCollect = async () => {
-    setCollecting(true)
-    try {
-      const res = await collectProjectApi(p.id)
-      if (res.deduplicated) {
-        toast.success(`${p.name}: inventory unchanged (${res.commitSha.slice(0, 7)})`)
-      } else {
-        toast.success(
-          `${p.name}: ${res.componentsCount} components, ${res.evaluation.findingsOpened} opened, ${res.evaluation.findingsResolved} resolved`,
-        )
-      }
-      await refresh()
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : `Failed to collect ${p.name}`)
-      await refresh()
-    } finally {
-      setCollecting(false)
-    }
-  }
   const hasPullError = p.mode === 'pull' && Boolean(p.lastPullError)
   const pullErrorTitle = p.lastPullError
     ? p.lastPullAttemptAt
@@ -402,37 +512,39 @@ function ProjectTableRow({
       </TableCell>
       {showActionCol && (
         <TableCell className="px-2.5 py-3 text-right align-middle whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-          {canFixWithAgent && (
-            <Button
-              type="button"
-              size="sm"
-              title={`Run a coding agent to fix all open vulnerabilities in ${p.name} and open one PR`}
-              onClick={() =>
-                onTriggerAgent({
-                  project: p,
-                  scopeType: 'project',
-                  findingCount: risk.open,
-                  packageCount: risk.packages.size,
-                })
-              }
-            >
-              <BotIcon data-icon="inline-start" />
-              Fix
-            </Button>
-          )}
-          {canCollect && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              disabled={collecting}
-              title={`Collect ${p.name} now`}
-              aria-label={`Collect ${p.name} now`}
-              onClick={() => void handleCollect()}
-            >
-              {collecting ? <Spinner /> : <RefreshCwIcon className="size-3.5" />}
-            </Button>
-          )}
+          <div className="inline-flex items-center justify-end gap-1.5">
+            {canCollect && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={collecting}
+                title={`Collect ${p.name} now`}
+                onClick={() => void onCollect(p)}
+              >
+                {collecting ? <Spinner data-icon="inline-start" /> : <RefreshCwIcon data-icon="inline-start" />}
+                {collecting ? 'Collecting...' : 'Collect'}
+              </Button>
+            )}
+            {canFixWithAgent && (
+              <Button
+                type="button"
+                size="sm"
+                title={`Run a coding agent to fix all open vulnerabilities in ${p.name} and open one PR`}
+                onClick={() =>
+                  onTriggerAgent({
+                    project: p,
+                    scopeType: 'project',
+                    findingCount: risk.open,
+                    packageCount: risk.packages.size,
+                  })
+                }
+              >
+                <BotIcon data-icon="inline-start" />
+                Fix
+              </Button>
+            )}
+          </div>
         </TableCell>
       )}
     </TableRow>
