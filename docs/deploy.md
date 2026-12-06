@@ -119,6 +119,47 @@ After changing only `.env`, recreate the API container so it picks up the new va
 docker compose -f compose.prod.yml up -d --force-recreate api
 ```
 
+### Automatic updates
+
+`scripts/deploy/warden-deploy.sh` runs the update above on its own. A systemd timer on the host runs it every 5 minutes. It needs no secrets in GitHub and no inbound access to the host. Betas are never deployed.
+
+When a newer stable tag exists, the script:
+
+1. Waits until the image for the tag is published (the tag is pushed a few minutes earlier).
+2. Saves a `pg_dump`, a copy of `.env`, and the current worker binary in `~/warden-backups/`. It keeps the 5 newest of each.
+3. Checks out the tag, sets `WARDEN_VERSION` in `.env`, and runs `up -d`.
+4. Waits for `/health` to report the database as connected.
+5. If enabled, copies the new `warden` binary to the [remediation worker](#automated-remediation-worker-optional) and restarts it. It waits until the worker has no active run, so the restart can happen on a later check.
+6. Removes old Warden images, keeping the new version and the previous one.
+
+If the health check fails, the script stops the API, restores the database from the dump, and starts the previous version again. Migrations only move forward, so the restore is needed to run the previous version. It then skips the failed version until a newer one is released. To retry it, delete `~/.local/state/warden-deploy/failed-version`.
+
+To install it, use the same user that runs Docker, from the deployment checkout:
+
+```bash
+install -Dm755 scripts/deploy/warden-deploy.sh ~/.local/bin/warden-deploy
+install -Dm644 -t ~/.config/systemd/user scripts/deploy/warden-deploy.service scripts/deploy/warden-deploy.timer
+sudo loginctl enable-linger "$USER"   # runs user timers without an open session
+systemctl --user daemon-reload
+systemctl --user enable --now warden-deploy.timer
+```
+
+The installed copy does not change when the checkout moves to a new tag. Reinstall it to pick up a new version of the script.
+
+Optional settings go in `~/.config/warden-deploy.env`:
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `WARDEN_DIR` | `~/warden` | The deployment checkout. |
+| `BACKUP_DIR` | `~/warden-backups` | Where dumps and `.env` copies are saved. They contain secrets, so keep the directory private. |
+| `KEEP_BACKUPS` | `5` | Backups of each kind to keep. |
+| `HEALTH_TIMEOUT` | `120` | Seconds to wait for `/health` before rolling back. |
+| `WORKER_BIN` | unset | Path of the worker binary to update, for example `/home/<user>/.local/bin/warden`. Unset skips the worker. |
+| `WORKER_UNIT` | `warden-worker.service` | systemd user unit of the worker. |
+| `DEPLOY_WEBHOOK_URL` | unset | Discord webhook that receives update, rollback, and failure messages. |
+
+To check it, run `systemctl --user list-timers warden-deploy.timer` and `journalctl --user -u warden-deploy`. To run a check right away, run `systemctl --user start warden-deploy.service`.
+
 ## Automated remediation worker (optional)
 
 To enable **Fix with agent** pull requests without adding language toolchains or coding agent CLIs to the API container, run `warden worker` on a host that has `git` and your preferred coding agent CLI (`claude`, `codex`, `opencode`, `gemini`, `pi`, or custom) installed:
