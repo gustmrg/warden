@@ -167,3 +167,9 @@ export function roleScopeLabel(r: RoleAssignment): string {
 }
 
 export const isStale = (p: Project) => (p.inventory ? daysAgo(p.inventory) > p.staleDays : false)
+
+/** An inventory arrived but nothing in it was readable, usually because the repository has no lockfile. */
+export const hasEmptyInventory = (p: Project) => Boolean(p.inventory) && !p.componentsCount
+
+export const LOCKFILES_DOCS_URL =
+  'https://github.com/gustmrg/warden/blob/main/docs/connecting-repositories.md#before-you-start-lockfiles'

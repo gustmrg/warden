@@ -92,10 +92,10 @@ type snapshotSummaryDTO struct {
 
 type projectListItemDTO struct {
 	projectDTO
-	PrimaryEcosystem *string             `json:"primaryEcosystem"`
-	ComponentsCount  int                 `json:"componentsCount"`
-	LatestSnapshot   *snapshotSummaryDTO `json:"latestSnapshot"`
-	TotalFindings    int                 `json:"totalFindings"`
+	Ecosystems      []string            `json:"ecosystems"`
+	ComponentsCount int                 `json:"componentsCount"`
+	LatestSnapshot  *snapshotSummaryDTO `json:"latestSnapshot"`
+	TotalFindings   int                 `json:"totalFindings"`
 }
 
 type snapshotDTO struct {
@@ -202,7 +202,7 @@ func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
 		}
 
 		var latestSnap *snapshotSummaryDTO
-		var primaryEco *string
+		ecosystems := []string{}
 		componentsCount := 0
 
 		snap, err := s.store.Queries.GetLatestSnapshotByProject(ctx, row.ID)
@@ -214,12 +214,9 @@ func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
 			}
 			ecoCounts, err := s.store.Queries.ListSnapshotEcosystemCounts(ctx, snap.ID)
 			if err == nil {
-				for idx, ec := range ecoCounts {
+				for _, ec := range ecoCounts {
 					componentsCount += int(ec.Count)
-					if idx == 0 {
-						e := ec.Ecosystem
-						primaryEco = &e
-					}
+					ecosystems = append(ecosystems, ec.Ecosystem)
 				}
 			}
 		} else if !errors.Is(err, pgx.ErrNoRows) {
@@ -227,11 +224,11 @@ func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
 		}
 
 		items = append(items, projectListItemDTO{
-			projectDTO:       dto,
-			PrimaryEcosystem: primaryEco,
-			ComponentsCount:  componentsCount,
-			LatestSnapshot:   latestSnap,
-			TotalFindings:    findingCounts[row.ID],
+			projectDTO:      dto,
+			Ecosystems:      ecosystems,
+			ComponentsCount: componentsCount,
+			LatestSnapshot:  latestSnap,
+			TotalFindings:   findingCounts[row.ID],
 		})
 	}
 

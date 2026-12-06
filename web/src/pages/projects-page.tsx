@@ -15,7 +15,16 @@ import { TablePagination } from '@/components/table-pagination'
 import { KevTag, SeverityTag, Tag } from '@/components/tags'
 import { collectProjectApi } from '@/lib/api'
 import { formatDateTime, relativeTime } from '@/lib/dates'
-import { SEVERITY_LABEL, getAdvisory, getGroup, hasRole, isMaintainerSomewhere, isOverdue, isStale } from '@/lib/domain'
+import {
+  SEVERITY_LABEL,
+  getAdvisory,
+  getGroup,
+  hasEmptyInventory,
+  hasRole,
+  isMaintainerSomewhere,
+  isOverdue,
+  isStale,
+} from '@/lib/domain'
 import { useSession } from '@/providers/session'
 import type { Finding, Project, Severity } from '@/types/domain'
 
@@ -110,7 +119,7 @@ export function ProjectsPage() {
     .filter((p) => {
       if (groupFilter !== ALL && p.group !== groupFilter) return false
       if (q) {
-        const hay = `${p.name} ${p.repoRef ?? ''} ${p.eco} ${getGroup(p.group).name}`.toLowerCase()
+        const hay = `${p.name} ${p.repoRef ?? ''} ${(p.ecosystems ?? []).join(' ')} ${getGroup(p.group).name}`.toLowerCase()
         if (!hay.includes(q)) return false
       }
       return true
@@ -381,6 +390,27 @@ function Th({ children, numeric, className }: { children?: ReactNode; numeric?: 
   )
 }
 
+const VISIBLE_ECOSYSTEMS = 2
+
+function EcosystemTags({ ecosystems }: { ecosystems: string[] }) {
+  if (!ecosystems.length) return <span className="text-muted-foreground">—</span>
+  const hidden = ecosystems.slice(VISIBLE_ECOSYSTEMS)
+  return (
+    <Chips>
+      {ecosystems.slice(0, VISIBLE_ECOSYSTEMS).map((eco) => (
+        <Tag key={eco} tone="muted">
+          {eco}
+        </Tag>
+      ))}
+      {hidden.length > 0 && (
+        <Tag tone="muted" title={hidden.join(', ')}>
+          +{hidden.length}
+        </Tag>
+      )}
+    </Chips>
+  )
+}
+
 function ProjectTableRow({
   project: p,
   risk,
@@ -428,7 +458,7 @@ function ProjectTableRow({
       </TableCell>
       <TableCell className="px-3.5 py-3 text-muted-foreground">{getGroup(p.group).name}</TableCell>
       <TableCell className="px-3.5 py-3">
-        {p.eco && p.eco !== '—' ? <Tag tone="muted">{p.eco}</Tag> : <span className="text-muted-foreground">—</span>}
+        <EcosystemTags ecosystems={p.ecosystems ?? []} />
       </TableCell>
       <TableCell className="px-3.5 py-3">
         <div className="font-medium">{p.mode === 'push' ? 'Push (CI)' : 'Pull'}</div>
@@ -447,6 +477,10 @@ function ProjectTableRow({
             ) : (
               <Tag tone="muted">Awaiting SBOM</Tag>
             )
+          ) : hasEmptyInventory(p) ? (
+            <Tag tone="warn" title="The latest inventory has no components. The repository probably has no lockfile.">
+              No components
+            </Tag>
           ) : counts.length ? (
             <>
               {risk.kev > 0 && <KevTag>{risk.kev} KEV</KevTag>}

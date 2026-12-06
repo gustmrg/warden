@@ -15,7 +15,10 @@ export interface Project {
   id: string
   group: string
   name: string
+  /** Primary ecosystem (most components), or '—' when the latest inventory has none. */
   eco: Ecosystem
+  /** All ecosystems in the latest inventory, ordered by component count. */
+  ecosystems?: Ecosystem[]
   provider: Provider
   mode: CollectMode
   interval: 6 | 12 | 24

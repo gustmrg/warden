@@ -377,7 +377,7 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 		t.Fatalf("unexpected dependencies: %+v", depsResp)
 	}
 
-	// 8. List projects shows latest snapshot + primary ecosystem
+	// 8. List projects shows latest snapshot + ecosystems
 	projsReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/projects", nil)
 	resp, err = doAuthed(projsReq)
 	if err != nil || resp.StatusCode != 200 {
@@ -385,16 +385,16 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 	}
 	var projsResp struct {
 		Projects []struct {
-			PrimaryEcosystem *string `json:"primaryEcosystem"`
-			ComponentsCount  int     `json:"componentsCount"`
-			TotalFindings    int     `json:"totalFindings"`
+			Ecosystems      []string `json:"ecosystems"`
+			ComponentsCount int      `json:"componentsCount"`
+			TotalFindings   int      `json:"totalFindings"`
 		} `json:"projects"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&projsResp); err != nil {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	if len(projsResp.Projects) != 1 || projsResp.Projects[0].PrimaryEcosystem == nil || *projsResp.Projects[0].PrimaryEcosystem != "npm" || projsResp.Projects[0].ComponentsCount != 1 {
+	if len(projsResp.Projects) != 1 || len(projsResp.Projects[0].Ecosystems) != 1 || projsResp.Projects[0].Ecosystems[0] != "npm" || projsResp.Projects[0].ComponentsCount != 1 {
 		t.Fatalf("unexpected projects: %+v", projsResp)
 	}
 
