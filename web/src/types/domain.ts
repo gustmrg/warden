@@ -43,12 +43,18 @@ export interface Project {
 
 export type GitAccessScope = 'read' | 'read_write'
 
+export type GitCredentialKind = 'token' | 'github_app'
+
 export interface GitCredential {
   id: string
   provider: 'github'
+  kind: GitCredentialKind
   name: string
   accessScope: GitAccessScope
   tokenHint: string
+  githubAppId?: number
+  githubInstallationId?: number
+  githubBotLogin?: string
   projectCount: number
   createdAt: string
   updatedAt: string

@@ -593,12 +593,11 @@ export async function fetchGitCredentialsApi() {
   }>('/api/v1/git-credentials')
 }
 
-export async function createGitCredentialApi(input: {
-  name: string
-  provider?: 'github'
-  accessScope?: GitAccessScope
-  token: string
-}) {
+export type CreateGitCredentialInput =
+  | { kind: 'token'; name: string; accessScope: GitAccessScope; token: string }
+  | { kind: 'github_app'; name: string; githubAppId: number; githubInstallationId: number; privateKey: string }
+
+export async function createGitCredentialApi(input: CreateGitCredentialInput) {
   return request<{ credential: GitCredential }>('/api/v1/git-credentials', {
     method: 'POST',
     body: JSON.stringify(input),
@@ -607,7 +606,13 @@ export async function createGitCredentialApi(input: {
 
 export async function updateGitCredentialApi(
   id: string,
-  input: { name?: string; accessScope?: GitAccessScope; token?: string },
+  input: {
+    name?: string
+    accessScope?: GitAccessScope
+    token?: string
+    githubInstallationId?: number
+    privateKey?: string
+  },
 ) {
   return request<{ credential: GitCredential }>(`/api/v1/git-credentials/${id}`, {
     method: 'PATCH',

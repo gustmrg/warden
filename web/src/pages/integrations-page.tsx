@@ -25,12 +25,48 @@ import { formatDate } from '@/lib/dates'
 import { MAX_AGENT_TIMEOUT_MINUTES, buildAgentCommand, formatArgs, parseArgs } from '@/lib/agent-command'
 import { isAdmin } from '@/lib/domain'
 import { useSession } from '@/providers/session'
-import type { AgentPreset, AgentProfile, GitAccessScope, GitCredential } from '@/types/domain'
+import type { AgentPreset, AgentProfile, GitAccessScope, GitCredential, GitCredentialKind } from '@/types/domain'
 
 const ACCESS_SCOPE_OPTIONS: [GitAccessScope, string][] = [
   ['read', 'Read only (pull mode)'],
   ['read_write', 'Read & write (pull mode and agent PRs)'],
 ]
+
+const CREDENTIAL_KIND_OPTIONS: [GitCredentialKind, string][] = [
+  ['token', 'Personal access token'],
+  ['github_app', 'GitHub App'],
+]
+
+function parseGitHubID(raw: string): number | null {
+  const value = Number(raw.trim())
+  return Number.isSafeInteger(value) && value > 0 ? value : null
+}
+
+function PrivateKeyInput({
+  id,
+  fileName,
+  onLoad,
+}: {
+  id: string
+  fileName: string
+  onLoad: (fileName: string, pem: string) => void
+}) {
+  return (
+    <>
+      <Input
+        id={id}
+        type="file"
+        accept=".pem"
+        onChange={(e) => {
+          const file = e.target.files?.[0]
+          if (!file) return
+          void file.text().then((pem) => onLoad(file.name, pem))
+        }}
+      />
+      {fileName && <Muted className="mt-1">Loaded {fileName}. Warden encrypts it and never shows it again.</Muted>}
+    </>
+  )
+}
 
 const AGENT_PRESET_META: Record<AgentPreset, { label: string; defaultBinary: string; modelPlaceholder: string }> = {
   claude: { label: 'Claude Code', defaultBinary: 'claude', modelPlaceholder: 'e.g. claude-sonnet-4-6' },
@@ -155,9 +191,10 @@ export function IntegrationsPage() {
         <SectionTitle className="m-0">Git credentials</SectionTitle>
       </div>
       <p className="mb-3 text-[13px] text-muted-foreground">
-        Reusable GitHub tokens for pull-mode collection and automated remediation PRs. Store one credential per
-        organization and assign it under <b>Project → Settings</b>; rotating a token here updates every linked project.
-        Tokens are encrypted at rest and only sent to <Mono>github.com</Mono>.
+        Reusable GitHub tokens or GitHub Apps for pull-mode collection and automated remediation PRs. Store one
+        credential per organization and assign it under <b>Project → Settings</b>; rotating a token here updates every
+        linked project. With a GitHub App, remediation commits and PRs come from the App&apos;s bot instead of a
+        person. Secrets are encrypted at rest and only sent to <Mono>github.com</Mono>.
         {globalTokenConfigured && (
           <>
             {' '}
@@ -180,7 +217,9 @@ export function IntegrationsPage() {
                     {c.accessScope === 'read_write' ? 'Read & write' : 'Read only'}
                   </Tag>
                 </RowTitle>
-                <Muted>GitHub · Updated {formatDate(c.updatedAt)}</Muted>
+                <Muted>
+                  {c.kind === 'github_app' ? 'GitHub App' : 'GitHub token'} · Updated {formatDate(c.updatedAt)}
+                </Muted>
               </div>
               <RowSide className="flex-row flex-wrap items-center max-md:items-center">
                 <Tag>
@@ -313,29 +352,50 @@ function AddCredentialDialog({
   onOpenChange: (open: boolean) => void
   onSaved: () => Promise<void>
 }) {
+  const [kind, setKind] = useState<GitCredentialKind>('token')
   const [name, setName] = useState('')
   const [accessScope, setAccessScope] = useState<GitAccessScope>('read')
   const [token, setToken] = useState('')
+  const [appId, setAppId] = useState('')
+  const [installationId, setInstallationId] = useState('')
+  const [privateKey, setPrivateKey] = useState('')
+  const [keyFileName, setKeyFileName] = useState('')
   const [saving, setSaving] = useState(false)
 
   const close = () => {
+    setKind('token')
     setName('')
     setAccessScope('read')
     setToken('')
+    setAppId('')
+    setInstallationId('')
+    setPrivateKey('')
+    setKeyFileName('')
     onOpenChange(false)
   }
 
+  const parsedAppId = parseGitHubID(appId)
+  const parsedInstallationId = parseGitHubID(installationId)
+  const ready =
+    name.trim() !== '' &&
+    (kind === 'token' ? token.trim() !== '' : parsedAppId !== null && parsedInstallationId !== null && privateKey !== '')
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
-    if (!name.trim() || !token.trim()) return
+    if (!ready) return
     setSaving(true)
     try {
-      await createGitCredentialApi({
-        name: name.trim(),
-        provider: 'github',
-        accessScope,
-        token: token.trim(),
-      })
+      await createGitCredentialApi(
+        kind === 'github_app'
+          ? {
+              kind,
+              name: name.trim(),
+              githubAppId: parsedAppId ?? 0,
+              githubInstallationId: parsedInstallationId ?? 0,
+              privateKey,
+            }
+          : { kind, name: name.trim(), accessScope, token: token.trim() },
+      )
       toast.success('Git credential saved')
       close()
       await onSaved()
@@ -346,58 +406,109 @@ function AddCredentialDialog({
     }
   }
 
+  let description = 'Use a fine-grained GitHub token with read-only access to repository contents.'
+  if (kind === 'github_app') {
+    description =
+      'Warden checks the App with GitHub before saving. Its installation permissions set the access: Contents and Pull requests (Read and write) allow agent PRs.'
+  } else if (accessScope === 'read_write') {
+    description =
+      'Use a fine-grained GitHub token with Contents (Read and write) and Pull requests (Read and write) permissions.'
+  }
+
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : close())}>
       <DialogContent className="sm:max-w-md">
         <form onSubmit={handleSubmit} className="grid gap-4">
           <DialogHeader>
             <DialogTitle>Add Git credential</DialogTitle>
-            <DialogDescription className="text-[12.5px]">
-              {accessScope === 'read_write'
-                ? 'Use a fine-grained GitHub token with Contents (Read and write) and Pull requests (Read and write) permissions.'
-                : 'Use a fine-grained GitHub token with read-only access to repository contents.'}
-            </DialogDescription>
+            <DialogDescription className="text-[12.5px]">{description}</DialogDescription>
           </DialogHeader>
 
           <div>
+            <Field label="Type" htmlFor="new-cred-kind">
+              <FilterSelect
+                id="new-cred-kind"
+                label="Type"
+                value={kind}
+                onChange={(v) => setKind(v as GitCredentialKind)}
+                options={CREDENTIAL_KIND_OPTIONS}
+              />
+            </Field>
             <Field label="Name" htmlFor="new-cred-name">
               <Input
                 id="new-cred-name"
-                placeholder="e.g. Acme Corp GitHub"
+                placeholder={kind === 'github_app' ? 'e.g. Warden GitHub App' : 'e.g. Acme Corp GitHub'}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 maxLength={80}
                 autoFocus
               />
             </Field>
-            <Field label="Permissions" htmlFor="new-cred-scope">
-              <FilterSelect
-                id="new-cred-scope"
-                label="Permissions"
-                value={accessScope}
-                onChange={(v) => setAccessScope(v as GitAccessScope)}
-                options={ACCESS_SCOPE_OPTIONS}
-              />
-            </Field>
-            <Field label="GitHub token" htmlFor="new-cred-token" className="mb-0">
-              <Input
-                id="new-cred-token"
-                type="password"
-                placeholder="github_pat_… or ghp_…"
-                value={token}
-                onChange={(e) => setToken(e.target.value)}
-                autoComplete="new-password"
-              />
-            </Field>
+            {kind === 'github_app' ? (
+              <>
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="App ID" htmlFor="new-cred-app-id">
+                    <Input
+                      id="new-cred-app-id"
+                      inputMode="numeric"
+                      placeholder="e.g. 1234567"
+                      value={appId}
+                      onChange={(e) => setAppId(e.target.value)}
+                    />
+                  </Field>
+                  <Field label="Installation ID" htmlFor="new-cred-installation-id">
+                    <Input
+                      id="new-cred-installation-id"
+                      inputMode="numeric"
+                      placeholder="e.g. 89012345"
+                      value={installationId}
+                      onChange={(e) => setInstallationId(e.target.value)}
+                    />
+                  </Field>
+                </div>
+                <Field label="Private key (.pem)" htmlFor="new-cred-private-key" className="mb-0">
+                  <PrivateKeyInput
+                    id="new-cred-private-key"
+                    fileName={keyFileName}
+                    onLoad={(fileName, pem) => {
+                      setKeyFileName(fileName)
+                      setPrivateKey(pem)
+                    }}
+                  />
+                </Field>
+              </>
+            ) : (
+              <>
+                <Field label="Permissions" htmlFor="new-cred-scope">
+                  <FilterSelect
+                    id="new-cred-scope"
+                    label="Permissions"
+                    value={accessScope}
+                    onChange={(v) => setAccessScope(v as GitAccessScope)}
+                    options={ACCESS_SCOPE_OPTIONS}
+                  />
+                </Field>
+                <Field label="GitHub token" htmlFor="new-cred-token" className="mb-0">
+                  <Input
+                    id="new-cred-token"
+                    type="password"
+                    placeholder="github_pat_… or ghp_…"
+                    value={token}
+                    onChange={(e) => setToken(e.target.value)}
+                    autoComplete="new-password"
+                  />
+                </Field>
+              </>
+            )}
           </div>
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={close} disabled={saving}>
               Cancel
             </Button>
-            <Button type="submit" disabled={saving || !name.trim() || !token.trim()}>
+            <Button type="submit" disabled={saving || !ready}>
               {saving && <Spinner data-icon="inline-start" />}
-              {saving ? 'Saving…' : 'Add credential'}
+              {saving ? (kind === 'github_app' ? 'Checking with GitHub…' : 'Saving…') : 'Add credential'}
             </Button>
           </DialogFooter>
         </form>
@@ -433,22 +544,40 @@ function EditCredentialForm({
   onClose: () => void
   onSaved: () => Promise<void>
 }) {
+  const isApp = credential.kind === 'github_app'
   const [name, setName] = useState(credential.name)
   const [accessScope, setAccessScope] = useState<GitAccessScope>(credential.accessScope)
   const [token, setToken] = useState('')
+  const [installationId, setInstallationId] = useState(String(credential.githubInstallationId ?? ''))
+  const [privateKey, setPrivateKey] = useState('')
+  const [keyFileName, setKeyFileName] = useState('')
   const [saving, setSaving] = useState(false)
+
+  const parsedInstallationId = parseGitHubID(installationId)
+  const ready = name.trim() !== '' && (!isApp || parsedInstallationId !== null)
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
-    if (!name.trim()) return
+    if (!ready) return
     setSaving(true)
     try {
-      await updateGitCredentialApi(credential.id, {
-        name: name.trim(),
-        accessScope,
-        ...(token.trim() ? { token: token.trim() } : {}),
-      })
-      toast.success(token.trim() ? 'Credential updated and token rotated' : 'Credential updated')
+      if (isApp) {
+        // Sending the installation ID makes the API check the App with GitHub again, which also
+        // picks up permission changes accepted on the installation since the last save.
+        await updateGitCredentialApi(credential.id, {
+          name: name.trim(),
+          ...(parsedInstallationId !== null ? { githubInstallationId: parsedInstallationId } : {}),
+          ...(privateKey ? { privateKey } : {}),
+        })
+        toast.success(privateKey ? 'Credential updated and private key rotated' : 'Credential updated')
+      } else {
+        await updateGitCredentialApi(credential.id, {
+          name: name.trim(),
+          accessScope,
+          ...(token.trim() ? { token: token.trim() } : {}),
+        })
+        toast.success(token.trim() ? 'Credential updated and token rotated' : 'Credential updated')
+      }
       onClose()
       await onSaved()
     } catch (err) {
@@ -463,8 +592,9 @@ function EditCredentialForm({
       <DialogHeader>
         <DialogTitle>Edit Git credential</DialogTitle>
         <DialogDescription className="text-[12.5px]">
-          Rename the credential, update its declared permissions, or paste a new token to rotate it across all linked
-          projects.
+          {isApp
+            ? `Rename the credential, change the installation, or upload a new private key. Saving checks the App with GitHub again. Commits come from ${credential.githubBotLogin ?? "the App's bot"}.`
+            : 'Rename the credential, update its declared permissions, or paste a new token to rotate it across all linked projects.'}
         </DialogDescription>
       </DialogHeader>
 
@@ -472,34 +602,64 @@ function EditCredentialForm({
         <Field label="Name" htmlFor="edit-cred-name">
           <Input id="edit-cred-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
         </Field>
-        <Field label="Permissions" htmlFor="edit-cred-scope">
-          <FilterSelect
-            id="edit-cred-scope"
-            label="Permissions"
-            value={accessScope}
-            onChange={(v) => setAccessScope(v as GitAccessScope)}
-            options={ACCESS_SCOPE_OPTIONS}
-          />
-        </Field>
-        <Field label="New GitHub token (optional)" htmlFor="edit-cred-token" className="mb-0">
-          <Input
-            id="edit-cred-token"
-            type="password"
-            placeholder="Leave blank to keep the current token"
-            value={token}
-            onChange={(e) => setToken(e.target.value)}
-            autoComplete="new-password"
-          />
-        </Field>
+        {isApp ? (
+          <>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="App ID" htmlFor="edit-cred-app-id">
+                <Input id="edit-cred-app-id" value={String(credential.githubAppId ?? '')} disabled />
+              </Field>
+              <Field label="Installation ID" htmlFor="edit-cred-installation-id">
+                <Input
+                  id="edit-cred-installation-id"
+                  inputMode="numeric"
+                  value={installationId}
+                  onChange={(e) => setInstallationId(e.target.value)}
+                />
+              </Field>
+            </div>
+            <Field label="New private key (optional)" htmlFor="edit-cred-private-key" className="mb-0">
+              <PrivateKeyInput
+                id="edit-cred-private-key"
+                fileName={keyFileName}
+                onLoad={(fileName, pem) => {
+                  setKeyFileName(fileName)
+                  setPrivateKey(pem)
+                }}
+              />
+            </Field>
+          </>
+        ) : (
+          <>
+            <Field label="Permissions" htmlFor="edit-cred-scope">
+              <FilterSelect
+                id="edit-cred-scope"
+                label="Permissions"
+                value={accessScope}
+                onChange={(v) => setAccessScope(v as GitAccessScope)}
+                options={ACCESS_SCOPE_OPTIONS}
+              />
+            </Field>
+            <Field label="New GitHub token (optional)" htmlFor="edit-cred-token" className="mb-0">
+              <Input
+                id="edit-cred-token"
+                type="password"
+                placeholder="Leave blank to keep the current token"
+                value={token}
+                onChange={(e) => setToken(e.target.value)}
+                autoComplete="new-password"
+              />
+            </Field>
+          </>
+        )}
       </div>
 
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
           Cancel
         </Button>
-        <Button type="submit" disabled={saving || !name.trim()}>
+        <Button type="submit" disabled={saving || !ready}>
           {saving && <Spinner data-icon="inline-start" />}
-          {saving ? 'Saving…' : 'Save changes'}
+          {saving ? (isApp ? 'Checking with GitHub…' : 'Saving…') : 'Save changes'}
         </Button>
       </DialogFooter>
     </form>
