@@ -46,7 +46,7 @@ On each collection, Warden runs `git ls-remote` to record the current commit of 
 
 ### Private GitHub repositories
 
-Pull mode supports reusable GitHub credentials stored encrypted in Warden (recommended when monitoring multiple GitHub organizations), with the global `GITHUB_TOKEN` environment variable as a server-wide fallback.
+Pull mode supports reusable GitHub credentials stored encrypted in Warden (recommended when monitoring multiple GitHub organizations), with the global `GITHUB_TOKEN` environment variable as a server-wide fallback. A credential is either a fine-grained personal access token (steps below) or a [GitHub App](#using-a-github-app).
 
 1. On GitHub, open **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**.
 2. Under **Repository access**, choose **Only select repositories** and select the repositories Warden should read.
@@ -61,6 +61,27 @@ Pull mode supports reusable GitHub credentials stored encrypted in Warden (recom
      ```
 
 Warden only sends GitHub tokens to `github.com`. Private repositories on other hosts are not supported in pull mode yet; use push mode for them.
+
+### Using a GitHub App
+
+A GitHub App is not tied to a person. With an App credential, Warden creates a one-hour token for each collection or remediation run, limited to the project's repository. Remediation commits and pull requests come from the App's bot (`<app-name>[bot]`, with the App's logo as avatar) instead of the token owner.
+
+1. On GitHub, open **Settings → Developer settings → GitHub Apps → New GitHub App**. To create it for an organization, use the organization's settings instead.
+2. Fill in **GitHub App name** (it becomes the bot's name, such as `warden-autofix[bot]`) and **Homepage URL**.
+3. Under **Webhook**, clear **Active**. Warden does not receive GitHub events.
+4. Under **Repository permissions**, set:
+   - **Contents**: **Read-only** for pull mode only, or **Read and write** for agent pull requests.
+   - **Pull requests**: **Read and write** for agent pull requests.
+   - *Metadata: Read-only* is added automatically. Grant nothing else.
+5. Under **Where can this GitHub App be installed?**, keep **Only on this account** unless the repositories belong to another account or organization.
+6. Click **Create GitHub App** and note the **App ID**.
+7. Under **Private keys**, click **Generate a private key**. GitHub downloads a `.pem` file once; keep it out of any repository.
+8. Optionally upload a logo under **Display information**. It becomes the avatar on commits and pull requests.
+9. Click **Install App**, choose **Only select repositories**, and select the repositories Warden should use. The installation ID is the number at the end of the installation page URL (`…/settings/installations/<id>`).
+10. In Warden, make sure `ENCRYPTION_KEY` is set, open **Integrations → Add credential**, choose **GitHub App**, and enter the App ID, installation ID, and `.pem` file. Warden checks the App with GitHub before saving.
+11. Select the credential under **Project → Settings → GitHub credential** (pull mode) or **Project → Settings → Automated remediation → GitHub write credential** (agent pull requests).
+
+Warden reads the access level from the installation: **Contents** and **Pull requests** with **Read and write** show the credential as **Read & write**. If you change the App's permissions later, accept the new permissions on the installation, then open the credential under **Integrations → Git credentials** and click **Save changes** so Warden checks it again.
 
 ### Limitations
 
