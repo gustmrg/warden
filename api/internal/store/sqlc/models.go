@@ -228,6 +228,48 @@ func (ns NullGitAccessScope) Value() (driver.Value, error) {
 	return string(ns.GitAccessScope), nil
 }
 
+type GitCredentialKind string
+
+const (
+	GitCredentialKindToken     GitCredentialKind = "token"
+	GitCredentialKindGithubApp GitCredentialKind = "github_app"
+)
+
+func (e *GitCredentialKind) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = GitCredentialKind(s)
+	case string:
+		*e = GitCredentialKind(s)
+	default:
+		return fmt.Errorf("unsupported scan type for GitCredentialKind: %T", src)
+	}
+	return nil
+}
+
+type NullGitCredentialKind struct {
+	GitCredentialKind GitCredentialKind `json:"git_credential_kind"`
+	Valid             bool              `json:"valid"` // Valid is true if GitCredentialKind is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullGitCredentialKind) Scan(value interface{}) error {
+	if value == nil {
+		ns.GitCredentialKind, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.GitCredentialKind.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullGitCredentialKind) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.GitCredentialKind), nil
+}
+
 type RemediationScopeType string
 
 const (
@@ -556,15 +598,20 @@ type FindingEvent struct {
 }
 
 type GitCredential struct {
-	ID             uuid.UUID      `json:"id"`
-	OrganizationID uuid.UUID      `json:"organization_id"`
-	Provider       string         `json:"provider"`
-	Name           string         `json:"name"`
-	TokenEncrypted string         `json:"token_encrypted"`
-	TokenHint      string         `json:"token_hint"`
-	CreatedAt      time.Time      `json:"created_at"`
-	UpdatedAt      time.Time      `json:"updated_at"`
-	AccessScope    GitAccessScope `json:"access_scope"`
+	ID                   uuid.UUID         `json:"id"`
+	OrganizationID       uuid.UUID         `json:"organization_id"`
+	Provider             string            `json:"provider"`
+	Name                 string            `json:"name"`
+	TokenEncrypted       string            `json:"token_encrypted"`
+	TokenHint            string            `json:"token_hint"`
+	CreatedAt            time.Time         `json:"created_at"`
+	UpdatedAt            time.Time         `json:"updated_at"`
+	AccessScope          GitAccessScope    `json:"access_scope"`
+	Kind                 GitCredentialKind `json:"kind"`
+	GithubAppID          *int64            `json:"github_app_id"`
+	GithubInstallationID *int64            `json:"github_installation_id"`
+	GithubBotLogin       *string           `json:"github_bot_login"`
+	GithubBotUserID      *int64            `json:"github_bot_user_id"`
 }
 
 type IngestToken struct {

@@ -10,6 +10,7 @@ import (
 	"warden/api/internal/auth"
 	"warden/api/internal/crypto"
 	"warden/api/internal/evaluator"
+	"warden/api/internal/githubapp"
 	"warden/api/internal/ingest"
 	"warden/api/internal/pull"
 	"warden/api/internal/remediation"
@@ -29,6 +30,7 @@ type Server struct {
 	pull        *pull.Service
 	alerts      *alerts.Service
 	remediation *remediation.Service
+	githubApps  *githubapp.Client
 	workerToken string
 	events      *eventBroker
 	webDistDir  string
@@ -44,6 +46,7 @@ func NewServer(
 	pullSvc *pull.Service,
 	alertSvc *alerts.Service,
 	remediationSvc *remediation.Service,
+	githubApps *githubapp.Client,
 	workerToken string,
 	webDistDir string,
 	logger *slog.Logger,
@@ -52,7 +55,7 @@ func NewServer(
 		logger = slog.Default()
 	}
 	if remediationSvc == nil {
-		remediationSvc = remediation.NewService(st, secrets)
+		remediationSvc = remediation.NewService(st, secrets, githubApps)
 	}
 	srv := &Server{
 		store:       st,
@@ -63,6 +66,7 @@ func NewServer(
 		pull:        pullSvc,
 		alerts:      alertSvc,
 		remediation: remediationSvc,
+		githubApps:  githubApps,
 		workerToken: workerToken,
 		events:      newEventBroker(),
 		webDistDir:  webDistDir,
@@ -151,6 +155,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/worker/remediations/claim", s.requireWorkerAuth(s.handleWorkerClaimRemediation))
 	mux.HandleFunc("PATCH /api/v1/worker/remediations/{id}", s.requireWorkerAuth(s.handleWorkerUpdateRemediation))
 	mux.HandleFunc("GET /api/v1/worker/remediations/{id}/status", s.requireWorkerAuth(s.handleWorkerRemediationStatus))
+	mux.HandleFunc("POST /api/v1/worker/remediations/{id}/github-token", s.requireWorkerAuth(s.handleWorkerRefreshGitHubToken))
 
 	// Alerts
 	mux.HandleFunc("GET /api/v1/alert-channels", s.requireAuth(s.handleListAlertChannels))

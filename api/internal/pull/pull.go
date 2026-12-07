@@ -17,6 +17,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"warden/api/internal/crypto"
+	"warden/api/internal/githubapp"
 	"warden/api/internal/ingest"
 	"warden/api/internal/sbom"
 	"warden/api/internal/store"
@@ -35,6 +36,7 @@ type Service struct {
 	store       *store.Store
 	ingest      *ingest.Service
 	secrets     *crypto.SecretBox
+	githubApps  *githubapp.Client
 	githubToken string
 
 	// Optional test hooks to stub external git/trivy binaries.
@@ -42,11 +44,12 @@ type Service struct {
 	InventoryGenerator func(ctx context.Context, repoURL, token string) (sbom.TrivyReport, error)
 }
 
-func NewService(st *store.Store, ing *ingest.Service, secrets *crypto.SecretBox, githubToken string) *Service {
+func NewService(st *store.Store, ing *ingest.Service, secrets *crypto.SecretBox, githubApps *githubapp.Client, githubToken string) *Service {
 	return &Service{
 		store:       st,
 		ingest:      ing,
 		secrets:     secrets,
+		githubApps:  githubApps,
 		githubToken: githubToken,
 	}
 }
@@ -55,11 +58,11 @@ func (s *Service) HasDefaultToken() bool {
 	return s.githubToken != ""
 }
 
-func (s *Service) resolveToken(ctx context.Context, proj sqlc.Project) (string, error) {
-	return s.resolveTokenByID(ctx, proj.GitCredentialID)
+func (s *Service) resolveToken(ctx context.Context, proj sqlc.Project, repoURL string) (string, error) {
+	return s.resolveTokenByID(ctx, proj.GitCredentialID, repoURL)
 }
 
-func (s *Service) resolveTokenByID(ctx context.Context, gitCredentialID *uuid.UUID) (string, error) {
+func (s *Service) resolveTokenByID(ctx context.Context, gitCredentialID *uuid.UUID, repoURL string) (string, error) {
 	if gitCredentialID == nil {
 		return s.githubToken, nil
 	}
@@ -76,11 +79,31 @@ func (s *Service) resolveTokenByID(ctx context.Context, gitCredentialID *uuid.UU
 	if s.secrets == nil || !s.secrets.Configured() {
 		return "", errors.New("ENCRYPTION_KEY is not configured; cannot decrypt Git credential")
 	}
-	tok, err := s.secrets.Decrypt(cred.TokenEncrypted)
+	secret, err := s.secrets.Decrypt(cred.TokenEncrypted)
 	if err != nil {
 		return "", errors.New("failed to decrypt Git credential")
 	}
-	return tok, nil
+	if cred.Kind != sqlc.GitCredentialKindGithubApp {
+		return secret, nil
+	}
+
+	// Installation tokens only work on github.com, so other hosts are cloned without one.
+	repoName, ok := githubRepoName(repoURL)
+	if !ok {
+		return "", nil
+	}
+	if s.githubApps == nil || cred.GithubAppID == nil || cred.GithubInstallationID == nil {
+		return "", errors.New("GitHub App credential is not usable on this server")
+	}
+	tok, err := s.githubApps.InstallationToken(ctx, githubapp.Credentials{
+		AppID:          *cred.GithubAppID,
+		InstallationID: *cred.GithubInstallationID,
+		PrivateKeyPEM:  secret,
+	}, githubapp.TokenOptions{Repository: repoName, Permissions: githubapp.ReadContents})
+	if err != nil {
+		return "", fmt.Errorf("failed to create GitHub App installation token: %w", err)
+	}
+	return tok.Value, nil
 }
 
 func (s *Service) headSHA(ctx context.Context, repoURL, token string) (string, error) {
@@ -128,7 +151,7 @@ func (s *Service) CheckRepoAccess(ctx context.Context, repoRef *string, gitCrede
 	if !ok {
 		return errors.New("Pull mode requires a repository as owner/repo (GitHub) or an https URL")
 	}
-	token, err := s.resolveTokenByID(ctx, gitCredentialID)
+	token, err := s.resolveTokenByID(ctx, gitCredentialID, repoURL)
 	if err != nil {
 		return err
 	}
@@ -268,7 +291,7 @@ func (s *Service) CollectProject(ctx context.Context, proj sqlc.Project) Collect
 		return fail("Repository not configured or invalid")
 	}
 
-	token, err := s.resolveToken(ctx, proj)
+	token, err := s.resolveToken(ctx, proj, repoURL)
 	if err != nil {
 		return fail(err.Error())
 	}

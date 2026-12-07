@@ -34,6 +34,22 @@ func TestGithubTokenForURL(t *testing.T) {
 	}
 }
 
+func TestGithubRepoName(t *testing.T) {
+	for url, want := range map[string]string{
+		"https://github.com/org/repo":     "repo",
+		"https://github.com/org/repo.git": "repo",
+	} {
+		if got, ok := githubRepoName(url); !ok || got != want {
+			t.Fatalf("githubRepoName(%q) = (%q, %v), want (%q, true)", url, got, ok, want)
+		}
+	}
+	for _, url := range []string{"https://gitlab.com/org/repo", "https://github.com/org", "https://github.com/org/repo/tree/main"} {
+		if _, ok := githubRepoName(url); ok {
+			t.Fatalf("expected githubRepoName(%q) to be rejected", url)
+		}
+	}
+}
+
 func TestSanitizeToken(t *testing.T) {
 	token := "github_pat_11ABCDEFG_secretvalue999"
 	basic := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token))
@@ -55,10 +71,10 @@ func TestSanitizeToken(t *testing.T) {
 }
 
 func TestHasDefaultToken(t *testing.T) {
-	if NewService(nil, nil, nil, "").HasDefaultToken() {
+	if NewService(nil, nil, nil, nil, "").HasDefaultToken() {
 		t.Fatal("expected HasDefaultToken=false when empty")
 	}
-	if !NewService(nil, nil, nil, "ghp_123").HasDefaultToken() {
+	if !NewService(nil, nil, nil, nil, "ghp_123").HasDefaultToken() {
 		t.Fatal("expected HasDefaultToken=true when set")
 	}
 }
@@ -91,7 +107,7 @@ func TestCheckRepoAccess(t *testing.T) {
 	str := func(s string) *string { return &s }
 
 	var gotURL, gotToken string
-	svc := NewService(nil, nil, nil, "ghp_default")
+	svc := NewService(nil, nil, nil, nil, "ghp_default")
 	svc.HeadResolver = func(_ context.Context, repoURL, token string) (string, error) {
 		gotURL = repoURL
 		gotToken = token
@@ -106,7 +122,7 @@ func TestCheckRepoAccess(t *testing.T) {
 	}
 
 	// Auth failure without token produces actionable message.
-	svcNoTok := NewService(nil, nil, nil, "")
+	svcNoTok := NewService(nil, nil, nil, nil, "")
 	svcNoTok.HeadResolver = func(context.Context, string, string) (string, error) {
 		return "", errors.New("fatal: could not read Username for 'https://github.com': terminal prompts disabled")
 	}

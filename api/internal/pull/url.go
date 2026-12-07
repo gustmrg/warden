@@ -43,3 +43,17 @@ func githubTokenForURL(rawURL, token string) string {
 	}
 	return ""
 }
+
+// githubRepoName returns the repository name of a github.com URL, which is how installation
+// tokens are scoped to a single repository.
+func githubRepoName(rawURL string) (string, bool) {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Hostname() != "github.com" {
+		return "", false
+	}
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	if len(parts) != 2 || parts[1] == "" {
+		return "", false
+	}
+	return strings.TrimSuffix(parts[1], ".git"), true
+}

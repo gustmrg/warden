@@ -153,10 +153,16 @@ func (r *Runner) ProcessJob(ctx context.Context, job *remediation.ClaimedJob) {
 		job.BaseBranch = baseBranch
 	}
 
-	author, err := r.PRs.ResolveCommitIdentity(ctx, job.GitHubToken)
-	if err != nil {
-		reportFailure(fmt.Errorf("resolve commit author from GitHub token: %w", err))
-		return
+	var author CommitIdentity
+	if job.CommitAuthor != nil {
+		author = CommitIdentity(*job.CommitAuthor)
+	} else {
+		resolved, err := r.PRs.ResolveCommitIdentity(ctx, job.GitHubToken)
+		if err != nil {
+			reportFailure(fmt.Errorf("resolve commit author from GitHub token: %w", err))
+			return
+		}
+		author = resolved
 	}
 
 	if err := r.Git.EnsureBareRepo(ctx, bareRepoDir, job.RepoURL, job.GitHubToken); err != nil {
@@ -306,6 +312,16 @@ func (r *Runner) ProcessJob(ctx context.Context, job *remediation.ClaimedJob) {
 		Status:    sqlc.RemediationStatusOpeningPr,
 		CommitSHA: &commitSHA,
 	})
+
+	// GitHub App installation tokens last one hour, which a long agent run can outlive.
+	if job.GitHubTokenExpiresAt != nil {
+		fresh, err := r.Client.RefreshGitHubToken(ctx, job.RunID)
+		if err != nil {
+			reportFailure(fmt.Errorf("refresh GitHub App token: %w", err))
+			return
+		}
+		job.GitHubToken = fresh
+	}
 
 	if err := r.Git.PushBranch(ctx, worktreeDir, job.RepoURL, job.BranchName, job.GitHubToken); err != nil {
 		reportFailure(fmt.Errorf("push remediation branch: %w", err))

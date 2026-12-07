@@ -18,10 +18,20 @@ import (
 )
 
 type fakeAPIClient struct {
-	mu       sync.Mutex
-	updates  []ProgressPayload
-	status   sqlc.RemediationStatus
-	claimJob *remediation.ClaimedJob
+	mu            sync.Mutex
+	updates       []ProgressPayload
+	status        sqlc.RemediationStatus
+	claimJob      *remediation.ClaimedJob
+	freshToken    string
+	refreshErr    error
+	refreshCalled int
+}
+
+func (f *fakeAPIClient) RefreshGitHubToken(_ context.Context, _ uuid.UUID) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.refreshCalled++
+	return f.freshToken, f.refreshErr
 }
 
 func (f *fakeAPIClient) ClaimNext(_ context.Context) (*remediation.ClaimedJob, error) {
@@ -54,6 +64,7 @@ type fakeGitOps struct {
 	commitAuthor   CommitIdentity
 	commitErr      error
 	pushedBranch   string
+	pushedToken    string
 	removedWT      bool
 	ensuredRepo    bool
 	diffStats      []FileStat
@@ -87,8 +98,9 @@ func (g *fakeGitOps) CommitChanges(_ context.Context, worktreeDir, _, _ string, 
 func (g *fakeGitOps) DiffNumstat(_ context.Context, _, _ string) ([]FileStat, error) {
 	return g.diffStats, nil
 }
-func (g *fakeGitOps) PushBranch(_ context.Context, _, _, branchName, _ string) error {
+func (g *fakeGitOps) PushBranch(_ context.Context, _, _, branchName, token string) error {
 	g.pushedBranch = branchName
+	g.pushedToken = token
 	return nil
 }
 
@@ -106,14 +118,16 @@ func (c *fakeCLIRunner) Run(ctx context.Context, req CLIRunRequest) (CLIRunResul
 }
 
 type fakePRCreator struct {
-	created     []CreatePRInput
-	result      PRResult
-	err         error
-	identity    CommitIdentity
-	identityErr error
+	created       []CreatePRInput
+	result        PRResult
+	err           error
+	identity      CommitIdentity
+	identityErr   error
+	identityCalls int
 }
 
 func (p *fakePRCreator) ResolveCommitIdentity(_ context.Context, _ string) (CommitIdentity, error) {
+	p.identityCalls++
 	if p.identityErr != nil {
 		return CommitIdentity{}, p.identityErr
 	}
@@ -201,12 +215,74 @@ func TestRunnerProcessJobSuccess(t *testing.T) {
 	if git.pushedBranch != job.BranchName {
 		t.Fatalf("expected pushedBranch=%q, got %q", job.BranchName, git.pushedBranch)
 	}
+	if api.refreshCalled != 0 || git.pushedToken != job.GitHubToken {
+		t.Fatalf("expected a personal access token to be used as-is, got refreshes=%d push=%q", api.refreshCalled, git.pushedToken)
+	}
 	if len(prs.created) != 1 || !prs.created[0].Draft || prs.created[0].Base != "main" {
 		t.Fatalf("unexpected PR creation payload: %+v", prs.created)
 	}
 
 	last := api.updates[len(api.updates)-1]
 	if last.Status != sqlc.RemediationStatusSucceeded || last.PRURL == nil || *last.PRURL != "https://github.com/acme/billing-api/pull/99" {
+		t.Fatalf("unexpected final update: %+v", last)
+	}
+}
+
+func TestRunnerProcessJobWithGitHubAppCommitsAsBotAndRefreshesToken(t *testing.T) {
+	api := &fakeAPIClient{freshToken: "ghs_fresh_token_456"}
+	git := &fakeGitOps{defaultBranch: "main", commitSHA: "abcdef1234567890"}
+	cli := &fakeCLIRunner{
+		fn: func(_ context.Context, _ CLIRunRequest) (CLIRunResult, error) {
+			return CLIRunResult{Summary: "Upgraded lodash."}, nil
+		},
+	}
+	prs := &fakePRCreator{result: PRResult{URL: "https://github.com/acme/billing-api/pull/7", Number: 7}}
+	runner := &Runner{Client: api, Git: git, CLI: cli, PRs: prs, WorkspaceDir: t.TempDir()}
+
+	job := sampleJob()
+	expiresAt := time.Now().Add(time.Hour)
+	job.GitHubToken = "ghs_claimed_token_123"
+	job.GitHubTokenExpiresAt = &expiresAt
+	job.CommitAuthor = &remediation.CommitAuthor{Name: "warden-autofix[bot]", Email: "4242+warden-autofix[bot]@users.noreply.github.com"}
+	runner.ProcessJob(context.Background(), job)
+
+	if prs.identityCalls != 0 {
+		t.Fatal("expected no GET /user lookup when the job carries the App's commit author")
+	}
+	if want := CommitIdentity(*job.CommitAuthor); git.commitAuthor != want {
+		t.Fatalf("expected commit authored by %+v, got %+v", want, git.commitAuthor)
+	}
+	if api.refreshCalled != 1 || git.pushedToken != "ghs_fresh_token_456" ||
+		len(prs.created) != 1 || prs.created[0].Token != "ghs_fresh_token_456" {
+		t.Fatalf("expected push and PR with the refreshed token, got refreshes=%d push=%q prs=%+v", api.refreshCalled, git.pushedToken, prs.created)
+	}
+	if last := api.updates[len(api.updates)-1]; last.Status != sqlc.RemediationStatusSucceeded {
+		t.Fatalf("unexpected final update: %+v", last)
+	}
+}
+
+func TestRunnerProcessJobFailsBeforePushWhenTokenRefreshFails(t *testing.T) {
+	api := &fakeAPIClient{refreshErr: errors.New("warden API (502): GitHub App installation was removed")}
+	git := &fakeGitOps{defaultBranch: "main", commitSHA: "abcdef1234567890"}
+	cli := &fakeCLIRunner{
+		fn: func(_ context.Context, _ CLIRunRequest) (CLIRunResult, error) {
+			return CLIRunResult{Summary: "Upgraded lodash."}, nil
+		},
+	}
+	prs := &fakePRCreator{}
+	runner := &Runner{Client: api, Git: git, CLI: cli, PRs: prs, WorkspaceDir: t.TempDir()}
+
+	job := sampleJob()
+	expiresAt := time.Now().Add(time.Hour)
+	job.GitHubTokenExpiresAt = &expiresAt
+	job.CommitAuthor = &remediation.CommitAuthor{Name: "warden-autofix[bot]", Email: "4242+warden-autofix[bot]@users.noreply.github.com"}
+	runner.ProcessJob(context.Background(), job)
+
+	if git.pushedBranch != "" || len(prs.created) != 0 {
+		t.Fatalf("expected no push or PR when the token refresh fails, got push=%q prs=%d", git.pushedBranch, len(prs.created))
+	}
+	last := api.updates[len(api.updates)-1]
+	if last.Status != sqlc.RemediationStatusFailed || last.ErrorMessage == nil || !strings.Contains(*last.ErrorMessage, "installation was removed") {
 		t.Fatalf("unexpected final update: %+v", last)
 	}
 }
