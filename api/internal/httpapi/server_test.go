@@ -1510,6 +1510,33 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 	}
 	resp.Body.Close()
 
+	// Saving an App credential checks it again; moving to a read-only installation is refused while it backs remediation
+	patchAppCredential := func(body string) (int, appCredentialResponse) {
+		req, _ := http.NewRequest(http.MethodPatch, ts.URL+"/api/v1/git-credentials/"+rwApp.Credential.ID, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := doAuthed(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var out appCredentialResponse
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return resp.StatusCode, out
+	}
+	if code, _ := patchAppCredential(`{"githubInstallationId":88}`); code != 409 {
+		t.Fatalf("expected 409 when a remediation App credential moves to a read-only installation, got %d", code)
+	}
+	githubMu.Lock()
+	jwtCallsBefore := githubJWTAuthCalls
+	githubMu.Unlock()
+	code, renamed := patchAppCredential(`{"name":"Warden autofix","githubInstallationId":77}`)
+	githubMu.Lock()
+	rechecked := githubJWTAuthCalls > jwtCallsBefore
+	githubMu.Unlock()
+	if code != 200 || renamed.Credential.AccessScope != "read_write" || !rechecked {
+		t.Fatalf("expected the App to be checked again on save, got %d %+v (rechecked=%v)", code, renamed.Credential, rechecked)
+	}
+
 	// The queued package run picks up the App credential at claim time
 	appClaimReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/worker/remediations/claim", nil)
 	appClaimReq.Header.Set("Authorization", "Bearer "+workerToken)
