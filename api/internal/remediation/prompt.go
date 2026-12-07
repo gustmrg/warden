@@ -292,7 +292,7 @@ func automationGuidelines(scope string) []string {
 		"## Automation guidelines",
 		"- You are running inside an isolated Git worktree prepared by Warden on a dedicated remediation branch.",
 		fmt.Sprintf("- Keep changes minimal and scoped strictly to %s; do not modify unrelated files or CI workflow permissions.", scope),
-		"- Do **not** run `git push` or create a pull request yourself — Warden verifies your changes, pushes the branch, and opens the PR automatically.",
+		"- Do **not** run `git commit` or `git push`, and do not create a pull request yourself. Leave your changes uncommitted in the working tree — Warden verifies them, commits them with its own identity, pushes the branch, and opens the PR automatically.",
 		"- On slow or loaded machines, prefer targeted checks (tests related to the changed dependencies, typecheck, build) over repeatedly rerunning a long full test suite.",
 		"- If a test fails with a timeout but passes when run alone, treat it as environmental: record it in `checks` as `failed` with details and finish instead of retrying the full suite.",
 		"",
