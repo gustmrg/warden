@@ -94,7 +94,7 @@ func TestBuildFindingPromptDirectAndTransitive(t *testing.T) {
 		"pnpm up lodash@4.17.21",
 		"CISA KEV (active exploitation)",
 		"aliases: GHSA-test-1",
-		"Do **not** run `git push`",
+		"Do **not** run `git commit` or `git push`",
 		"write `.warden-report.json` at the repository root",
 		`"status": "fixed"`,
 	} {
