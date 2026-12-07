@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -22,6 +26,7 @@ import (
 	"warden/api/internal/auth"
 	"warden/api/internal/crypto"
 	"warden/api/internal/evaluator"
+	"warden/api/internal/githubapp"
 	"warden/api/internal/ingest"
 	"warden/api/internal/pull"
 	"warden/api/internal/remediation"
@@ -67,9 +72,53 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Mock external vulnerability sources (OSV, KEV, EPSS)
+	// Mock external vulnerability sources (OSV, KEV, EPSS) and the GitHub App API
+	var (
+		githubMu           sync.Mutex
+		githubTokenCount   int
+		githubTokenBodies  []string
+		githubJWTAuthCalls int
+	)
 	mockSources := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		if strings.HasPrefix(r.URL.Path, "/github/app") {
+			// App endpoints authenticate with a signed JWT (header.claims.signature).
+			if parts := strings.Split(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), "."); len(parts) != 3 {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			githubMu.Lock()
+			githubJWTAuthCalls++
+			githubMu.Unlock()
+		}
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/github/app":
+			_, _ = w.Write([]byte(`{"slug":"warden-autofix"}`))
+			return
+		case r.Method == http.MethodGet && r.URL.Path == "/github/app/installations/77":
+			_, _ = w.Write([]byte(`{"permissions":{"contents":"write","metadata":"read","pull_requests":"write"},"suspended_at":null}`))
+			return
+		case r.Method == http.MethodGet && r.URL.Path == "/github/app/installations/88":
+			_, _ = w.Write([]byte(`{"permissions":{"contents":"read","metadata":"read"},"suspended_at":null}`))
+			return
+		case r.Method == http.MethodPost && (r.URL.Path == "/github/app/installations/77/access_tokens" || r.URL.Path == "/github/app/installations/88/access_tokens"):
+			raw, _ := io.ReadAll(r.Body)
+			githubMu.Lock()
+			githubTokenCount++
+			n := githubTokenCount
+			githubTokenBodies = append(githubTokenBodies, string(raw))
+			githubMu.Unlock()
+			w.WriteHeader(http.StatusCreated)
+			_, _ = fmt.Fprintf(w, `{"token":"ghs_minted_%d","expires_at":"2030-01-01T00:00:00Z"}`, n)
+			return
+		case r.Method == http.MethodGet && r.URL.Path == "/github/users/warden-autofix[bot]":
+			if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ghs_minted_") {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			_, _ = w.Write([]byte(`{"login":"warden-autofix[bot]","id":4242}`))
+			return
+		}
 		switch {
 		case r.Method == http.MethodPost && r.URL.Path == "/osv/querybatch":
 			_, _ = w.Write([]byte(`{"results":[{"vulns":[{"id":"GHSA-test-1","modified":"2026-01-02T00:00:00Z"}]}]}`))
@@ -106,7 +155,8 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 	alertSvc := alerts.NewService(st, secrets, "https://warden.local", alerts.NewDiscordProvider(httpClient), nil)
 	evalSvc := evaluator.NewService(st, osvClient, kevClient, epssClient, nvdClient, alertSvc)
 	ingestSvc := ingest.NewService(st, evalSvc)
-	pullSvc := pull.NewService(st, ingestSvc, secrets, "")
+	githubApps := &githubapp.Client{HTTPClient: httpClient, BaseURL: mockSources.URL + "/github"}
+	pullSvc := pull.NewService(st, ingestSvc, secrets, githubApps, "")
 
 	authSvc := auth.NewService(st, auth.Options{
 		BootstrapAdminEmail: "admin@test.local",
@@ -131,9 +181,9 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 		return authedClient.Do(req)
 	}
 
-	remediationSvc := remediation.NewService(st, secrets)
+	remediationSvc := remediation.NewService(st, secrets, githubApps)
 	workerToken := "wdn_worker_test_secret_123456"
-	srv := NewServer(st, secrets, authSvc, ingestSvc, evalSvc, pullSvc, alertSvc, remediationSvc, workerToken, "", nil)
+	srv := NewServer(st, secrets, authSvc, ingestSvc, evalSvc, pullSvc, alertSvc, remediationSvc, githubApps, workerToken, "", nil)
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
 
@@ -412,7 +462,7 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 		BootstrapAdminEmail: "admin@test.local",
 		DevLogin:            true,
 	})
-	devTS := httptest.NewServer(NewServer(st, secrets, devAuthSvc, ingestSvc, evalSvc, pullSvc, alertSvc, remediationSvc, workerToken, "", nil).Handler())
+	devTS := httptest.NewServer(NewServer(st, secrets, devAuthSvc, ingestSvc, evalSvc, pullSvc, alertSvc, remediationSvc, githubApps, workerToken, "", nil).Handler())
 	defer devTS.Close()
 
 	resp, err = http.Get(devTS.URL + "/api/v1/auth/providers")
@@ -1353,4 +1403,192 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 	if resp.StatusCode != 409 {
 		t.Fatalf("expected 409 for project run while a package run is active, got %d", resp.StatusCode)
 	}
+
+	// GitHub App credentials: Warden checks the App with GitHub, then mints installation tokens per run
+	appKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	appKeyPEM := string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(appKey)}))
+	createAppCredential := func(installationID int64, privateKey string) *http.Response {
+		payload, _ := json.Marshal(map[string]any{
+			"name":                 "Warden App",
+			"kind":                 "github_app",
+			"githubAppId":          12345,
+			"githubInstallationId": installationID,
+			"privateKey":           privateKey,
+		})
+		req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/git-credentials", bytes.NewReader(payload))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := doAuthed(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+
+	resp = createAppCredential(77, "not a pem")
+	resp.Body.Close()
+	if resp.StatusCode != 400 {
+		t.Fatalf("expected 400 for an invalid GitHub App private key, got %d", resp.StatusCode)
+	}
+
+	type appCredentialResponse struct {
+		Credential struct {
+			ID             string  `json:"id"`
+			Kind           string  `json:"kind"`
+			AccessScope    string  `json:"accessScope"`
+			TokenHint      string  `json:"tokenHint"`
+			GitHubBotLogin *string `json:"githubBotLogin"`
+		} `json:"credential"`
+	}
+	resp = createAppCredential(88, appKeyPEM)
+	if resp.StatusCode != 201 {
+		t.Fatalf("create read-only GitHub App credential failed: %d", resp.StatusCode)
+	}
+	var roApp appCredentialResponse
+	if err := json.NewDecoder(resp.Body).Decode(&roApp); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if roApp.Credential.AccessScope != "read" {
+		t.Fatalf("expected read scope from an installation without write access, got %+v", roApp.Credential)
+	}
+
+	resp = createAppCredential(77, appKeyPEM)
+	if resp.StatusCode != 201 {
+		t.Fatalf("create GitHub App credential failed: %d", resp.StatusCode)
+	}
+	var rwApp appCredentialResponse
+	if err := json.NewDecoder(resp.Body).Decode(&rwApp); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if rwApp.Credential.Kind != "github_app" || rwApp.Credential.AccessScope != "read_write" ||
+		rwApp.Credential.GitHubBotLogin == nil || *rwApp.Credential.GitHubBotLogin != "warden-autofix[bot]" ||
+		strings.Contains(rwApp.Credential.TokenHint, "PRIVATE KEY") {
+		t.Fatalf("unexpected GitHub App credential: %+v", rwApp.Credential)
+	}
+
+	// Pull mode mints a read-only token limited to the project's repository
+	var pullTokens []string
+	pullSvc.HeadResolver = func(_ context.Context, _ string, token string) (string, error) {
+		pullTokens = append(pullTokens, token)
+		return "cafebabe1234567890", nil
+	}
+	appPullPayload := `{"name":"App Pull","collectionMode":"pull","repoRef":"acme/app-pull-repo","gitCredentialId":"` + roApp.Credential.ID + `"}`
+	appPullReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/projects", strings.NewReader(appPullPayload))
+	appPullReq.Header.Set("Content-Type", "application/json")
+	resp, err = doAuthed(appPullReq)
+	if err != nil || resp.StatusCode != 201 {
+		t.Fatalf("create pull project with GitHub App credential failed: %v %v", resp, err)
+	}
+	resp.Body.Close()
+	githubMu.Lock()
+	pullMintBody := githubTokenBodies[len(githubTokenBodies)-1]
+	githubMu.Unlock()
+	if len(pullTokens) != 1 || !strings.HasPrefix(pullTokens[0], "ghs_minted_") ||
+		pullMintBody != `{"permissions":{"contents":"read"},"repositories":["app-pull-repo"]}` {
+		t.Fatalf("expected a read-only token for app-pull-repo, got tokens %v and mint request %s", pullTokens, pullMintBody)
+	}
+
+	// A GitHub App credential cannot be edited with a token
+	tokenOnAppReq, _ := http.NewRequest(http.MethodPatch, ts.URL+"/api/v1/git-credentials/"+rwApp.Credential.ID, strings.NewReader(`{"token":"ghp_1234567890abcdef"}`))
+	tokenOnAppReq.Header.Set("Content-Type", "application/json")
+	resp, err = doAuthed(tokenOnAppReq)
+	if err != nil || resp.StatusCode != 400 {
+		t.Fatalf("expected 400 when setting a token on a GitHub App credential, got %v %v", resp, err)
+	}
+	resp.Body.Close()
+
+	useAppReq, _ := http.NewRequest(http.MethodPatch, ts.URL+"/api/v1/projects/"+createdProj.Project.ID,
+		strings.NewReader(`{"remediationGitCredentialId":"`+rwApp.Credential.ID+`"}`))
+	useAppReq.Header.Set("Content-Type", "application/json")
+	resp, err = doAuthed(useAppReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("assign GitHub App credential for remediation failed: %v %v", resp, err)
+	}
+	resp.Body.Close()
+
+	// The queued package run picks up the App credential at claim time
+	appClaimReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/worker/remediations/claim", nil)
+	appClaimReq.Header.Set("Authorization", "Bearer "+workerToken)
+	resp, err = http.DefaultClient.Do(appClaimReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("worker claim with GitHub App credential failed: %v %v", resp, err)
+	}
+	var appClaimed struct {
+		Job struct {
+			RunID                string  `json:"runId"`
+			GitHubToken          string  `json:"githubToken"`
+			GitHubTokenExpiresAt *string `json:"githubTokenExpiresAt"`
+			CommitAuthor         *struct {
+				Name  string `json:"name"`
+				Email string `json:"email"`
+			} `json:"commitAuthor"`
+		} `json:"job"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&appClaimed); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if !strings.HasPrefix(appClaimed.Job.GitHubToken, "ghs_minted_") || appClaimed.Job.GitHubTokenExpiresAt == nil ||
+		appClaimed.Job.CommitAuthor == nil || appClaimed.Job.CommitAuthor.Name != "warden-autofix[bot]" ||
+		appClaimed.Job.CommitAuthor.Email != "4242+warden-autofix[bot]@users.noreply.github.com" {
+		t.Fatalf("unexpected job for a GitHub App credential: %+v", appClaimed.Job)
+	}
+	githubMu.Lock()
+	lastTokenBody := githubTokenBodies[len(githubTokenBodies)-1]
+	githubMu.Unlock()
+	var mintRequest struct {
+		Repositories []string          `json:"repositories"`
+		Permissions  map[string]string `json:"permissions"`
+	}
+	if err := json.Unmarshal([]byte(lastTokenBody), &mintRequest); err != nil {
+		t.Fatal(err)
+	}
+	if len(mintRequest.Repositories) != 1 || mintRequest.Repositories[0] != "payments-api" ||
+		mintRequest.Permissions["contents"] != "write" || mintRequest.Permissions["pull_requests"] != "write" {
+		t.Fatalf("expected a token limited to payments-api with write access, got %s", lastTokenBody)
+	}
+
+	refreshToken := func(runID string) *http.Response {
+		req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/worker/remediations/"+runID+"/github-token", nil)
+		req.Header.Set("Authorization", "Bearer "+workerToken)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+	resp = refreshToken(appClaimed.Job.RunID)
+	if resp.StatusCode != 200 {
+		t.Fatalf("refresh GitHub App token failed: %d", resp.StatusCode)
+	}
+	var refreshed struct {
+		Token string `json:"token"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&refreshed); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if !strings.HasPrefix(refreshed.Token, "ghs_minted_") || refreshed.Token == appClaimed.Job.GitHubToken {
+		t.Fatalf("expected a newly minted token, got %q (claimed %q)", refreshed.Token, appClaimed.Job.GitHubToken)
+	}
+
+	if code := patchWorkerRun(appClaimed.Job.RunID, `{"status":"failed","errorMessage":"agent failed"}`); code != 200 {
+		t.Fatalf("worker update failed = %d, want 200", code)
+	}
+	resp = refreshToken(appClaimed.Job.RunID)
+	resp.Body.Close()
+	if resp.StatusCode != 409 {
+		t.Fatalf("expected 409 when refreshing a token for a finished run, got %d", resp.StatusCode)
+	}
+
+	unauthRefreshReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/worker/remediations/"+appClaimed.Job.RunID+"/github-token", nil)
+	resp, err = http.DefaultClient.Do(unauthRefreshReq)
+	if err != nil || resp.StatusCode != 401 {
+		t.Fatalf("expected 401 for an unauthenticated token refresh, got %v %v", resp, err)
+	}
+	resp.Body.Close()
 }

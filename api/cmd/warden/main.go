@@ -21,6 +21,7 @@ import (
 	"warden/api/internal/config"
 	"warden/api/internal/crypto"
 	"warden/api/internal/evaluator"
+	"warden/api/internal/githubapp"
 	"warden/api/internal/httpapi"
 	"warden/api/internal/ingest"
 	"warden/api/internal/pull"
@@ -135,8 +136,9 @@ func run(logger *slog.Logger) error {
 		alertSvc,
 	)
 	ingestSvc := ingest.NewService(st, evalSvc)
-	pullSvc := pull.NewService(st, ingestSvc, secrets, cfg.GitHubToken)
-	remediationSvc := remediation.NewService(st, secrets)
+	githubApps := githubapp.NewClient(httpClient)
+	pullSvc := pull.NewService(st, ingestSvc, secrets, githubApps, cfg.GitHubToken)
+	remediationSvc := remediation.NewService(st, secrets, githubApps)
 
 	authSvc := auth.NewService(st, auth.Options{
 		GoogleClientID:      cfg.GoogleClientID,
@@ -152,7 +154,7 @@ func run(logger *slog.Logger) error {
 		logger.Warn("AUTH_DEV_LOGIN is enabled: anyone who can reach this server can sign in by typing an email. Use it only for local development or evaluation.")
 	}
 
-	apiServer := httpapi.NewServer(st, secrets, authSvc, ingestSvc, evalSvc, pullSvc, alertSvc, remediationSvc, cfg.WorkerToken, cfg.WebDistDir, logger)
+	apiServer := httpapi.NewServer(st, secrets, authSvc, ingestSvc, evalSvc, pullSvc, alertSvc, remediationSvc, githubApps, cfg.WorkerToken, cfg.WebDistDir, logger)
 
 	schedulerDone := make(chan struct{})
 	if cfg.ScanIntervalHours > 0 {

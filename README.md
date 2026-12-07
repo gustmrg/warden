@@ -295,13 +295,13 @@ Except for `/health`, `/api/v1/auth/*` and `/api/v1/ingest`, every endpoint requ
 | `GET` | `/api/v1/events` | Server-Sent Events stream for live dashboard updates |
 | `GET` | `/api/v1/sources` | View last sync timestamp for each vulnerability source |
 | `POST` | `/api/v1/sync` | Trigger an immediate re-evaluation across all projects |
-| `GET` `POST` `PATCH` `DELETE` | `/api/v1/git-credentials` | Manage reusable encrypted GitHub credentials (`read` or `read_write` scope) |
+| `GET` `POST` `PATCH` `DELETE` | `/api/v1/git-credentials` | Manage reusable encrypted GitHub credentials: personal access tokens (`read` or `read_write` scope) or GitHub Apps (`kind: github_app`, scope from the installation's permissions) |
 | `GET` `POST` `PATCH` `DELETE` | `/api/v1/agent-profiles` | Manage configurable coding agent CLI profiles (`claude`, `codex`, `opencode`, `gemini`, `custom`) |
 | `POST` | `/api/v1/projects/:id/remediations` | Queue an automated agent remediation run for a finding, a package, or the whole project (`scopeType`: `finding`, `package`, `project`) |
 | `GET` | `/api/v1/remediations` | List automated remediation runs (filter by `projectId`, `findingId`, `status`) |
 | `GET` | `/api/v1/remediations/:id` | Inspect a remediation run, prompt snapshot, PR link, and CLI log tail |
 | `POST` | `/api/v1/remediations/:id/cancel` | Cancel an active remediation run |
-| `POST` `PATCH` `GET` | `/api/v1/worker/remediations/*` | Worker queue endpoints (`claim`, `/:id`, `/:id/status`) |
+| `POST` `PATCH` `GET` | `/api/v1/worker/remediations/*` | Worker queue endpoints (`claim`, `/:id`, `/:id/status`, `/:id/github-token`) |
 | `GET` `POST` `DELETE` | `/api/v1/alert-channels` | Manage encrypted Discord alert channels (and `POST /:id/test` to send a test message) |
 | `GET` `POST` `DELETE` | `/api/v1/alert-rules` | Manage organization-default and per-project alert routing rules |
 

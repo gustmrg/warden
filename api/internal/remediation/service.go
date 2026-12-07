@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"warden/api/internal/crypto"
+	"warden/api/internal/githubapp"
 	"warden/api/internal/pull"
 	"warden/api/internal/store"
 	"warden/api/internal/store/sqlc"
@@ -31,6 +32,8 @@ var (
 	ErrAgentProfileDisabled   = errors.New("selected coding agent profile is disabled")
 	ErrRunNotFound            = errors.New("remediation run not found")
 	ErrRunNotCancellable      = errors.New("remediation run is no longer active")
+	ErrRunNotActive           = errors.New("remediation run is not in progress")
+	ErrGitHubAppToken         = errors.New("failed to create GitHub App installation token")
 	ErrInvalidStatus          = errors.New("invalid remediation status transition")
 )
 
@@ -41,15 +44,17 @@ const maxLogTailBytes = 64 * 1024
 const ProjectScopePackageKey = "*"
 
 type Service struct {
-	store    *store.Store
-	secrets  *crypto.SecretBox
-	onUpdate func(orgID uuid.UUID, projectID uuid.UUID)
+	store      *store.Store
+	secrets    *crypto.SecretBox
+	githubApps *githubapp.Client
+	onUpdate   func(orgID uuid.UUID, projectID uuid.UUID)
 }
 
-func NewService(st *store.Store, secrets *crypto.SecretBox) *Service {
+func NewService(st *store.Store, secrets *crypto.SecretBox, githubApps *githubapp.Client) *Service {
 	return &Service{
-		store:   st,
-		secrets: secrets,
+		store:      st,
+		secrets:    secrets,
+		githubApps: githubApps,
 	}
 }
 
@@ -88,26 +93,37 @@ type RunDetail struct {
 
 // ClaimedJob is the self-contained job payload handed to an authenticated worker.
 type ClaimedJob struct {
-	RunID          uuid.UUID                 `json:"runId"`
-	OrganizationID uuid.UUID                 `json:"organizationId"`
-	ProjectID      uuid.UUID                 `json:"projectId"`
-	ProjectName    string                    `json:"projectName"`
-	OrgSlug        string                    `json:"orgSlug"`
-	GroupSlug      string                    `json:"groupSlug"`
-	ProjectSlug    string                    `json:"projectSlug"`
-	RepoURL        string                    `json:"repoUrl"`
-	RepoOwner      string                    `json:"repoOwner"`
-	RepoName       string                    `json:"repoName"`
-	GitHubToken    string                    `json:"githubToken"`
-	ScopeType      sqlc.RemediationScopeType `json:"scopeType"`
-	PackageKey     string                    `json:"packageKey"`
-	BaseBranch     string                    `json:"baseBranch"`
-	BranchName     string                    `json:"branchName"`
-	OpenAsDraft    bool                      `json:"openAsDraft"`
-	Prompt         string                    `json:"prompt"`
-	Agent          ClaimedAgentConfig        `json:"agent"`
-	FindingIDs     []uuid.UUID               `json:"findingIds"`
-	Findings       []ClaimedFinding          `json:"findings"`
+	RunID          uuid.UUID `json:"runId"`
+	OrganizationID uuid.UUID `json:"organizationId"`
+	ProjectID      uuid.UUID `json:"projectId"`
+	ProjectName    string    `json:"projectName"`
+	OrgSlug        string    `json:"orgSlug"`
+	GroupSlug      string    `json:"groupSlug"`
+	ProjectSlug    string    `json:"projectSlug"`
+	RepoURL        string    `json:"repoUrl"`
+	RepoOwner      string    `json:"repoOwner"`
+	RepoName       string    `json:"repoName"`
+	GitHubToken    string    `json:"githubToken"`
+	// GitHubTokenExpiresAt is set for GitHub App installation tokens, which the worker must
+	// refresh before pushing because agent runs can outlive them.
+	GitHubTokenExpiresAt *time.Time `json:"githubTokenExpiresAt,omitempty"`
+	// CommitAuthor is set when the commit identity is known up front (the GitHub App's bot).
+	// Otherwise the worker commits as the owner of the GitHub token.
+	CommitAuthor *CommitAuthor             `json:"commitAuthor,omitempty"`
+	ScopeType    sqlc.RemediationScopeType `json:"scopeType"`
+	PackageKey   string                    `json:"packageKey"`
+	BaseBranch   string                    `json:"baseBranch"`
+	BranchName   string                    `json:"branchName"`
+	OpenAsDraft  bool                      `json:"openAsDraft"`
+	Prompt       string                    `json:"prompt"`
+	Agent        ClaimedAgentConfig        `json:"agent"`
+	FindingIDs   []uuid.UUID               `json:"findingIds"`
+	Findings     []ClaimedFinding          `json:"findings"`
+}
+
+type CommitAuthor struct {
+	Name  string `json:"name"`
+	Email string `json:"email"`
 }
 
 // ClaimedFinding carries the advisory details the worker shows in the pull request description.
@@ -568,9 +584,9 @@ func (s *Service) ClaimNext(ctx context.Context) (*ClaimedJob, error) {
 	if err != nil {
 		return nil, failRun(err)
 	}
-	token, err := s.secrets.Decrypt(cred.TokenEncrypted)
+	gitToken, err := s.writeToken(ctx, cred, repo)
 	if err != nil {
-		return nil, failRun(errors.New("failed to decrypt GitHub write credential"))
+		return nil, failRun(err)
 	}
 
 	agentProfile, err := s.resolveAgentProfile(ctx, proj.OrganizationID, run.AgentProfileID, proj.DefaultAgentProfileID)
@@ -633,23 +649,25 @@ func (s *Service) ClaimNext(ctx context.Context) (*ClaimedJob, error) {
 	s.notify(run.OrganizationID, run.ProjectID)
 
 	return &ClaimedJob{
-		RunID:          run.ID,
-		OrganizationID: run.OrganizationID,
-		ProjectID:      run.ProjectID,
-		ProjectName:    proj.Name,
-		OrgSlug:        SlugifySegment(row.OrgName),
-		GroupSlug:      SlugifySegment(row.GroupName),
-		ProjectSlug:    SlugifySegment(proj.Name),
-		RepoURL:        repoURL,
-		RepoOwner:      owner,
-		RepoName:       repo,
-		GitHubToken:    token,
-		ScopeType:      run.ScopeType,
-		PackageKey:     run.PackageKey,
-		BaseBranch:     run.BaseBranch,
-		BranchName:     run.BranchName,
-		OpenAsDraft:    run.OpenAsDraft,
-		Prompt:         run.PromptSnapshot,
+		RunID:                run.ID,
+		OrganizationID:       run.OrganizationID,
+		ProjectID:            run.ProjectID,
+		ProjectName:          proj.Name,
+		OrgSlug:              SlugifySegment(row.OrgName),
+		GroupSlug:            SlugifySegment(row.GroupName),
+		ProjectSlug:          SlugifySegment(proj.Name),
+		RepoURL:              repoURL,
+		RepoOwner:            owner,
+		RepoName:             repo,
+		GitHubToken:          gitToken.Value,
+		GitHubTokenExpiresAt: gitToken.ExpiresAt,
+		CommitAuthor:         gitToken.Author,
+		ScopeType:            run.ScopeType,
+		PackageKey:           run.PackageKey,
+		BaseBranch:           run.BaseBranch,
+		BranchName:           run.BranchName,
+		OpenAsDraft:          run.OpenAsDraft,
+		Prompt:               run.PromptSnapshot,
 		Agent: ClaimedAgentConfig{
 			ID:             agentProfile.ID,
 			Name:           agentProfile.Name,
@@ -662,6 +680,81 @@ func (s *Service) ClaimNext(ctx context.Context) (*ClaimedJob, error) {
 		FindingIDs: fids,
 		Findings:   findings,
 	}, nil
+}
+
+type gitWriteToken struct {
+	Value     string
+	ExpiresAt *time.Time
+	Author    *CommitAuthor
+}
+
+// writeToken returns a token that can push to and open pull requests on repo. For GitHub App
+// credentials it mints an installation token limited to that repository.
+func (s *Service) writeToken(ctx context.Context, cred sqlc.GetGitCredentialByIDAndOrgRow, repo string) (gitWriteToken, error) {
+	secret, err := s.secrets.Decrypt(cred.TokenEncrypted)
+	if err != nil {
+		return gitWriteToken{}, errors.New("failed to decrypt GitHub write credential")
+	}
+	if cred.Kind != sqlc.GitCredentialKindGithubApp {
+		return gitWriteToken{Value: secret}, nil
+	}
+	if s.githubApps == nil || cred.GithubAppID == nil || cred.GithubInstallationID == nil ||
+		cred.GithubBotLogin == nil || cred.GithubBotUserID == nil {
+		return gitWriteToken{}, errors.New("GitHub App credential is not usable on this server")
+	}
+	tok, err := s.githubApps.InstallationToken(ctx, githubapp.Credentials{
+		AppID:          *cred.GithubAppID,
+		InstallationID: *cred.GithubInstallationID,
+		PrivateKeyPEM:  secret,
+	}, githubapp.TokenOptions{Repository: repo, Permissions: githubapp.WriteContentsAndPullRequests})
+	if err != nil {
+		return gitWriteToken{}, fmt.Errorf("%w: %v", ErrGitHubAppToken, err)
+	}
+	bot := githubapp.Bot{Login: *cred.GithubBotLogin, UserID: *cred.GithubBotUserID}
+	return gitWriteToken{
+		Value:     tok.Value,
+		ExpiresAt: &tok.ExpiresAt,
+		Author:    &CommitAuthor{Name: bot.Login, Email: bot.CommitEmail()},
+	}, nil
+}
+
+// RefreshGitHubToken mints a new write token for an active run, so the worker can push after
+// an agent run that outlived the token handed out at claim time.
+func (s *Service) RefreshGitHubToken(ctx context.Context, runID uuid.UUID) (string, *time.Time, error) {
+	row, err := s.store.Queries.GetRemediationRunDetailByID(ctx, runID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil, ErrRunNotFound
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	if isTerminalStatus(row.Status) || row.Status == sqlc.RemediationStatusQueued {
+		return "", nil, ErrRunNotActive
+	}
+	proj, err := s.store.Queries.GetProjectByID(ctx, row.ProjectID)
+	if err != nil {
+		return "", nil, err
+	}
+	repoURL, ok := pull.ResolveRepoURL(proj.RepoRef)
+	if !ok {
+		return "", nil, ErrMissingRepo
+	}
+	_, repo, ok := ParseGitHubOwnerRepo(repoURL)
+	if !ok {
+		return "", nil, ErrUnsupportedHost
+	}
+	if s.secrets == nil || !s.secrets.Configured() {
+		return "", nil, ErrEncryptionNotReady
+	}
+	cred, err := s.resolveWriteCredential(ctx, proj)
+	if err != nil {
+		return "", nil, err
+	}
+	tok, err := s.writeToken(ctx, cred, repo)
+	if err != nil {
+		return "", nil, err
+	}
+	return tok.Value, tok.ExpiresAt, nil
 }
 
 func isTerminalStatus(st sqlc.RemediationStatus) bool {

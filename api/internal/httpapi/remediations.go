@@ -106,8 +106,11 @@ func writeRemediationError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, remediation.ErrRunConflict),
 		errors.Is(err, remediation.ErrProjectRunConflict),
-		errors.Is(err, remediation.ErrRunNotCancellable):
+		errors.Is(err, remediation.ErrRunNotCancellable),
+		errors.Is(err, remediation.ErrRunNotActive):
 		writeError(w, http.StatusConflict, err.Error())
+	case errors.Is(err, remediation.ErrGitHubAppToken):
+		writeError(w, http.StatusBadGateway, err.Error())
 	case errors.Is(err, remediation.ErrEncryptionNotReady):
 		writeError(w, http.StatusServiceUnavailable, err.Error())
 	case errors.Is(err, remediation.ErrInvalidScope),
@@ -460,6 +463,21 @@ func (s *Server) handleWorkerClaimRemediation(w http.ResponseWriter, r *http.Req
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"job": job})
+}
+
+func (s *Server) handleWorkerRefreshGitHubToken(w http.ResponseWriter, r *http.Request) {
+	runID, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusNotFound, "Remediation run not found")
+		return
+	}
+	token, expiresAt, err := s.remediation.RefreshGitHubToken(r.Context(), runID)
+	if err != nil {
+		s.logger.Error("worker refresh GitHub token", "runId", runID, "error", err)
+		writeRemediationError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"token": token, "expiresAt": expiresAt})
 }
 
 func (s *Server) handleWorkerUpdateRemediation(w http.ResponseWriter, r *http.Request) {

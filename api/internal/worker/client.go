@@ -33,6 +33,7 @@ type APIClient interface {
 	ClaimNext(ctx context.Context) (*remediation.ClaimedJob, error)
 	UpdateProgress(ctx context.Context, runID uuid.UUID, payload ProgressPayload) error
 	GetStatus(ctx context.Context, runID uuid.UUID) (sqlc.RemediationStatus, error)
+	RefreshGitHubToken(ctx context.Context, runID uuid.UUID) (string, error)
 }
 
 type HTTPClient struct {
@@ -137,4 +138,27 @@ func (c *HTTPClient) GetStatus(ctx context.Context, runID uuid.UUID) (sqlc.Remed
 		return "", fmt.Errorf("decode run status: %w", err)
 	}
 	return parsed.Status, nil
+}
+
+func (c *HTTPClient) RefreshGitHubToken(ctx context.Context, runID uuid.UUID) (string, error) {
+	resp, err := c.doJSON(ctx, http.MethodPost, "/api/v1/worker/remediations/"+runID.String()+"/github-token", nil)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return "", readAPIError(resp)
+	}
+
+	var parsed struct {
+		Token string `json:"token"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
+		return "", fmt.Errorf("decode GitHub token: %w", err)
+	}
+	if parsed.Token == "" {
+		return "", fmt.Errorf("warden API returned an empty GitHub token")
+	}
+	return parsed.Token, nil
 }
