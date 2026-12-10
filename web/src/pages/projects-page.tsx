@@ -547,19 +547,6 @@ function ProjectTableRow({
       {showActionCol && (
         <TableCell className="px-2.5 py-3 text-right align-middle whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
           <div className="inline-flex items-center justify-end gap-1.5">
-            {canCollect && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={collecting}
-                title={`Collect ${p.name} now`}
-                onClick={() => void onCollect(p)}
-              >
-                {collecting ? <Spinner data-icon="inline-start" /> : <RefreshCwIcon data-icon="inline-start" />}
-                {collecting ? 'Collecting...' : 'Collect'}
-              </Button>
-            )}
             {canFixWithAgent && (
               <Button
                 type="button"
@@ -576,6 +563,19 @@ function ProjectTableRow({
               >
                 <BotIcon data-icon="inline-start" />
                 Fix
+              </Button>
+            )}
+            {canCollect && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={collecting}
+                title={`Collect ${p.name} now`}
+                onClick={() => void onCollect(p)}
+              >
+                {collecting ? <Spinner data-icon="inline-start" /> : <RefreshCwIcon data-icon="inline-start" />}
+                {collecting ? 'Collecting...' : 'Collect'}
               </Button>
             )}
           </div>
