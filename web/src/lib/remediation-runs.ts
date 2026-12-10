@@ -25,3 +25,13 @@ export function runScopeLabel(run: RemediationRun): string {
   const sep = run.packageKey.indexOf(':')
   return sep >= 0 ? run.packageKey.slice(sep + 1) : run.packageKey
 }
+
+export function formatRunDuration(run: RemediationRun, now: number): string {
+  if (!run.startedAt) return '—'
+  const end = run.finishedAt ? Date.parse(run.finishedAt) : now
+  const secs = Math.max(0, Math.round((end - Date.parse(run.startedAt)) / 1000))
+  if (secs < 60) return `${secs}s`
+  const mins = Math.floor(secs / 60)
+  if (mins < 60) return `${mins}m ${secs % 60}s`
+  return `${Math.floor(mins / 60)}h ${mins % 60}m`
+}

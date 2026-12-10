@@ -149,11 +149,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/projects/{id}/remediations", s.requireAuth(s.handleTriggerRemediation))
 	mux.HandleFunc("GET /api/v1/remediations", s.requireAuth(s.handleListRemediations))
 	mux.HandleFunc("GET /api/v1/remediations/{id}", s.requireAuth(s.handleGetRemediation))
+	mux.HandleFunc("GET /api/v1/remediations/{id}/logs", s.requireAuth(s.handleGetRemediationLogs))
 	mux.HandleFunc("POST /api/v1/remediations/{id}/cancel", s.requireAuth(s.handleCancelRemediation))
 
 	// Remediation worker endpoints
 	mux.HandleFunc("POST /api/v1/worker/remediations/claim", s.requireWorkerAuth(s.handleWorkerClaimRemediation))
 	mux.HandleFunc("PATCH /api/v1/worker/remediations/{id}", s.requireWorkerAuth(s.handleWorkerUpdateRemediation))
+	mux.HandleFunc("POST /api/v1/worker/remediations/{id}/logs", s.requireWorkerAuth(s.handleWorkerAppendRemediationLog))
 	mux.HandleFunc("GET /api/v1/worker/remediations/{id}/status", s.requireWorkerAuth(s.handleWorkerRemediationStatus))
 	mux.HandleFunc("POST /api/v1/worker/remediations/{id}/github-token", s.requireWorkerAuth(s.handleWorkerRefreshGitHubToken))
 

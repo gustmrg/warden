@@ -119,6 +119,18 @@ export interface RemediationRun {
   updatedAt: string
 }
 
+export interface RemediationLogChunk {
+  seq: number
+  content: string
+  createdAt: string
+}
+
+export interface RemediationRunLogs {
+  chunks: RemediationLogChunk[]
+  nextSeq: number
+  legacyLogTail?: string
+}
+
 export type RoleAssignment =
   | { assignmentId?: string; role: Role; scope: 'org' }
   | { assignmentId?: string; role: Role; scope: 'group' | 'project'; id: string }

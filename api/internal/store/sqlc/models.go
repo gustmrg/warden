@@ -713,6 +713,13 @@ type RemediationRunFinding struct {
 	FindingID uuid.UUID `json:"finding_id"`
 }
 
+type RemediationRunLogChunk struct {
+	RunID     uuid.UUID `json:"run_id"`
+	Seq       int32     `json:"seq"`
+	Content   string    `json:"content"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 type RoleAssignment struct {
 	ID             uuid.UUID     `json:"id"`
 	OrganizationID uuid.UUID     `json:"organization_id"`

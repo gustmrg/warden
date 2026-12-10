@@ -119,7 +119,8 @@ func writeRemediationError(w http.ResponseWriter, err error) {
 		errors.Is(err, remediation.ErrMissingWriteCredential),
 		errors.Is(err, remediation.ErrMissingAgentProfile),
 		errors.Is(err, remediation.ErrAgentProfileDisabled),
-		errors.Is(err, remediation.ErrInvalidStatus):
+		errors.Is(err, remediation.ErrInvalidStatus),
+		errors.Is(err, remediation.ErrInvalidLogChunk):
 		writeError(w, http.StatusBadRequest, err.Error())
 	default:
 		writeError(w, http.StatusInternalServerError, "Remediation request failed")
@@ -376,6 +377,45 @@ func (s *Server) handleGetRemediation(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *Server) handleGetRemediationLogs(w http.ResponseWriter, r *http.Request) {
+	runID, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusNotFound, "Remediation run not found")
+		return
+	}
+
+	var afterSeq int32
+	if raw := strings.TrimSpace(r.URL.Query().Get("afterSeq")); raw != "" {
+		parsed, err := strconv.ParseInt(raw, 10, 32)
+		if err != nil || parsed < 0 {
+			writeError(w, http.StatusBadRequest, "afterSeq must be a non-negative integer")
+			return
+		}
+		afterSeq = int32(parsed)
+	}
+
+	ctx := r.Context()
+	detail, err := s.remediation.GetByID(ctx, runID)
+	if err != nil {
+		writeRemediationError(w, err)
+		return
+	}
+
+	if p, ok := principalFromContext(ctx); ok && !p.CanReadProject(detail.Run.OrganizationID, detail.ProjectGroupID, detail.Run.ProjectID) {
+		writeError(w, http.StatusForbidden, "No permission to view this remediation run")
+		return
+	}
+
+	logs, err := s.remediation.GetLogs(ctx, runID, afterSeq)
+	if err != nil {
+		s.logger.Error("get remediation logs", "runId", runID, "error", err)
+		writeRemediationError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, logs)
+}
+
 func (s *Server) handleCancelRemediation(w http.ResponseWriter, r *http.Request) {
 	runID, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
@@ -524,6 +564,30 @@ func (s *Server) handleWorkerUpdateRemediation(w http.ResponseWriter, r *http.Re
 	writeJSON(w, http.StatusOK, map[string]any{
 		"run": toRemediationRunDTO(updated, false),
 	})
+}
+
+func (s *Server) handleWorkerAppendRemediationLog(w http.ResponseWriter, r *http.Request) {
+	runID, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusNotFound, "Remediation run not found")
+		return
+	}
+
+	var body struct {
+		Seq     int32  `json:"seq"`
+		Content string `json:"content"`
+	}
+	if err := decodeJSON(r, &body, false); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid payload")
+		return
+	}
+
+	if err := s.remediation.AppendLogChunk(r.Context(), runID, body.Seq, body.Content); err != nil {
+		writeRemediationError(w, err)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleWorkerRemediationStatus(w http.ResponseWriter, r *http.Request) {

@@ -17,9 +17,15 @@ import (
 	"warden/api/internal/store/sqlc"
 )
 
+type appendedLogChunk struct {
+	seq     int32
+	content string
+}
+
 type fakeAPIClient struct {
 	mu            sync.Mutex
 	updates       []ProgressPayload
+	logChunks     []appendedLogChunk
 	status        sqlc.RemediationStatus
 	claimJob      *remediation.ClaimedJob
 	freshToken    string
@@ -46,6 +52,13 @@ func (f *fakeAPIClient) UpdateProgress(_ context.Context, _ uuid.UUID, payload P
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.updates = append(f.updates, payload)
+	return nil
+}
+
+func (f *fakeAPIClient) AppendLog(_ context.Context, _ uuid.UUID, seq int32, content string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.logChunks = append(f.logChunks, appendedLogChunk{seq: seq, content: content})
 	return nil
 }
 
@@ -506,25 +519,24 @@ func TestRunnerProcessJobStreamsAgentOutputWhileRunning(t *testing.T) {
 	api := &fakeAPIClient{}
 	git := &fakeGitOps{commitSHA: "abc1234"}
 	job := sampleJob()
-	var liveTail string
+	var liveChunk string
 	cli := &fakeCLIRunner{
 		fn: func(ctx context.Context, req CLIRunRequest) (CLIRunResult, error) {
 			_, _ = io.WriteString(req.Output, "upgrading lodash with "+job.GitHubToken+"\n")
 			deadline := time.After(2 * time.Second)
-			for liveTail == "" {
+			for liveChunk == "" {
 				select {
 				case <-deadline:
-					return CLIRunResult{}, errors.New("no live log update before the agent finished")
+					return CLIRunResult{}, errors.New("no live log chunk before the agent finished")
 				case <-time.After(5 * time.Millisecond):
 				}
 				api.mu.Lock()
-				for _, u := range api.updates {
-					if u.Status == sqlc.RemediationStatusRunning && u.LogTail != nil {
-						liveTail = *u.LogTail
-					}
+				if len(api.logChunks) > 0 {
+					liveChunk = api.logChunks[0].content
 				}
 				api.mu.Unlock()
 			}
+			_, _ = io.WriteString(req.Output, "final step without trailing newline")
 			return CLIRunResult{OutputTail: "done"}, nil
 		},
 	}
@@ -540,11 +552,17 @@ func TestRunnerProcessJobStreamsAgentOutputWhileRunning(t *testing.T) {
 
 	runner.ProcessJob(context.Background(), job)
 
-	if !strings.Contains(liveTail, "upgrading lodash") {
-		t.Fatalf("live log tail = %q, want agent output", liveTail)
+	if !strings.Contains(liveChunk, "upgrading lodash") {
+		t.Fatalf("live log chunk = %q, want agent output", liveChunk)
 	}
-	if strings.Contains(liveTail, job.GitHubToken) {
-		t.Fatalf("live log tail leaked the GitHub token: %q", liveTail)
+	if strings.Contains(liveChunk, job.GitHubToken) {
+		t.Fatalf("live log chunk leaked the GitHub token: %q", liveChunk)
+	}
+	if len(api.logChunks) < 2 || api.logChunks[0].seq != 1 || api.logChunks[1].seq != 2 {
+		t.Fatalf("expected sequential live + final flushed log chunks, got %+v", api.logChunks)
+	}
+	if !strings.Contains(api.logChunks[1].content, "final step without trailing newline") {
+		t.Fatalf("expected trailing line to be flushed on completion, got %q", api.logChunks[1].content)
 	}
 }
 

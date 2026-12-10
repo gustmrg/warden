@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { BotIcon, ExternalLinkIcon, FileTextIcon, XCircleIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -8,11 +8,11 @@ import { Spinner } from '@/components/ui/spinner'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ALL, FilterSelect } from '@/components/filter-select'
 import { Empty, EmptyState, Mono, Note, PageHeader } from '@/components/page'
-import { RemediationRunDetailsDialog, RemediationRunStatusTag } from '@/components/remediation-run-details'
+import { RemediationRunStatusTag } from '@/components/remediation-run-details'
 import { cancelRemediationApi, fetchRemediationsApi } from '@/lib/api'
 import { formatDateTime, relativeTime } from '@/lib/dates'
 import { hasRole } from '@/lib/domain'
-import { ACTIVE_STATUSES, isInProgress, runScopeLabel } from '@/lib/remediation-runs'
+import { ACTIVE_STATUSES, formatRunDuration, isInProgress, runScopeLabel } from '@/lib/remediation-runs'
 import { cn } from '@/lib/utils'
 import { useSession } from '@/providers/session'
 import type { RemediationRun, RemediationStatus } from '@/types/domain'
@@ -30,23 +30,13 @@ function matchesStatus(status: RemediationStatus, filter: StatusFilter): boolean
   return status === filter
 }
 
-function formatDuration(run: RemediationRun, now: number): string {
-  if (!run.startedAt) return '—'
-  const end = run.finishedAt ? Date.parse(run.finishedAt) : now
-  const secs = Math.max(0, Math.round((end - Date.parse(run.startedAt)) / 1000))
-  if (secs < 60) return `${secs}s`
-  const mins = Math.floor(secs / 60)
-  if (mins < 60) return `${mins}m ${secs % 60}s`
-  return `${Math.floor(mins / 60)}h ${mins % 60}m`
-}
-
 export function AgentRunsPage() {
+  const navigate = useNavigate()
   const { me, myProjects, remediationTick, notifyRemediationChange } = useSession()
   const [params, setParams] = useSearchParams()
   const [runs, setRuns] = useState<RemediationRun[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [detailRun, setDetailRun] = useState<RemediationRun | null>(null)
   const [cancellingId, setCancellingId] = useState<string | null>(null)
   const [now, setNow] = useState(() => Date.now())
 
@@ -237,12 +227,12 @@ export function AgentRunsPage() {
           <Table className="text-[13px]">
             <TableHeader className="bg-subtle">
               <TableRow className="hover:bg-transparent">
-                <Th>Status</Th>
+                <Th className="w-px">Status</Th>
                 <Th>Project</Th>
                 <Th>Scope</Th>
                 <Th>Agent</Th>
-                <Th>Triggered</Th>
-                <Th>Duration</Th>
+                <Th className="w-px">Triggered</Th>
+                <Th className="w-px">Duration</Th>
                 <Th className="w-px" />
               </TableRow>
             </TableHeader>
@@ -251,38 +241,42 @@ export function AgentRunsPage() {
                 const project = myProjects.find((p) => p.id === run.projectId)
                 const canCancel = ACTIVE_STATUSES.has(run.status) && project !== undefined && hasRole(me, project, 'maintainer')
                 return (
-                  <TableRow key={run.id} onClick={() => setDetailRun(run)} className="cursor-pointer transition-colors hover:bg-hover">
-                    <TableCell className="px-3.5 py-3 align-top">
+                  <TableRow
+                    key={run.id}
+                    onClick={() => navigate(`/agent-runs/${run.id}`, { state: { run } })}
+                    className="cursor-pointer transition-colors hover:bg-hover"
+                  >
+                    <TableCell className="px-3 py-3 align-top whitespace-nowrap">
                       <RemediationRunStatusTag status={run.status} />
                     </TableCell>
-                    <TableCell className="px-3.5 py-3 align-top">
+                    <TableCell className="px-3 py-3 align-top whitespace-normal">
                       <Link
                         to={`/projects/${run.projectId}/vulnerabilities`}
                         onClick={(e) => e.stopPropagation()}
-                        className="font-semibold text-foreground hover:text-primary hover:underline"
+                        className="font-semibold text-foreground wrap-anywhere hover:text-primary hover:underline"
                       >
                         {run.projectName}
                       </Link>
                       {run.triggeredByName && (
-                        <div className="mt-0.5 text-[11.5px] text-muted-foreground">by {run.triggeredByName}</div>
+                        <div className="mt-0.5 text-[11.5px] text-muted-foreground wrap-anywhere">by {run.triggeredByName}</div>
                       )}
                     </TableCell>
-                    <TableCell className="px-3.5 py-3 align-top">
-                      <div className="font-medium">{runScopeLabel(run)}</div>
-                      <Mono className="text-[11px] text-muted-foreground">{run.branchName}</Mono>
+                    <TableCell className="px-3 py-3 align-top whitespace-normal">
+                      <div className="font-medium wrap-anywhere">{runScopeLabel(run)}</div>
+                      <Mono className="block text-[11px] text-muted-foreground wrap-anywhere">{run.branchName}</Mono>
                     </TableCell>
-                    <TableCell className="px-3.5 py-3 align-top text-muted-foreground">
-                      {run.agentProfileName ?? 'Coding agent'}
-                      {run.agentModel && <Mono className="block text-[11px]">{run.agentModel}</Mono>}
+                    <TableCell className="px-3 py-3 align-top whitespace-normal text-muted-foreground">
+                      <div className="wrap-anywhere">{run.agentProfileName ?? 'Coding agent'}</div>
+                      {run.agentModel && <Mono className="block text-[11px] wrap-anywhere">{run.agentModel}</Mono>}
                     </TableCell>
                     <TableCell
-                      className="px-3.5 py-3 align-top whitespace-nowrap"
+                      className="px-3 py-3 align-top whitespace-nowrap"
                       title={`Triggered ${formatDateTime(run.createdAt)} · ${run.startedAt ? `started ${formatDateTime(run.startedAt)}` : 'waiting for a worker'}`}
                     >
                       {relativeTime(run.createdAt)}
                     </TableCell>
-                    <TableCell className="px-3.5 py-3 align-top font-mono whitespace-nowrap tabular-nums text-muted-foreground">
-                      {formatDuration(run, now)}
+                    <TableCell className="px-3 py-3 align-top font-mono whitespace-nowrap tabular-nums text-muted-foreground">
+                      {formatRunDuration(run, now)}
                     </TableCell>
                     <TableCell className="px-2.5 py-2.5 text-right align-top whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                       <div className="inline-flex items-center gap-1">
@@ -294,9 +288,11 @@ export function AgentRunsPage() {
                             </a>
                           </Button>
                         )}
-                        <Button variant="ghost" size="sm" onClick={() => setDetailRun(run)}>
-                          <FileTextIcon className="size-3.5" />
-                          Logs
+                        <Button variant="ghost" size="sm" asChild>
+                          <Link to={`/agent-runs/${run.id}`} state={{ run }}>
+                            <FileTextIcon className="size-3.5" />
+                            Logs
+                          </Link>
                         </Button>
                         {canCancel && (
                           <Button
@@ -318,8 +314,6 @@ export function AgentRunsPage() {
           </Table>
         )}
       </Card>
-
-      <RemediationRunDetailsDialog run={detailRun} onClose={() => setDetailRun(null)} />
     </>
   )
 }
@@ -327,7 +321,10 @@ export function AgentRunsPage() {
 function Th({ children, className }: { children?: ReactNode; className?: string }) {
   return (
     <TableHead
-      className={`h-auto px-3.5 py-2.5 text-[11.5px] font-semibold tracking-wide text-muted-foreground uppercase ${className ?? ''}`}
+      className={cn(
+        'h-auto px-3 py-2.5 text-[11.5px] font-semibold tracking-wide text-muted-foreground uppercase',
+        className,
+      )}
     >
       {children}
     </TableHead>

@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -200,14 +201,38 @@ func (r *Runner) ProcessJob(ctx context.Context, job *remediation.ClaimedJob) {
 	defer cancelJob()
 
 	// Poll the API while the agent is running so user cancellations terminate the CLI promptly,
-	// and push new agent output so the dashboard shows the log before the run finishes.
-	liveLog := newTailBuffer(maxCapturedLogBytes)
+	// and stream compacted log chunks incrementally so the full run history survives completion.
+	logStream := NewLogStream()
+	var (
+		logSendMu    sync.Mutex
+		nextLogSeq   int32 = 1
+		pendingChunk string
+	)
+	flushLogs := func(flushCtx context.Context) {
+		logSendMu.Lock()
+		defer logSendMu.Unlock()
+		for {
+			if pendingChunk == "" {
+				pendingChunk = logStream.DrainBatch(defaultDrainBatchBytes)
+				if pendingChunk == "" {
+					return
+				}
+			}
+			sanitized := SanitizeToken(pendingChunk, job.GitHubToken)
+			if err := r.Client.AppendLog(flushCtx, job.RunID, nextLogSeq, sanitized); err != nil {
+				log.Warn("failed to append remediation log chunk", "seq", nextLogSeq, "error", err)
+				return
+			}
+			nextLogSeq++
+			pendingChunk = ""
+		}
+	}
+
 	watchDone := make(chan struct{})
 	go func() {
 		defer close(watchDone)
 		ticker := time.NewTicker(r.cancelPollInterval())
 		defer ticker.Stop()
-		sentLog := ""
 		for {
 			select {
 			case <-jobCtx.Done():
@@ -219,15 +244,7 @@ func (r *Runner) ProcessJob(ctx context.Context, job *remediation.ClaimedJob) {
 					cancelJob()
 					return
 				}
-				if out := liveLog.String(); out != sentLog {
-					sanitized := SanitizeToken(out, job.GitHubToken)
-					if err := r.Client.UpdateProgress(jobCtx, job.RunID, ProgressPayload{
-						Status:  sqlc.RemediationStatusRunning,
-						LogTail: &sanitized,
-					}); err == nil {
-						sentLog = out
-					}
-				}
+				flushLogs(jobCtx)
 			}
 		}
 	}()
@@ -237,10 +254,17 @@ func (r *Runner) ProcessJob(ctx context.Context, job *remediation.ClaimedJob) {
 		WorktreeDir: worktreeDir,
 		LogFile:     logFile,
 		Prompt:      job.Prompt + "\n" + remediation.TimeBudgetSection(timeoutSec),
-		Output:      liveLog,
+		Output:      logStream,
 	})
 	cancelJob()
 	<-watchDone
+
+	// Flush any trailing lines after the CLI exits using a fresh context so timeouts/cancellations
+	// still persist the final chunks.
+	logStream.Flush()
+	finalLogCtx, cancelFinalLog := context.WithTimeout(context.Background(), 15*time.Second)
+	flushLogs(finalLogCtx)
+	cancelFinalLog()
 
 	logTail = cliRes.OutputTail
 	if cancelled.Load() {

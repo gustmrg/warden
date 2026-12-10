@@ -1164,6 +1164,47 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 	}
 	resp.Body.Close()
 
+	// Worker appends incremental log chunks (with idempotent retry on seq=1)
+	for _, body := range []string{
+		`{"seq":1,"content":"{\"type\":\"thread.started\"}\n"}`,
+		`{"seq":1,"content":"{\"type\":\"thread.started\"}\n"}`,
+		`{"seq":2,"content":"{\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"Upgraded lodash\"}}\n"}`,
+	} {
+		appendLogReq, _ := http.NewRequest(
+			http.MethodPost,
+			ts.URL+"/api/v1/worker/remediations/"+triggered.Run.ID+"/logs",
+			strings.NewReader(body),
+		)
+		appendLogReq.Header.Set("Authorization", "Bearer "+workerToken)
+		appendLogReq.Header.Set("Content-Type", "application/json")
+		resp, err = http.DefaultClient.Do(appendLogReq)
+		if err != nil || resp.StatusCode != 204 {
+			t.Fatalf("worker append log failed: %v %v", resp, err)
+		}
+		resp.Body.Close()
+	}
+
+	// Incremental fetch afterSeq=1 returns only chunk 2
+	incLogsReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/remediations/"+triggered.Run.ID+"/logs?afterSeq=1", nil)
+	resp, err = doAuthed(incLogsReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("get incremental logs failed: %v %v", resp, err)
+	}
+	var incLogs struct {
+		Chunks []struct {
+			Seq     int32  `json:"seq"`
+			Content string `json:"content"`
+		} `json:"chunks"`
+		NextSeq int32 `json:"nextSeq"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&incLogs); err != nil {
+		t.Fatalf("decode incremental logs: %v", err)
+	}
+	resp.Body.Close()
+	if len(incLogs.Chunks) != 1 || incLogs.Chunks[0].Seq != 2 || incLogs.NextSeq != 2 {
+		t.Fatalf("unexpected incremental logs response: %+v", incLogs)
+	}
+
 	// Worker reports success with PR URL
 	finishReq, _ := http.NewRequest(
 		http.MethodPatch,
@@ -1184,6 +1225,27 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 		t.Fatalf("worker update succeeded failed: %v %v", resp, err)
 	}
 	resp.Body.Close()
+
+	// All log chunks remain available after the run completes
+	allLogsReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/remediations/"+triggered.Run.ID+"/logs", nil)
+	resp, err = doAuthed(allLogsReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("get full logs after completion failed: %v %v", resp, err)
+	}
+	var allLogs struct {
+		Chunks []struct {
+			Seq     int32  `json:"seq"`
+			Content string `json:"content"`
+		} `json:"chunks"`
+		NextSeq int32 `json:"nextSeq"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&allLogs); err != nil {
+		t.Fatalf("decode full logs: %v", err)
+	}
+	resp.Body.Close()
+	if len(allLogs.Chunks) != 2 || allLogs.Chunks[0].Seq != 1 || allLogs.Chunks[1].Seq != 2 || allLogs.NextSeq != 2 {
+		t.Fatalf("expected both chunks after completion, got %+v", allLogs)
+	}
 
 	// Editing the agent profile after the run must not rewrite the agent the run executed with
 	renameAgentReq, _ := http.NewRequest(

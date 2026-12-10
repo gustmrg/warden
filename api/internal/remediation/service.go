@@ -35,9 +35,14 @@ var (
 	ErrRunNotActive           = errors.New("remediation run is not in progress")
 	ErrGitHubAppToken         = errors.New("failed to create GitHub App installation token")
 	ErrInvalidStatus          = errors.New("invalid remediation status transition")
+	ErrInvalidLogChunk        = errors.New("invalid remediation log chunk")
 )
 
-const maxLogTailBytes = 64 * 1024
+const (
+	maxLogTailBytes     = 64 * 1024
+	maxLogChunkBytes    = 256 * 1024
+	maxRunTotalLogBytes = 4 * 1024 * 1024
+)
 
 // ProjectScopePackageKey is stored as package_key on project-scoped runs so the active-run
 // unique index also limits each project to one project-wide run at a time.
@@ -880,4 +885,114 @@ func (s *Service) UpdateProgress(ctx context.Context, runID uuid.UUID, up Progre
 
 	s.notify(updated.OrganizationID, updated.ProjectID)
 	return s.GetByID(ctx, runID)
+}
+
+type LogChunk struct {
+	Seq       int32     `json:"seq"`
+	Content   string    `json:"content"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+type RunLogs struct {
+	Chunks        []LogChunk `json:"chunks"`
+	NextSeq       int32      `json:"nextSeq"`
+	LegacyLogTail string     `json:"legacyLogTail,omitempty"`
+}
+
+// AppendLogChunk stores an idempotent, ordered chunk of worker output for a remediation run.
+func (s *Service) AppendLogChunk(ctx context.Context, runID uuid.UUID, seq int32, content string) error {
+	if seq <= 0 {
+		return ErrInvalidLogChunk
+	}
+	if content == "" {
+		return nil
+	}
+
+	detail, err := s.GetByID(ctx, runID)
+	if err != nil {
+		return err
+	}
+
+	if len(content) > maxLogChunkBytes {
+		content = trimUTF8Prefix(content, maxLogChunkBytes)
+	}
+
+	totalBytes, err := s.store.Queries.GetRemediationRunLogSize(ctx, runID)
+	if err != nil {
+		return err
+	}
+	if totalBytes >= maxRunTotalLogBytes {
+		return nil
+	}
+	remaining := int(maxRunTotalLogBytes - totalBytes)
+	if len(content) > remaining {
+		content = trimUTF8Prefix(content, remaining)
+	}
+	if content == "" {
+		return nil
+	}
+
+	if err := s.store.Queries.AppendRemediationRunLogChunk(ctx, sqlc.AppendRemediationRunLogChunkParams{
+		RunID:   runID,
+		Seq:     seq,
+		Content: content,
+	}); err != nil {
+		return err
+	}
+
+	s.notify(detail.Run.OrganizationID, detail.Run.ProjectID)
+	return nil
+}
+
+// GetLogs returns all log chunks strictly after afterSeq, falling back to the legacy 64 KB
+// log_tail column on initial reads (afterSeq == 0) for historical runs without chunks.
+func (s *Service) GetLogs(ctx context.Context, runID uuid.UUID, afterSeq int32) (RunLogs, error) {
+	if afterSeq < 0 {
+		afterSeq = 0
+	}
+	detail, err := s.GetByID(ctx, runID)
+	if err != nil {
+		return RunLogs{}, err
+	}
+
+	rows, err := s.store.Queries.ListRemediationRunLogChunks(ctx, sqlc.ListRemediationRunLogChunksParams{
+		RunID: runID,
+		Seq:   afterSeq,
+	})
+	if err != nil {
+		return RunLogs{}, err
+	}
+
+	chunks := make([]LogChunk, 0, len(rows))
+	nextSeq := afterSeq
+	for _, row := range rows {
+		chunks = append(chunks, LogChunk{
+			Seq:       row.Seq,
+			Content:   row.Content,
+			CreatedAt: row.CreatedAt,
+		})
+		if row.Seq > nextSeq {
+			nextSeq = row.Seq
+		}
+	}
+
+	out := RunLogs{
+		Chunks:  chunks,
+		NextSeq: nextSeq,
+	}
+	if afterSeq == 0 && len(chunks) == 0 && detail.Run.LogTail != nil && *detail.Run.LogTail != "" {
+		out.LegacyLogTail = *detail.Run.LogTail
+	}
+	return out, nil
+}
+
+func trimUTF8Prefix(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	end := maxBytes
+	for end > 0 && (s[end]&0xc0) == 0x80 {
+		end--
+	}
+	return s[:end]
 }

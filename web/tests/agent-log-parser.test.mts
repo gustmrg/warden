@@ -208,4 +208,22 @@ describe('parseAgentLog', () => {
     assert.equal(summarizeToolArgs('grep', { pattern: 'CVE-2026', path: 'api/' }), 'CVE-2026 in api/')
     assert.equal(summarizeToolArgs('read', { file_path: 'web/package.json' }), 'web/package.json')
   })
+
+  it('ignores unknown structured JSONL events without dumping raw JSON into activity while preserving stderr', () => {
+    const log = [
+      JSON.stringify({ type: 'system', subtype: 'init', model: 'claude-sonnet-4-6' }),
+      JSON.stringify({ type: 'rate_limit_event', retryAfterMs: 1000 }),
+      JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'Read', input: { file_path: 'go.mod' } }] } }),
+      'warning: npm deprecated package',
+    ].join('\n')
+
+    const parsed = parseAgentLog(log)
+    assert.equal(parsed.format, 'structured')
+    assert.equal(parsed.ignoredEvents, 1)
+    assert.equal(parsed.items.some((i) => i.kind === 'raw' && i.text.includes('rate_limit_event')), false)
+    assert.equal(parsed.items.some((i) => i.kind === 'raw' && i.text.includes('npm deprecated')), true)
+    const tool = parsed.items.find((i) => i.kind === 'tool')
+    assert.ok(tool && tool.kind === 'tool')
+    assert.equal(tool.category, 'read')
+  })
 })

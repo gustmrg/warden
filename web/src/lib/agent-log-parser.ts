@@ -2,6 +2,8 @@ export type AgentLogFormat = 'structured' | 'plain'
 
 export type AgentToolStatus = 'running' | 'done' | 'error'
 
+export type AgentToolCategory = 'read' | 'search' | 'edit' | 'command' | 'other'
+
 export type AgentLogItem =
   | { kind: 'message'; id: string; text: string; streaming?: boolean }
   | { kind: 'thinking'; id: string; text: string; streaming?: boolean }
@@ -10,6 +12,7 @@ export type AgentLogItem =
       id: string
       callId: string
       name: string
+      category: AgentToolCategory
       summary?: string
       args?: unknown
       output?: string
@@ -30,8 +33,18 @@ export interface AgentLogUsage {
 export interface ParsedAgentLog {
   format: AgentLogFormat
   truncatedHead: boolean
+  ignoredEvents: number
   items: AgentLogItem[]
   usage?: AgentLogUsage
+}
+
+export function classifyTool(name: string): AgentToolCategory {
+  const lower = name.toLowerCase()
+  if (/(bash|shell|exec|command|terminal|^run\b)/.test(lower)) return 'command'
+  if (/(edit|write|patch|replace|file_change|notebook_edit)/.test(lower)) return 'edit'
+  if (/(grep|glob|find|search|ripgrep|fetch|web_)/.test(lower)) return 'search'
+  if (/(read|view|cat|list_dir|^ls$)/.test(lower)) return 'read'
+  return 'other'
 }
 
 type JsonObject = Record<string, unknown>
@@ -135,7 +148,7 @@ function formatToolOutput(value: unknown): string | undefined {
 
 export function parseAgentLog(raw: string): ParsedAgentLog {
   if (!raw || !raw.trim()) {
-    return { format: 'plain', truncatedHead: false, items: [] }
+    return { format: 'plain', truncatedHead: false, ignoredEvents: 0, items: [] }
   }
 
   const lines = raw.split(/\r?\n/)
@@ -145,6 +158,7 @@ export function parseAgentLog(raw: string): ParsedAgentLog {
   const usage: AgentLogUsage = {}
   let hasUsage = false
   let structuredCount = 0
+  let ignoredEvents = 0
   let truncatedHead = false
   let nextId = 1
   const genId = (prefix: string) => `${prefix}-${nextId++}`
@@ -196,7 +210,10 @@ export function parseAgentLog(raw: string): ParsedAgentLog {
     finishStreaming()
     const existing = toolByCallId.get(patch.callId)
     if (existing) {
-      if (patch.name) existing.name = patch.name
+      if (patch.name) {
+        existing.name = patch.name
+        existing.category = classifyTool(patch.name)
+      }
       if (patch.args !== undefined) existing.args = patch.args
       if (patch.summary !== undefined) existing.summary = patch.summary
       else if (patch.args !== undefined && !existing.summary) {
@@ -212,6 +229,7 @@ export function parseAgentLog(raw: string): ParsedAgentLog {
       id: genId('tool'),
       callId: patch.callId,
       name,
+      category: classifyTool(name),
       summary: patch.summary ?? summarizeToolArgs(name, patch.args),
       args: patch.args,
       output: patch.output,
@@ -730,14 +748,14 @@ export function parseAgentLog(raw: string): ParsedAgentLog {
       }
 
       default:
-        // Unknown structured event type: keep visible as raw fallback so nothing is silently dropped.
-        pushRaw(line)
+        // Unknown structured JSONL events stay accessible in the Raw view without cluttering the activity timeline.
+        ignoredEvents++
         break
     }
   }
 
   if (structuredCount === 0) {
-    return { format: 'plain', truncatedHead: false, items: [] }
+    return { format: 'plain', truncatedHead: false, ignoredEvents: 0, items: [] }
   }
 
   // Drop the leading truncated JSON fragment if we confirmed the rest of the stream is structured JSONL.
@@ -755,6 +773,7 @@ export function parseAgentLog(raw: string): ParsedAgentLog {
   return {
     format: 'structured',
     truncatedHead,
+    ignoredEvents,
     items,
     usage: hasUsage ? usage : undefined,
   }

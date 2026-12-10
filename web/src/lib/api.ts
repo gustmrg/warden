@@ -15,6 +15,7 @@ import type {
   ProjectMember,
   ProjectToken,
   RemediationRun,
+  RemediationRunLogs,
   RemediationScopeType,
   RemediationStatus,
   ReportSummary,
@@ -712,6 +713,11 @@ export async function fetchRemediationsApi(params?: {
 export async function fetchRemediationDetailApi(runId: string): Promise<RemediationRun> {
   const res = await request<{ run: RemediationRun }>(`/api/v1/remediations/${runId}`)
   return res.run
+}
+
+export async function fetchRemediationLogsApi(runId: string, afterSeq = 0): Promise<RemediationRunLogs> {
+  const suffix = afterSeq > 0 ? `?afterSeq=${afterSeq}` : ''
+  return request<RemediationRunLogs>(`/api/v1/remediations/${runId}/logs${suffix}`)
 }
 
 export async function cancelRemediationApi(runId: string): Promise<RemediationRun> {
