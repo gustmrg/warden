@@ -49,7 +49,7 @@ export function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpen
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-x-hidden overflow-y-auto sm:max-w-xl">
         {open &&
           (!created ? (
             <CreateStep onCreated={setCreated} onCancel={close} />
@@ -65,14 +65,14 @@ export function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpen
 
 function StepHeader({ icon, step, title, description }: { icon: ReactNode; step: number; title: string; description: ReactNode }) {
   return (
-    <DialogHeader className="flex-row items-start gap-3">
+    <DialogHeader className="flex-row items-start gap-3 pr-7">
       <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-primary [&_svg]:size-5">
         {icon}
       </div>
-      <div className="grid gap-1">
+      <div className="grid min-w-0 gap-1">
         <span className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">Step {step} of 2</span>
         <DialogTitle>{title}</DialogTitle>
-        <DialogDescription className="text-[12.5px]">{description}</DialogDescription>
+        <DialogDescription className="text-[12.5px] wrap-anywhere">{description}</DialogDescription>
       </div>
     </DialogHeader>
   )
@@ -140,7 +140,7 @@ function CreateStep({ onCreated, onCancel }: { onCreated: (p: CreatedProject) =>
   }
 
   return (
-    <form onSubmit={submit} noValidate className="grid gap-4">
+    <form onSubmit={submit} noValidate className="grid min-w-0 grid-cols-1 gap-4">
       <StepHeader
         icon={<FolderPlusIcon />}
         step={1}
@@ -148,7 +148,7 @@ function CreateStep({ onCreated, onCancel }: { onCreated: (p: CreatedProject) =>
         description="A project monitors the dependencies of one repository. Choose how Warden gets its dependency list."
       />
 
-      <div>
+      <div className="min-w-0">
         <Field label="Project name" htmlFor="new-project-name">
           <Input
             id="new-project-name"
@@ -175,10 +175,10 @@ function CreateStep({ onCreated, onCancel }: { onCreated: (p: CreatedProject) =>
               <label
                 key={o.value}
                 htmlFor={`mode-${o.value}`}
-                className="flex cursor-pointer gap-2.5 rounded-lg border px-3 py-2.5 transition-colors hover:bg-hover has-data-checked:border-primary has-data-checked:bg-brand-soft"
+                className="flex min-w-0 cursor-pointer gap-2.5 rounded-lg border px-3 py-2.5 transition-colors hover:bg-hover has-data-checked:border-primary has-data-checked:bg-brand-soft"
               >
-                <RadioGroupItem id={`mode-${o.value}`} value={o.value} className="mt-0.5" />
-                <span className="grid gap-0.5">
+                <RadioGroupItem id={`mode-${o.value}`} value={o.value} className="mt-0.5 shrink-0" />
+                <span className="grid min-w-0 gap-0.5">
                   <span className="text-[13px] font-semibold">{o.title}</span>
                   <span className="text-[12px] leading-snug text-muted-foreground">{o.body}</span>
                 </span>
@@ -215,6 +215,7 @@ function CreateStep({ onCreated, onCancel }: { onCreated: (p: CreatedProject) =>
             <FilterSelect
               id="new-project-git-cred"
               label="GitHub credential"
+              className="w-full"
               value={gitCredentialId}
               onChange={setGitCredentialId}
               options={[
@@ -280,7 +281,7 @@ curl -fsS -X POST ${window.location.origin}/api/v1/ingest \\
   }
 
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       <StepHeader
         icon={<KeyRoundIcon />}
         step={2}
@@ -293,7 +294,7 @@ curl -fsS -X POST ${window.location.origin}/api/v1/ingest \\
         }
       />
 
-      <div>
+      <div className="min-w-0">
         <div className="mb-1.25 text-xs font-medium text-muted-foreground">Project token</div>
         <div className="flex items-center gap-2 rounded-md border bg-code py-1.5 pr-1.5 pl-3">
           <Mono className="min-w-0 flex-1 font-semibold break-all select-all">{project.token}</Mono>
@@ -311,7 +312,7 @@ curl -fsS -X POST ${window.location.origin}/api/v1/ingest \\
         <li>
           In your repository on GitHub (Settings → Secrets and variables → Actions), add <Mono>WARDEN_TOKEN</Mono> with
           the token above and <Mono>WARDEN_URL</Mono> with{' '}
-          <Mono>{wardenUrl}</Mono>{' '}
+          <Mono className="break-all">{wardenUrl}</Mono>{' '}
           <button
             type="button"
             onClick={async () => {
@@ -336,7 +337,7 @@ curl -fsS -X POST ${window.location.origin}/api/v1/ingest \\
         <li>Push to main. Vulnerabilities show up a few seconds after the first inventory arrives.</li>
       </ol>
 
-      <details className="rounded-md border px-3 py-2 text-[12.5px]">
+      <details className="min-w-0 rounded-md border px-3 py-2 text-[12.5px]">
         <summary className="cursor-pointer font-medium text-primary select-none">Try it from your machine first</summary>
         <div className="mt-2 mb-1.5 flex items-center justify-between gap-2">
           <p className="text-muted-foreground">Run this inside your local copy of the repository:</p>
@@ -390,7 +391,7 @@ function PullStep({ project, onClose }: { project: Extract<CreatedProject, { mod
   }
 
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       <StepHeader
         icon={<GitBranchIcon />}
         step={2}
