@@ -53,7 +53,7 @@ export function AppLayout() {
   const monitoring: NavItem[] = [
     { to: '/projects', label: 'Projects', icon: FolderIcon },
     { to: '/vulnerabilities', label: 'Vulnerabilities', icon: ListOrderedIcon, badge: openCount ? <NavCount value={openCount} /> : null, alsoActiveOn: '/vulnerabilities' },
-    { to: '/agent-runs', label: 'Agent runs', icon: BotIcon, badge: activeRemediationCount ? <NavCount value={activeRemediationCount} /> : null },
+    { to: '/agent-runs', label: 'Agent runs', icon: BotIcon, badge: activeRemediationCount ? <NavCount value={activeRemediationCount} /> : null, alsoActiveOn: '/agent-runs' },
     ...(isMaintainerSomewhere(me) ? [{ to: '/reports', label: 'Reports', icon: ChartColumnIcon }] : []),
   ]
   const config: NavItem[] = [

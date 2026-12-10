@@ -1,6 +1,7 @@
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router'
 import { AppLayout } from '@/components/layout/app-layout'
 import { AgentRunsPage } from '@/pages/agent-runs-page'
+import { AgentRunDetailPage } from '@/pages/agent-run-detail-page'
 import { Spinner } from '@/components/ui/spinner'
 import { AlertsPage } from '@/pages/alerts-page'
 import { FindingPage } from '@/pages/finding/finding-page'
@@ -44,6 +45,7 @@ export default function App() {
           <Route path="vulnerabilities" element={<VulnerabilitiesPage />} />
           <Route path="vulnerabilities/:id" element={<FindingPage />} />
           <Route path="agent-runs" element={<AgentRunsPage />} />
+          <Route path="agent-runs/:id" element={<AgentRunDetailPage />} />
           <Route path="reports" element={<ReportsPage />} />
           <Route path="alerts" element={<AlertsPage />} />
           <Route path="members" element={<MembersPage />} />

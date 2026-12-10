@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
+import { Link, useLocation } from 'react-router'
 import { ExternalLinkIcon, FileTextIcon, GitPullRequestIcon, XCircleIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
-import { ListCard, Mono, Muted, Row, RowSide, RowTitle, SectionTitle } from '@/components/page'
-import { RemediationRunDetailsDialog, RemediationRunStatusTag } from '@/components/remediation-run-details'
+import { ListCard, Mono, Muted, Row, RowSide, RowTitle, SectionTitle, type BreadcrumbItem } from '@/components/page'
+import { RemediationRunStatusTag } from '@/components/remediation-run-details'
 import { cancelRemediationApi, fetchRemediationsApi } from '@/lib/api'
 import { ACTIVE_STATUSES, runScopeLabel } from '@/lib/remediation-runs'
 import { formatDateTime } from '@/lib/dates'
@@ -18,12 +19,15 @@ export function RemediationRunsPanel({
   filter: { findingId: string } | { projectId: string }
   canManage: boolean
 }) {
+  const location = useLocation()
   const findingId = 'findingId' in filter ? filter.findingId : undefined
   const projectId = 'projectId' in filter ? filter.projectId : undefined
   const { remediationTick, notifyRemediationChange } = useSession()
   const [runs, setRuns] = useState<RemediationRun[]>([])
   const [cancellingId, setCancellingId] = useState<string | null>(null)
-  const [detailRun, setDetailRun] = useState<RemediationRun | null>(null)
+  const fromItems: BreadcrumbItem[] = [
+    { label: findingId ? 'Vulnerability' : 'Project', to: location.pathname + location.search },
+  ]
 
   useEffect(() => {
     let active = true
@@ -120,9 +124,11 @@ export function RemediationRunsPanel({
                     </a>
                   </Button>
                 )}
-                <Button variant="ghost" size="sm" onClick={() => setDetailRun(run)}>
-                  <FileTextIcon className="size-3.5" />
-                  Logs
+                <Button variant="ghost" size="sm" asChild>
+                  <Link to={`/agent-runs/${run.id}`} state={{ run, from: fromItems }}>
+                    <FileTextIcon className="size-3.5" />
+                    Logs
+                  </Link>
                 </Button>
                 {active && canManage && (
                   <Button
@@ -140,8 +146,6 @@ export function RemediationRunsPanel({
           )
         })}
       </ListCard>
-
-      <RemediationRunDetailsDialog run={detailRun} onClose={() => setDetailRun(null)} />
     </>
   )
 }

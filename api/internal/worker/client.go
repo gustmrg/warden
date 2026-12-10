@@ -32,6 +32,7 @@ type ProgressPayload struct {
 type APIClient interface {
 	ClaimNext(ctx context.Context) (*remediation.ClaimedJob, error)
 	UpdateProgress(ctx context.Context, runID uuid.UUID, payload ProgressPayload) error
+	AppendLog(ctx context.Context, runID uuid.UUID, seq int32, content string) error
 	GetStatus(ctx context.Context, runID uuid.UUID) (sqlc.RemediationStatus, error)
 	RefreshGitHubToken(ctx context.Context, runID uuid.UUID) (string, error)
 }
@@ -109,6 +110,22 @@ func (c *HTTPClient) ClaimNext(ctx context.Context) (*remediation.ClaimedJob, er
 
 func (c *HTTPClient) UpdateProgress(ctx context.Context, runID uuid.UUID, payload ProgressPayload) error {
 	resp, err := c.doJSON(ctx, http.MethodPatch, "/api/v1/worker/remediations/"+runID.String(), payload)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return readAPIError(resp)
+	}
+	return nil
+}
+
+func (c *HTTPClient) AppendLog(ctx context.Context, runID uuid.UUID, seq int32, content string) error {
+	resp, err := c.doJSON(ctx, http.MethodPost, "/api/v1/worker/remediations/"+runID.String()+"/logs", map[string]any{
+		"seq":     seq,
+		"content": content,
+	})
 	if err != nil {
 		return err
 	}

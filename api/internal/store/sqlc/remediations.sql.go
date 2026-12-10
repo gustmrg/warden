@@ -28,6 +28,23 @@ func (q *Queries) AddRemediationRunFinding(ctx context.Context, arg AddRemediati
 	return err
 }
 
+const appendRemediationRunLogChunk = `-- name: AppendRemediationRunLogChunk :exec
+INSERT INTO remediation_run_log_chunk (run_id, seq, content)
+VALUES ($1, $2, $3)
+ON CONFLICT (run_id, seq) DO NOTHING
+`
+
+type AppendRemediationRunLogChunkParams struct {
+	RunID   uuid.UUID `json:"run_id"`
+	Seq     int32     `json:"seq"`
+	Content string    `json:"content"`
+}
+
+func (q *Queries) AppendRemediationRunLogChunk(ctx context.Context, arg AppendRemediationRunLogChunkParams) error {
+	_, err := q.db.Exec(ctx, appendRemediationRunLogChunk, arg.RunID, arg.Seq, arg.Content)
+	return err
+}
+
 const cancelRemediationRun = `-- name: CancelRemediationRun :one
 UPDATE remediation_run
 SET
@@ -315,6 +332,19 @@ func (q *Queries) GetRemediationRunDetailByID(ctx context.Context, id uuid.UUID)
 	return i, err
 }
 
+const getRemediationRunLogSize = `-- name: GetRemediationRunLogSize :one
+SELECT COALESCE(SUM(octet_length(content)), 0)::bigint AS total_bytes
+FROM remediation_run_log_chunk
+WHERE run_id = $1
+`
+
+func (q *Queries) GetRemediationRunLogSize(ctx context.Context, runID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, getRemediationRunLogSize, runID)
+	var total_bytes int64
+	err := row.Scan(&total_bytes)
+	return total_bytes, err
+}
+
 const hasActiveRemediationScopeConflict = `-- name: HasActiveRemediationScopeConflict :one
 SELECT EXISTS (
     SELECT 1
@@ -483,6 +513,45 @@ func (q *Queries) ListRemediationRunFindingIDs(ctx context.Context, runIds []uui
 	for rows.Next() {
 		var i RemediationRunFinding
 		if err := rows.Scan(&i.RunID, &i.FindingID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRemediationRunLogChunks = `-- name: ListRemediationRunLogChunks :many
+SELECT seq, content, created_at
+FROM remediation_run_log_chunk
+WHERE run_id = $1
+  AND seq > $2
+ORDER BY seq ASC
+`
+
+type ListRemediationRunLogChunksParams struct {
+	RunID uuid.UUID `json:"run_id"`
+	Seq   int32     `json:"seq"`
+}
+
+type ListRemediationRunLogChunksRow struct {
+	Seq       int32     `json:"seq"`
+	Content   string    `json:"content"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+func (q *Queries) ListRemediationRunLogChunks(ctx context.Context, arg ListRemediationRunLogChunksParams) ([]ListRemediationRunLogChunksRow, error) {
+	rows, err := q.db.Query(ctx, listRemediationRunLogChunks, arg.RunID, arg.Seq)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRemediationRunLogChunksRow{}
+	for rows.Next() {
+		var i ListRemediationRunLogChunksRow
+		if err := rows.Scan(&i.Seq, &i.Content, &i.CreatedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

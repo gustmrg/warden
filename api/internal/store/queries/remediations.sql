@@ -203,3 +203,20 @@ SELECT EXISTS (
 UPDATE remediation_run
 SET agent_name = $2, agent_model = $3
 WHERE id = $1;
+
+-- name: AppendRemediationRunLogChunk :exec
+INSERT INTO remediation_run_log_chunk (run_id, seq, content)
+VALUES ($1, $2, $3)
+ON CONFLICT (run_id, seq) DO NOTHING;
+
+-- name: ListRemediationRunLogChunks :many
+SELECT seq, content, created_at
+FROM remediation_run_log_chunk
+WHERE run_id = $1
+  AND seq > $2
+ORDER BY seq ASC;
+
+-- name: GetRemediationRunLogSize :one
+SELECT COALESCE(SUM(octet_length(content)), 0)::bigint AS total_bytes
+FROM remediation_run_log_chunk
+WHERE run_id = $1;
