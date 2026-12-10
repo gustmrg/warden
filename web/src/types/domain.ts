@@ -89,6 +89,15 @@ export type RemediationStatus =
   | 'failed'
   | 'cancelled'
 
+export interface RemediationRunUsage {
+  inputTokens?: number
+  outputTokens?: number
+  cacheReadTokens?: number
+  cacheWriteTokens?: number
+  totalTokens?: number
+  costUsd?: number
+}
+
 export interface RemediationRun {
   id: string
   projectId: string
@@ -96,6 +105,8 @@ export interface RemediationRun {
   agentProfileId: string | null
   agentProfileName: string | null
   agentModel: string | null
+  agentPreset?: AgentPreset | null
+  agentCliBinary?: string | null
   triggeredByUserId: string | null
   triggeredByName: string | null
   scopeType: RemediationScopeType
@@ -112,6 +123,8 @@ export interface RemediationRun {
   errorMessage: string | null
   promptSnapshot?: string
   logTail?: string | null
+  logTruncated?: boolean
+  usage?: RemediationRunUsage | null
   findingIds: string[]
   startedAt: string | null
   finishedAt: string | null

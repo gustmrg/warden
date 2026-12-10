@@ -6,8 +6,15 @@ import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { ListCard, Mono, Muted, Row, RowSide, RowTitle, SectionTitle, type BreadcrumbItem } from '@/components/page'
 import { RemediationRunStatusTag } from '@/components/remediation-run-details'
+import { Tag } from '@/components/tags'
 import { cancelRemediationApi, fetchRemediationsApi } from '@/lib/api'
-import { ACTIVE_STATUSES, runScopeLabel } from '@/lib/remediation-runs'
+import {
+  ACTIVE_STATUSES,
+  formatAgentCli,
+  formatUsageBreakdown,
+  formatUsageSummary,
+  runScopeLabel,
+} from '@/lib/remediation-runs'
 import { formatDateTime } from '@/lib/dates'
 import { useSession } from '@/providers/session'
 import type { RemediationRun } from '@/types/domain'
@@ -85,12 +92,17 @@ export function RemediationRunsPanel({
       <ListCard>
         {runs.map((run) => {
           const active = ACTIVE_STATUSES.has(run.status)
+          const cliLabel = formatAgentCli(run.agentPreset, run.agentCliBinary)
+          const usageSummary = formatUsageSummary(run.usage)
+          const usageBreakdown = formatUsageBreakdown(run.usage)
           return (
             <Row key={run.id}>
               <div className="min-w-0 flex-1">
                 <RowTitle className="flex flex-wrap items-center gap-1.5">
                   <RemediationRunStatusTag status={run.status} />
                   <span>{run.agentProfileName ?? 'Coding agent'}</span>
+                  {cliLabel && <Tag tone="neutral">{cliLabel}</Tag>}
+                  {run.agentModel && <Mono className="text-xs font-normal text-muted-foreground">{run.agentModel}</Mono>}
                   <span
                     className="text-xs font-normal text-muted-foreground"
                     title={run.scopeType === 'project' ? undefined : run.packageKey}
@@ -103,6 +115,11 @@ export function RemediationRunsPanel({
                 <Muted className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                   <span>Triggered {formatDateTime(run.createdAt)}</span>
                   {run.triggeredByName && <span>· by {run.triggeredByName}</span>}
+                  {usageSummary && (
+                    <span className="font-mono text-[11px] tabular-nums" title={usageBreakdown}>
+                      · {usageSummary}
+                    </span>
+                  )}
                   {run.workspacePath && (
                     <span className="truncate">
                       · <Mono className="text-[11px]">{run.workspacePath}</Mono>

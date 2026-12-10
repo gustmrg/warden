@@ -24,11 +24,12 @@ import { Markdown } from '@/components/markdown'
 import {
   parseAgentLog,
   type AgentLogItem,
-  type AgentLogUsage,
   type AgentToolCategory,
 } from '@/lib/agent-log-parser'
 import { copyToClipboard } from '@/lib/remediation'
+import { formatUsageBreakdown, formatUsageSummary } from '@/lib/remediation-runs'
 import { cn } from '@/lib/utils'
+import type { RemediationRunUsage } from '@/types/domain'
 
 const MAX_TOOL_OUTPUT_CHARS = 12_000
 
@@ -39,26 +40,6 @@ type ToolItem = Extract<AgentLogItem, { kind: 'tool' }>
 type TimelineEntry =
   | { kind: 'item'; item: AgentLogItem }
   | { kind: 'tool-group'; id: string; tools: ToolItem[] }
-
-function formatUsageSummary(usage: AgentLogUsage): string | null {
-  const parts: string[] = []
-  if (usage.totalTokens !== undefined) {
-    parts.push(`${formatTokens(usage.totalTokens)} tokens`)
-  } else if (usage.inputTokens !== undefined || usage.outputTokens !== undefined) {
-    const total = (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0)
-    parts.push(`${formatTokens(total)} tokens`)
-  }
-  if (usage.costUsd !== undefined && usage.costUsd > 0) {
-    parts.push(`$${usage.costUsd < 0.01 ? usage.costUsd.toFixed(4) : usage.costUsd.toFixed(3)}`)
-  }
-  return parts.length > 0 ? parts.join(' · ') : null
-}
-
-function formatTokens(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`
-  return String(n)
-}
 
 function formatArgsBlock(args: unknown): string | null {
   if (args === undefined || args === null) return null
@@ -343,6 +324,8 @@ export function AgentLogViewer({
   isActive,
   loading,
   isLegacyTail = false,
+  logTruncated = false,
+  usage,
   summary,
   fileName = 'agent-run.log',
 }: {
@@ -350,6 +333,8 @@ export function AgentLogViewer({
   isActive: boolean
   loading: boolean
   isLegacyTail?: boolean
+  logTruncated?: boolean
+  usage?: RemediationRunUsage | null
   summary?: string | null
   fileName?: string
 }) {
@@ -365,7 +350,9 @@ export function AgentLogViewer({
 
   const bottomSentinelRef = useRef<HTMLDivElement>(null)
   const effectiveTab: ViewTab = tab === 'summary' && summary ? 'summary' : tab === 'raw' || !isStructured ? 'raw' : 'activity'
-  const usageLabel = parsed.usage ? formatUsageSummary(parsed.usage) : null
+  const effectiveUsage = usage ?? parsed.usage ?? null
+  const usageLabel = formatUsageSummary(effectiveUsage)
+  const usageBreakdown = formatUsageBreakdown(effectiveUsage)
 
   const counts = useMemo(() => {
     let messages = 0
@@ -506,7 +493,11 @@ export function AgentLogViewer({
           </div>
 
           {loading && <Spinner className="size-3.5 text-muted-foreground" />}
-          {usageLabel && <span className="text-xs text-muted-foreground">{usageLabel}</span>}
+          {usageLabel && (
+            <span className="text-xs tabular-nums text-muted-foreground" title={usageBreakdown}>
+              {usageLabel}
+            </span>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -698,6 +689,12 @@ export function AgentLogViewer({
             </div>
           )}
 
+          {logTruncated && (
+            <div className="rounded-md border border-dashed border-warn-border bg-warn-soft/50 px-3 py-2 text-xs text-warn-text">
+              This run reached the 4 MB stored log limit; later log lines were omitted. The complete log remains on the worker host.
+            </div>
+          )}
+
           <div ref={bottomSentinelRef} className="h-px" />
         </div>
       ) : (
@@ -710,6 +707,11 @@ export function AgentLogViewer({
             <p className="py-8 text-center text-xs text-muted-foreground">
               {normalizedQuery ? 'No lines match the current filter.' : 'No raw log output captured.'}
             </p>
+          )}
+          {logTruncated && (
+            <div className="mx-4 my-3 rounded-md border border-dashed border-warn-border bg-warn-soft/50 px-3 py-2 text-xs text-warn-text">
+              This run reached the 4 MB stored log limit; later log lines were omitted. The complete log remains on the worker host.
+            </div>
           )}
           <div ref={bottomSentinelRef} className="h-px" />
         </div>

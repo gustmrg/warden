@@ -4,6 +4,7 @@ import {
   BotIcon,
   CheckIcon,
   ClockIcon,
+  CoinsIcon,
   CopyIcon,
   ExternalLinkIcon,
   FolderIcon,
@@ -19,11 +20,19 @@ import { Spinner } from '@/components/ui/spinner'
 import { AgentLogViewer } from '@/components/agent-log-viewer'
 import { Breadcrumb, Empty, Mono, Note, PageHeader, type BreadcrumbItem } from '@/components/page'
 import { RemediationRunStatusTag } from '@/components/remediation-run-details'
+import { Tag } from '@/components/tags'
 import { cancelRemediationApi, fetchRemediationDetailApi, fetchRemediationLogsApi } from '@/lib/api'
 import { formatDateTime, relativeTime } from '@/lib/dates'
 import { hasRole } from '@/lib/domain'
 import { copyToClipboard } from '@/lib/remediation'
-import { ACTIVE_STATUSES, formatRunDuration, runScopeLabel } from '@/lib/remediation-runs'
+import {
+  ACTIVE_STATUSES,
+  formatAgentCli,
+  formatRunDuration,
+  formatUsageBreakdown,
+  formatUsageSummary,
+  runScopeLabel,
+} from '@/lib/remediation-runs'
 import { useSession } from '@/providers/session'
 import type { RemediationLogChunk, RemediationRun } from '@/types/domain'
 
@@ -185,6 +194,9 @@ export function AgentRunDetailPage() {
 
   const scope = runScopeLabel(run)
   const fileName = `${run.projectName.toLowerCase().replace(/[^a-z0-9-]+/g, '-')}-${run.id.slice(0, 8)}.log`
+  const cliLabel = formatAgentCli(run.agentPreset, run.agentCliBinary)
+  const headerUsage = formatUsageSummary(run.usage)
+  const headerUsageBreakdown = formatUsageBreakdown(run.usage)
 
   return (
     <div key={run.id} className="min-w-0 space-y-4">
@@ -223,11 +235,19 @@ export function AgentRunDetailPage() {
           }
         >
           <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
-            <span className="inline-flex items-center gap-1.5">
+            <span className="inline-flex flex-wrap items-center gap-1.5">
               <BotIcon className="size-3.5 shrink-0" />
               <span className="font-medium text-foreground">{run.agentProfileName ?? 'Coding agent'}</span>
-              {run.agentModel && <Mono className="text-[11.5px]">({run.agentModel})</Mono>}
+              {cliLabel && <Tag tone="neutral">{cliLabel}</Tag>}
+              {run.agentModel && <Mono className="text-[11.5px]">{run.agentModel}</Mono>}
             </span>
+
+            {headerUsage && (
+              <span className="inline-flex items-center gap-1.5 tabular-nums" title={headerUsageBreakdown}>
+                <CoinsIcon className="size-3.5 shrink-0" />
+                <span className="font-mono text-[11.5px] text-foreground">{headerUsage}</span>
+              </span>
+            )}
 
             <span className="inline-flex items-center gap-1.5">
               <GitBranchIcon className="size-3.5 shrink-0" />
@@ -308,6 +328,8 @@ export function AgentRunDetailPage() {
           isActive={isActive}
           loading={loadingLogs}
           isLegacyTail={isLegacyTail}
+          logTruncated={Boolean(run.logTruncated)}
+          usage={run.usage}
           summary={run.summary}
           fileName={fileName}
         />

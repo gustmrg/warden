@@ -95,7 +95,12 @@ describe('parseAgentLog', () => {
         type: 'result',
         total_cost_usd: 0.045,
         duration_ms: 8200,
-        usage: { input_tokens: 2000, output_tokens: 450 },
+        usage: {
+          input_tokens: 2000,
+          output_tokens: 450,
+          cache_read_input_tokens: 3000,
+          cache_creation_input_tokens: 200,
+        },
         result: 'Reading manifest',
       }),
     ].join('\n')
@@ -113,6 +118,9 @@ describe('parseAgentLog', () => {
     assert.equal(tool.status, 'done')
     assert.equal(tool.output, 'module example.com/app')
 
+    assert.equal(parsed.usage?.cacheReadTokens, 3000)
+    assert.equal(parsed.usage?.cacheWriteTokens, 200)
+    assert.equal(parsed.usage?.totalTokens, 5650)
     assert.equal(parsed.usage?.costUsd, 0.045)
     assert.equal(parsed.usage?.durationMs, 8200)
   })
