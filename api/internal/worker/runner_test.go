@@ -588,3 +588,104 @@ func TestRunnerProcessJobFailsBeforeCloneWhenAgentCLIMissing(t *testing.T) {
 		t.Fatalf("unexpected updates: %+v", api.updates)
 	}
 }
+
+func TestRunnerProcessJobForwardsTelemetryOnSuccessAndFailure(t *testing.T) {
+	inTok := int64(1200)
+	outTok := int64(300)
+	totTok := int64(1500)
+	cost := 0.042
+
+	t.Run("success", func(t *testing.T) {
+		api := &fakeAPIClient{}
+		prs := &fakePRCreator{result: PRResult{URL: "https://github.com/acme/billing-api/pull/9", Number: 9}}
+		job := sampleJob()
+		job.Agent.Model = nil
+		cli := &fakeCLIRunner{
+			fn: func(_ context.Context, _ CLIRunRequest) (CLIRunResult, error) {
+				return CLIRunResult{
+					OutputTail: "ok",
+					Telemetry: RunTelemetry{
+						Model: "claude-sonnet-4-6",
+						Usage: &remediation.RunUsage{
+							InputTokens:  &inTok,
+							OutputTokens: &outTok,
+							TotalTokens:  &totTok,
+							CostUSD:      &cost,
+						},
+					},
+				}, nil
+			},
+		}
+
+		runner := &Runner{
+			Client:       api,
+			Git:          &fakeGitOps{commitSHA: "abc1234"},
+			CLI:          cli,
+			PRs:          prs,
+			WorkspaceDir: t.TempDir(),
+		}
+		runner.ProcessJob(context.Background(), job)
+
+		last := api.updates[len(api.updates)-1]
+		if last.Status != sqlc.RemediationStatusSucceeded {
+			t.Fatalf("final status = %s, want succeeded", last.Status)
+		}
+		if last.AgentModel == nil || *last.AgentModel != "claude-sonnet-4-6" {
+			t.Fatalf("AgentModel = %v, want claude-sonnet-4-6", last.AgentModel)
+		}
+		if last.Usage == nil || last.Usage.CostUSD == nil || *last.Usage.CostUSD != cost ||
+			last.Usage.TotalTokens == nil || *last.Usage.TotalTokens != totTok {
+			t.Fatalf("unexpected Usage: %+v", last.Usage)
+		}
+		// PR body shows the effective model in Run details, but never leaks internal spend.
+		if len(prs.created) != 1 {
+			t.Fatalf("expected 1 PR created, got %d", len(prs.created))
+		}
+		if !strings.Contains(prs.created[0].Body, "`claude-sonnet-4-6`") {
+			t.Fatalf("expected effective model in PR body:\n%s", prs.created[0].Body)
+		}
+		if strings.Contains(prs.created[0].Body, "0.042") || strings.Contains(prs.created[0].Body, "$") {
+			t.Fatalf("PR body should not expose internal run cost:\n%s", prs.created[0].Body)
+		}
+	})
+
+	t.Run("failure preserves usage", func(t *testing.T) {
+		api := &fakeAPIClient{}
+		cli := &fakeCLIRunner{
+			fn: func(_ context.Context, _ CLIRunRequest) (CLIRunResult, error) {
+				return CLIRunResult{
+					OutputTail: "partial output",
+					Telemetry: RunTelemetry{
+						Model: "claude-opus-4-6",
+						Usage: &remediation.RunUsage{
+							InputTokens:  &inTok,
+							OutputTokens: &outTok,
+							TotalTokens:  &totTok,
+							CostUSD:      &cost,
+						},
+					},
+				}, errors.New("exit status 1")
+			},
+		}
+
+		runner := &Runner{
+			Client:       api,
+			Git:          &fakeGitOps{},
+			CLI:          cli,
+			PRs:          &fakePRCreator{},
+			WorkspaceDir: t.TempDir(),
+		}
+		runner.ProcessJob(context.Background(), sampleJob())
+
+		last := api.updates[len(api.updates)-1]
+		if last.Status != sqlc.RemediationStatusFailed {
+			t.Fatalf("final status = %s, want failed", last.Status)
+		}
+		if last.AgentModel == nil || *last.AgentModel != "claude-opus-4-6" {
+			t.Fatalf("AgentModel = %v, want claude-opus-4-6", last.AgentModel)
+		}
+		if last.Usage == nil || last.Usage.CostUSD == nil || *last.Usage.CostUSD != cost {
+			t.Fatalf("expected failure update to preserve usage, got %+v", last.Usage)
+		}
+	})
+}

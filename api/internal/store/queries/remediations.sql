@@ -62,7 +62,9 @@ RETURNING
     scope_type, package_key, status, prompt_snapshot, base_branch, branch_name,
     open_as_draft, workspace_path, commit_sha, pr_url, pr_number,
     summary, error_message, log_tail, started_at, finished_at, created_at, updated_at,
-    agent_name, agent_model;
+    agent_name, agent_model, agent_preset, agent_cli_binary,
+    input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, total_tokens,
+    cost_usd, log_truncated;
 
 -- name: AddRemediationRunFinding :exec
 INSERT INTO remediation_run_finding (run_id, finding_id)
@@ -75,13 +77,17 @@ SELECT
     r.scope_type, r.package_key, r.status, r.prompt_snapshot, r.base_branch, r.branch_name,
     r.open_as_draft, r.workspace_path, r.commit_sha, r.pr_url, r.pr_number,
     r.summary, r.error_message, r.log_tail, r.started_at, r.finished_at, r.created_at, r.updated_at,
-    r.agent_name, r.agent_model,
+    r.agent_name, r.agent_model, r.agent_preset, r.agent_cli_binary,
+    r.input_tokens, r.output_tokens, r.cache_read_tokens, r.cache_write_tokens, r.total_tokens,
+    r.cost_usd, r.log_truncated,
     p.name AS project_name,
     p.group_id AS project_group_id,
     g.name AS group_name,
     o.name AS org_name,
     ap.name AS agent_profile_name,
     ap.model AS agent_profile_model,
+    ap.preset AS agent_profile_preset,
+    ap.cli_binary AS agent_profile_cli_binary,
     u.name AS triggered_by_name,
     u.email AS triggered_by_email
 FROM remediation_run r
@@ -99,11 +105,15 @@ SELECT
     r.scope_type, r.package_key, r.status, r.prompt_snapshot, r.base_branch, r.branch_name,
     r.open_as_draft, r.workspace_path, r.commit_sha, r.pr_url, r.pr_number,
     r.summary, r.error_message, r.log_tail, r.started_at, r.finished_at, r.created_at, r.updated_at,
-    r.agent_name, r.agent_model,
+    r.agent_name, r.agent_model, r.agent_preset, r.agent_cli_binary,
+    r.input_tokens, r.output_tokens, r.cache_read_tokens, r.cache_write_tokens, r.total_tokens,
+    r.cost_usd, r.log_truncated,
     p.name AS project_name,
     p.group_id AS project_group_id,
     ap.name AS agent_profile_name,
     ap.model AS agent_profile_model,
+    ap.preset AS agent_profile_preset,
+    ap.cli_binary AS agent_profile_cli_binary,
     u.name AS triggered_by_name,
     u.email AS triggered_by_email
 FROM remediation_run r
@@ -148,7 +158,9 @@ RETURNING
     r.scope_type, r.package_key, r.status, r.prompt_snapshot, r.base_branch, r.branch_name,
     r.open_as_draft, r.workspace_path, r.commit_sha, r.pr_url, r.pr_number,
     r.summary, r.error_message, r.log_tail, r.started_at, r.finished_at, r.created_at, r.updated_at,
-    r.agent_name, r.agent_model;
+    r.agent_name, r.agent_model, r.agent_preset, r.agent_cli_binary,
+    r.input_tokens, r.output_tokens, r.cache_read_tokens, r.cache_write_tokens, r.total_tokens,
+    r.cost_usd, r.log_truncated;
 
 -- name: UpdateRemediationRunProgress :one
 UPDATE remediation_run
@@ -163,6 +175,13 @@ SET
     summary = COALESCE(sqlc.narg(summary), summary),
     error_message = COALESCE(sqlc.narg(error_message), error_message),
     log_tail = COALESCE(sqlc.narg(log_tail), log_tail),
+    agent_model = COALESCE(NULLIF(sqlc.narg(agent_model)::text, ''), agent_model),
+    input_tokens = COALESCE(sqlc.narg(input_tokens), input_tokens),
+    output_tokens = COALESCE(sqlc.narg(output_tokens), output_tokens),
+    cache_read_tokens = COALESCE(sqlc.narg(cache_read_tokens), cache_read_tokens),
+    cache_write_tokens = COALESCE(sqlc.narg(cache_write_tokens), cache_write_tokens),
+    total_tokens = COALESCE(sqlc.narg(total_tokens), total_tokens),
+    cost_usd = COALESCE(sqlc.narg(cost_usd), cost_usd),
     finished_at = COALESCE(sqlc.narg(finished_at), finished_at),
     updated_at = now()
 WHERE id = $1
@@ -172,7 +191,9 @@ RETURNING
     scope_type, package_key, status, prompt_snapshot, base_branch, branch_name,
     open_as_draft, workspace_path, commit_sha, pr_url, pr_number,
     summary, error_message, log_tail, started_at, finished_at, created_at, updated_at,
-    agent_name, agent_model;
+    agent_name, agent_model, agent_preset, agent_cli_binary,
+    input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, total_tokens,
+    cost_usd, log_truncated;
 
 -- name: CancelRemediationRun :one
 UPDATE remediation_run
@@ -188,7 +209,9 @@ RETURNING
     scope_type, package_key, status, prompt_snapshot, base_branch, branch_name,
     open_as_draft, workspace_path, commit_sha, pr_url, pr_number,
     summary, error_message, log_tail, started_at, finished_at, created_at, updated_at,
-    agent_name, agent_model;
+    agent_name, agent_model, agent_preset, agent_cli_binary,
+    input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, total_tokens,
+    cost_usd, log_truncated;
 
 -- name: HasActiveRemediationScopeConflict :one
 SELECT EXISTS (
@@ -201,8 +224,20 @@ SELECT EXISTS (
 
 -- name: SetRemediationRunAgentSnapshot :exec
 UPDATE remediation_run
-SET agent_name = $2, agent_model = $3
+SET
+    agent_name = $2,
+    agent_model = $3,
+    agent_preset = $4,
+    agent_cli_binary = $5
 WHERE id = $1;
+
+-- name: MarkRemediationRunLogTruncated :exec
+UPDATE remediation_run
+SET
+    log_truncated = true,
+    updated_at = now()
+WHERE id = $1
+  AND log_truncated = false;
 
 -- name: AppendRemediationRunLogChunk :exec
 INSERT INTO remediation_run_log_chunk (run_id, seq, content)

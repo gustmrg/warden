@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -84,16 +85,28 @@ type TriggerInput struct {
 	OpenAsDraft    *bool
 }
 
+type RunUsage struct {
+	InputTokens      *int64   `json:"inputTokens,omitempty"`
+	OutputTokens     *int64   `json:"outputTokens,omitempty"`
+	CacheReadTokens  *int64   `json:"cacheReadTokens,omitempty"`
+	CacheWriteTokens *int64   `json:"cacheWriteTokens,omitempty"`
+	TotalTokens      *int64   `json:"totalTokens,omitempty"`
+	CostUSD          *float64 `json:"costUsd,omitempty"`
+}
+
 type RunDetail struct {
 	Run              sqlc.RemediationRun
 	ProjectName      string
 	ProjectGroupID   uuid.UUID
 	AgentProfileName *string
-	// AgentProfileModel is the profile's current model; use Agent() for what the run executed with.
-	AgentProfileModel *string
-	TriggeredByName   *string
-	TriggeredByEmail  *string
-	FindingIDs        []uuid.UUID
+	// AgentProfileModel, Preset, and CLIBinary are the profile's current values; use Agent()
+	// for what the run executed with.
+	AgentProfileModel     *string
+	AgentProfilePreset    *sqlc.AgentPreset
+	AgentProfileCLIBinary *string
+	TriggeredByName       *string
+	TriggeredByEmail      *string
+	FindingIDs            []uuid.UUID
 }
 
 // ClaimedJob is the self-contained job payload handed to an authenticated worker.
@@ -166,6 +179,8 @@ type ProgressUpdate struct {
 	Summary       *string
 	ErrorMessage  *string
 	LogTail       *string
+	AgentModel    *string
+	Usage         *RunUsage
 }
 
 func (s *Service) resolveWriteCredential(ctx context.Context, proj sqlc.Project) (sqlc.GetGitCredentialByIDAndOrgRow, error) {
@@ -489,24 +504,64 @@ func (s *Service) GetByID(ctx context.Context, runID uuid.UUID) (RunDetail, erro
 			UpdatedAt:         row.UpdatedAt,
 			AgentName:         row.AgentName,
 			AgentModel:        row.AgentModel,
+			AgentPreset:       row.AgentPreset,
+			AgentCliBinary:    row.AgentCliBinary,
+			InputTokens:       row.InputTokens,
+			OutputTokens:      row.OutputTokens,
+			CacheReadTokens:   row.CacheReadTokens,
+			CacheWriteTokens:  row.CacheWriteTokens,
+			TotalTokens:       row.TotalTokens,
+			CostUsd:           row.CostUsd,
+			LogTruncated:      row.LogTruncated,
 		},
-		ProjectName:       row.ProjectName,
-		ProjectGroupID:    row.ProjectGroupID,
-		AgentProfileName:  row.AgentProfileName,
-		AgentProfileModel: row.AgentProfileModel,
-		TriggeredByName:   row.TriggeredByName,
-		TriggeredByEmail:  row.TriggeredByEmail,
-		FindingIDs:        fids,
+		ProjectName:           row.ProjectName,
+		ProjectGroupID:        row.ProjectGroupID,
+		AgentProfileName:      row.AgentProfileName,
+		AgentProfileModel:     row.AgentProfileModel,
+		AgentProfilePreset:    row.AgentProfilePreset,
+		AgentProfileCLIBinary: row.AgentProfileCliBinary,
+		TriggeredByName:       row.TriggeredByName,
+		TriggeredByEmail:      row.TriggeredByEmail,
+		FindingIDs:            fids,
 	}, nil
 }
 
-// Agent returns the agent name and model a run executes with: the snapshot taken when a worker
-// claimed it, or the current profile for runs still queued or claimed before snapshots existed.
-func (d RunDetail) Agent() (name, model *string) {
+// Agent returns the agent name, model, CLI preset, and binary a run executes with: the snapshot
+// taken when a worker claimed it (with the model refined by the CLI stream when available), or the
+// current profile for runs still queued or claimed before snapshots existed.
+func (d RunDetail) Agent() (name, model *string, preset *sqlc.AgentPreset, binary *string) {
 	if d.Run.AgentName != nil {
-		return d.Run.AgentName, d.Run.AgentModel
+		p := d.Run.AgentPreset
+		if p == nil {
+			p = d.AgentProfilePreset
+		}
+		b := d.Run.AgentCliBinary
+		if b == nil {
+			b = d.AgentProfileCLIBinary
+		}
+		return d.Run.AgentName, d.Run.AgentModel, p, b
 	}
-	return d.AgentProfileName, d.AgentProfileModel
+	return d.AgentProfileName, d.AgentProfileModel, d.AgentProfilePreset, d.AgentProfileCLIBinary
+}
+
+// Usage returns the persisted token and CLI-reported USD cost metrics for the run, or nil if none were recorded.
+func (d RunDetail) Usage() *RunUsage {
+	if d.Run.InputTokens == nil &&
+		d.Run.OutputTokens == nil &&
+		d.Run.CacheReadTokens == nil &&
+		d.Run.CacheWriteTokens == nil &&
+		d.Run.TotalTokens == nil &&
+		d.Run.CostUsd == nil {
+		return nil
+	}
+	return &RunUsage{
+		InputTokens:      d.Run.InputTokens,
+		OutputTokens:     d.Run.OutputTokens,
+		CacheReadTokens:  d.Run.CacheReadTokens,
+		CacheWriteTokens: d.Run.CacheWriteTokens,
+		TotalTokens:      d.Run.TotalTokens,
+		CostUSD:          d.Run.CostUsd,
+	}
 }
 
 func (s *Service) Cancel(ctx context.Context, runID uuid.UUID, actorUserID *uuid.UUID) (RunDetail, error) {
@@ -599,9 +654,11 @@ func (s *Service) ClaimNext(ctx context.Context) (*ClaimedJob, error) {
 		return nil, failRun(err)
 	}
 	if err := s.store.Queries.SetRemediationRunAgentSnapshot(ctx, sqlc.SetRemediationRunAgentSnapshotParams{
-		ID:         run.ID,
-		AgentName:  &agentProfile.Name,
-		AgentModel: agentProfile.Model,
+		ID:             run.ID,
+		AgentName:      &agentProfile.Name,
+		AgentModel:     agentProfile.Model,
+		AgentPreset:    &agentProfile.Preset,
+		AgentCliBinary: &agentProfile.CliBinary,
 	}); err != nil {
 		return nil, failRun(err)
 	}
@@ -818,19 +875,50 @@ func (s *Service) UpdateProgress(ctx context.Context, runID uuid.UUID, up Progre
 		finishedAt = &now
 	}
 
+	var agentModel *string
+	if up.AgentModel != nil {
+		if trimmed := strings.TrimSpace(*up.AgentModel); trimmed != "" {
+			agentModel = &trimmed
+		}
+	}
+
+	var (
+		inputTokens      *int64
+		outputTokens     *int64
+		cacheReadTokens  *int64
+		cacheWriteTokens *int64
+		totalTokens      *int64
+		costUSD          *float64
+	)
+	if up.Usage != nil {
+		inputTokens = sanitizeTokenCount(up.Usage.InputTokens)
+		outputTokens = sanitizeTokenCount(up.Usage.OutputTokens)
+		cacheReadTokens = sanitizeTokenCount(up.Usage.CacheReadTokens)
+		cacheWriteTokens = sanitizeTokenCount(up.Usage.CacheWriteTokens)
+		totalTokens = sanitizeTokenCount(up.Usage.TotalTokens)
+		costUSD = sanitizeCostUSD(up.Usage.CostUSD)
+	}
+
 	updated, err := s.store.Queries.UpdateRemediationRunProgress(ctx, sqlc.UpdateRemediationRunProgressParams{
-		ID:            runID,
-		Status:        up.Status,
-		BaseBranch:    strings.TrimSpace(up.BaseBranch),
-		BranchName:    strings.TrimSpace(up.BranchName),
-		WorkspacePath: up.WorkspacePath,
-		CommitSha:     up.CommitSHA,
-		PrUrl:         up.PRURL,
-		PrNumber:      up.PRNumber,
-		Summary:       up.Summary,
-		ErrorMessage:  up.ErrorMessage,
-		LogTail:       logTail,
-		FinishedAt:    finishedAt,
+		ID:               runID,
+		Status:           up.Status,
+		BaseBranch:       strings.TrimSpace(up.BaseBranch),
+		BranchName:       strings.TrimSpace(up.BranchName),
+		WorkspacePath:    up.WorkspacePath,
+		CommitSha:        up.CommitSHA,
+		PrUrl:            up.PRURL,
+		PrNumber:         up.PRNumber,
+		Summary:          up.Summary,
+		ErrorMessage:     up.ErrorMessage,
+		LogTail:          logTail,
+		AgentModel:       agentModel,
+		InputTokens:      inputTokens,
+		OutputTokens:     outputTokens,
+		CacheReadTokens:  cacheReadTokens,
+		CacheWriteTokens: cacheWriteTokens,
+		TotalTokens:      totalTokens,
+		CostUsd:          costUSD,
+		FinishedAt:       finishedAt,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s.GetByID(ctx, runID)
@@ -922,13 +1010,25 @@ func (s *Service) AppendLogChunk(ctx context.Context, runID uuid.UUID, seq int32
 		return err
 	}
 	if totalBytes >= maxRunTotalLogBytes {
+		if err := s.store.Queries.MarkRemediationRunLogTruncated(ctx, runID); err != nil {
+			return err
+		}
+		s.notify(detail.Run.OrganizationID, detail.Run.ProjectID)
 		return nil
 	}
 	remaining := int(maxRunTotalLogBytes - totalBytes)
+	truncated := false
 	if len(content) > remaining {
 		content = trimUTF8Prefix(content, remaining)
+		truncated = true
 	}
 	if content == "" {
+		if truncated {
+			if err := s.store.Queries.MarkRemediationRunLogTruncated(ctx, runID); err != nil {
+				return err
+			}
+			s.notify(detail.Run.OrganizationID, detail.Run.ProjectID)
+		}
 		return nil
 	}
 
@@ -939,9 +1039,30 @@ func (s *Service) AppendLogChunk(ctx context.Context, runID uuid.UUID, seq int32
 	}); err != nil {
 		return err
 	}
+	if truncated {
+		if err := s.store.Queries.MarkRemediationRunLogTruncated(ctx, runID); err != nil {
+			return err
+		}
+	}
 
 	s.notify(detail.Run.OrganizationID, detail.Run.ProjectID)
 	return nil
+}
+
+func sanitizeTokenCount(v *int64) *int64 {
+	if v == nil || *v < 0 {
+		return nil
+	}
+	val := *v
+	return &val
+}
+
+func sanitizeCostUSD(v *float64) *float64 {
+	if v == nil || math.IsNaN(*v) || math.IsInf(*v, 0) || *v < 0 {
+		return nil
+	}
+	val := *v
+	return &val
 }
 
 // GetLogs returns all log chunks strictly after afterSeq, falling back to the legacy 64 KB

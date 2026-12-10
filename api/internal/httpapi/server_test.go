@@ -1680,4 +1680,111 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 		t.Fatalf("expected 401 for an unauthenticated token refresh, got %v %v", resp, err)
 	}
 	resp.Body.Close()
+
+	// Remediation run telemetry: CLI snapshot survives profile edits, usage/cost and logTruncated persist
+	resp = triggerRemediation(`{"scopeType":"package","findingId":"` + findingID + `"}`)
+	if resp.StatusCode != 202 {
+		t.Fatalf("trigger telemetry run failed: %d", resp.StatusCode)
+	}
+	var telemetryTriggered struct {
+		Run struct {
+			ID             string  `json:"id"`
+			AgentProfileID *string `json:"agentProfileId"`
+			AgentPreset    *string `json:"agentPreset"`
+			AgentCLIBinary *string `json:"agentCliBinary"`
+			LogTruncated   bool    `json:"logTruncated"`
+		} `json:"run"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&telemetryTriggered); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if telemetryTriggered.Run.AgentProfileID == nil || telemetryTriggered.Run.AgentPreset == nil ||
+		telemetryTriggered.Run.AgentCLIBinary == nil || telemetryTriggered.Run.LogTruncated {
+		t.Fatalf("unexpected queued telemetry run: %+v", telemetryTriggered.Run)
+	}
+	origPreset := *telemetryTriggered.Run.AgentPreset
+	origBinary := *telemetryTriggered.Run.AgentCLIBinary
+
+	claimTelReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/worker/remediations/claim", nil)
+	claimTelReq.Header.Set("Authorization", "Bearer "+workerToken)
+	resp, err = http.DefaultClient.Do(claimTelReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("claim telemetry run failed: %v %v", resp, err)
+	}
+	resp.Body.Close()
+
+	// Mutate the profile after claim; the claimed run must keep its snapshotted preset and binary.
+	mutateProfReq, _ := http.NewRequest(http.MethodPatch, ts.URL+"/api/v1/agent-profiles/"+*telemetryTriggered.Run.AgentProfileID,
+		strings.NewReader(`{"preset":"gemini","binary":"gemini-custom"}`))
+	mutateProfReq.Header.Set("Content-Type", "application/json")
+	resp, err = doAuthed(mutateProfReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("mutate agent profile after claim failed: %v %v", resp, err)
+	}
+	resp.Body.Close()
+
+	// Exceed the 4 MB per-run log cap with 17 x 256 KB chunks and verify logTruncated flips to true.
+	bigChunk, _ := json.Marshal(map[string]any{"seq": 1, "content": strings.Repeat("a", 256*1024)})
+	for seq := 1; seq <= 17; seq++ {
+		if seq > 1 {
+			bigChunk, _ = json.Marshal(map[string]any{"seq": seq, "content": strings.Repeat("a", 256*1024)})
+		}
+		logReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/worker/remediations/"+telemetryTriggered.Run.ID+"/logs", bytes.NewReader(bigChunk))
+		logReq.Header.Set("Authorization", "Bearer "+workerToken)
+		logReq.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(logReq)
+		if err != nil || resp.StatusCode != 204 {
+			t.Fatalf("append log chunk %d failed: %v %v", seq, resp, err)
+		}
+		resp.Body.Close()
+	}
+
+	if code := patchWorkerRun(telemetryTriggered.Run.ID, `{
+		"status":"succeeded",
+		"agentModel":"claude-sonnet-4-6-resolved",
+		"usage":{"inputTokens":2000,"outputTokens":450,"cacheReadTokens":8000,"cacheWriteTokens":500,"totalTokens":10950,"costUsd":0.045}
+	}`); code != 200 {
+		t.Fatalf("worker update telemetry run = %d, want 200", code)
+	}
+
+	getTelReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/remediations/"+telemetryTriggered.Run.ID, nil)
+	resp, err = doAuthed(getTelReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("get telemetry run failed: %v %v", resp, err)
+	}
+	var telDetail struct {
+		Run struct {
+			AgentModel     *string `json:"agentModel"`
+			AgentPreset    *string `json:"agentPreset"`
+			AgentCLIBinary *string `json:"agentCliBinary"`
+			LogTruncated   bool    `json:"logTruncated"`
+			Usage          *struct {
+				InputTokens      *int64   `json:"inputTokens"`
+				OutputTokens     *int64   `json:"outputTokens"`
+				CacheReadTokens  *int64   `json:"cacheReadTokens"`
+				CacheWriteTokens *int64   `json:"cacheWriteTokens"`
+				TotalTokens      *int64   `json:"totalTokens"`
+				CostUSD          *float64 `json:"costUsd"`
+			} `json:"usage"`
+		} `json:"run"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&telDetail); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if telDetail.Run.AgentPreset == nil || *telDetail.Run.AgentPreset != origPreset ||
+		telDetail.Run.AgentCLIBinary == nil || *telDetail.Run.AgentCLIBinary != origBinary {
+		t.Fatalf("expected snapshotted CLI (%s, %s), got (%v, %v)", origPreset, origBinary, telDetail.Run.AgentPreset, telDetail.Run.AgentCLIBinary)
+	}
+	if telDetail.Run.AgentModel == nil || *telDetail.Run.AgentModel != "claude-sonnet-4-6-resolved" {
+		t.Fatalf("expected effective model claude-sonnet-4-6-resolved, got %v", telDetail.Run.AgentModel)
+	}
+	if !telDetail.Run.LogTruncated {
+		t.Fatalf("expected logTruncated=true after exceeding 4 MB log cap")
+	}
+	if telDetail.Run.Usage == nil || telDetail.Run.Usage.TotalTokens == nil || *telDetail.Run.Usage.TotalTokens != 10950 ||
+		telDetail.Run.Usage.CostUSD == nil || *telDetail.Run.Usage.CostUSD != 0.045 {
+		t.Fatalf("unexpected persisted usage: %+v", telDetail.Run.Usage)
+	}
 }

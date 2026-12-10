@@ -105,8 +105,18 @@ func (r *Runner) ProcessJob(ctx context.Context, job *remediation.ClaimedJob) {
 	var (
 		cancelled atomic.Bool
 		logTail   string
+		telemetry RunTelemetry
 		failed    bool
 	)
+
+	applyTelemetry := func(p *ProgressPayload) {
+		if m := strings.TrimSpace(telemetry.Model); m != "" {
+			p.AgentModel = &m
+		}
+		if telemetry.Usage != nil {
+			p.Usage = telemetry.Usage
+		}
+	}
 
 	reportFailure := func(err error) {
 		failed = true
@@ -124,6 +134,7 @@ func (r *Runner) ProcessJob(ctx context.Context, job *remediation.ClaimedJob) {
 			sanitizedLog := SanitizeToken(logTail, job.GitHubToken)
 			payload.LogTail = &sanitizedLog
 		}
+		applyTelemetry(&payload)
 		updateCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		if uerr := r.Client.UpdateProgress(updateCtx, job.RunID, payload); uerr != nil {
@@ -267,6 +278,10 @@ func (r *Runner) ProcessJob(ctx context.Context, job *remediation.ClaimedJob) {
 	cancelFinalLog()
 
 	logTail = cliRes.OutputTail
+	telemetry = cliRes.Telemetry
+	if m := strings.TrimSpace(telemetry.Model); m != "" {
+		job.Agent.Model = &m
+	}
 	if cancelled.Load() {
 		log.Info("stopping remediation run after cancellation")
 		return
@@ -287,10 +302,12 @@ func (r *Runner) ProcessJob(ctx context.Context, job *remediation.ClaimedJob) {
 	}
 
 	sanitizedLog := SanitizeToken(logTail, job.GitHubToken)
-	_ = r.Client.UpdateProgress(ctx, job.RunID, ProgressPayload{
+	verifyingPayload := ProgressPayload{
 		Status:  sqlc.RemediationStatusVerifying,
 		LogTail: &sanitizedLog,
-	})
+	}
+	applyTelemetry(&verifyingPayload)
+	_ = r.Client.UpdateProgress(ctx, job.RunID, verifyingPayload)
 
 	// Read the report before committing: ReadAgentReport deletes the file so it never lands in the PR.
 	report, reportErr := ReadAgentReport(worktreeDir)
@@ -303,13 +320,15 @@ func (r *Runner) ProcessJob(ctx context.Context, job *remediation.ClaimedJob) {
 	commitSHA, err := r.Git.CommitChanges(ctx, worktreeDir, baseBranch, commitMsg, author)
 	if errors.Is(err, ErrNoChanges) && report.justifiesNoChanges() {
 		summary := report.noChangesSummary()
-		if uerr := r.Client.UpdateProgress(ctx, job.RunID, ProgressPayload{
+		noChangesPayload := ProgressPayload{
 			Status:     sqlc.RemediationStatusNoChanges,
 			BaseBranch: baseBranch,
 			BranchName: job.BranchName,
 			Summary:    &summary,
 			LogTail:    &sanitizedLog,
-		}); uerr != nil {
+		}
+		applyTelemetry(&noChangesPayload)
+		if uerr := r.Client.UpdateProgress(ctx, job.RunID, noChangesPayload); uerr != nil {
 			log.Error("failed to report no-changes status", "error", uerr)
 			return
 		}
@@ -383,7 +402,7 @@ func (r *Runner) ProcessJob(ctx context.Context, job *remediation.ClaimedJob) {
 		summary = fmt.Sprintf("Committed %s and opened PR #%d.", commitSHA[:min(7, len(commitSHA))], prNumber)
 	}
 
-	if err := r.Client.UpdateProgress(ctx, job.RunID, ProgressPayload{
+	succeededPayload := ProgressPayload{
 		Status:     sqlc.RemediationStatusSucceeded,
 		BaseBranch: baseBranch,
 		BranchName: job.BranchName,
@@ -392,7 +411,9 @@ func (r *Runner) ProcessJob(ctx context.Context, job *remediation.ClaimedJob) {
 		PRNumber:   &prNumber,
 		Summary:    &summary,
 		LogTail:    &sanitizedLog,
-	}); err != nil {
+	}
+	applyTelemetry(&succeededPayload)
+	if err := r.Client.UpdateProgress(ctx, job.RunID, succeededPayload); err != nil {
 		log.Error("failed to report succeeded status", "prUrl", prURL, "error", err)
 		return
 	}
