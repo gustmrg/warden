@@ -60,6 +60,42 @@ func TestGitHubPRCreatorCreatePR(t *testing.T) {
 	}
 }
 
+func TestGitHubPRCreatorCreatePRLargeResponse(t *testing.T) {
+	largeBody := strings.Repeat("| CVE-2026-00001 | High | `pkg` | `1.0.0` -> `1.0.1` | Fixed |\n", 700)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"html_url": "https://github.com/acme/api/pull/88",
+			"number":   88,
+			"body":     largeBody,
+		})
+	}))
+	defer srv.Close()
+
+	creator := &GitHubPRCreator{
+		HTTPClient: srv.Client(),
+		BaseURL:    srv.URL,
+	}
+
+	res, err := creator.CreatePR(context.Background(), CreatePRInput{
+		Owner: "acme",
+		Repo:  "api",
+		Token: "github_pat_secret1234",
+		Title: "fix(deps): remediate 105 vulnerabilities",
+		Head:  "warden/fix-all-deps-12345678",
+		Base:  "main",
+		Body:  largeBody,
+	})
+	if err != nil {
+		t.Fatalf("CreatePR failed on large response: %v", err)
+	}
+	if res.URL != "https://github.com/acme/api/pull/88" || res.Number != 88 {
+		t.Fatalf("unexpected result: %+v", res)
+	}
+}
+
 func TestGitHubPRCreatorRedactsTokenOnError(t *testing.T) {
 	token := "github_pat_super_secret_token_9999"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

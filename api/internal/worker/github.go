@@ -14,7 +14,11 @@ import (
 	"warden/api/internal/store/sqlc"
 )
 
-const defaultGitHubAPIBaseURL = "https://api.github.com"
+const (
+	defaultGitHubAPIBaseURL = "https://api.github.com"
+	// GitHub echoes the full PR body (up to 65,536 chars) plus repository metadata in the create-PR response.
+	maxGitHubPRResponseBytes = 1 << 20
+)
 
 type CreatePRInput struct {
 	Owner string
@@ -151,7 +155,10 @@ func (c *GitHubPRCreator) CreatePR(ctx context.Context, in CreatePRInput) (PRRes
 	}
 	defer resp.Body.Close()
 
-	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 32*1024))
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxGitHubPRResponseBytes))
+	if err != nil {
+		return PRResult{}, fmt.Errorf("read github PR response: %s", SanitizeToken(err.Error(), in.Token))
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		var ghErr struct {
 			Message string `json:"message"`
