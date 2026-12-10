@@ -1743,7 +1743,14 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 	if code := patchWorkerRun(telemetryTriggered.Run.ID, `{
 		"status":"succeeded",
 		"agentModel":"claude-sonnet-4-6-resolved",
-		"usage":{"inputTokens":2000,"outputTokens":450,"cacheReadTokens":8000,"cacheWriteTokens":500,"totalTokens":10950,"costUsd":0.045}
+		"usage":{"inputTokens":2000,"outputTokens":450,"cacheReadTokens":8000,"cacheWriteTokens":500,"totalTokens":10950,"costUsd":0.045},
+		"report":{
+			"summary":"Upgraded lodash to 4.17.21.",
+			"packages":[{"name":"lodash","from":"4.17.20","to":"4.17.21","status":"fixed"}],
+			"files":[{"path":"package.json","added":1,"deleted":1,"summary":"Bump lodash"}],
+			"checks":[{"command":"npm test","result":"passed"}],
+			"trivyNote":"Trivy lockfile scan: lodash now resolves to 4.17.21."
+		}
 	}`); code != 200 {
 		t.Fatalf("worker update telemetry run = %d, want 200", code)
 	}
@@ -1767,6 +1774,19 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 				TotalTokens      *int64   `json:"totalTokens"`
 				CostUSD          *float64 `json:"costUsd"`
 			} `json:"usage"`
+			Report *struct {
+				Summary   string `json:"summary"`
+				TrivyNote string `json:"trivyNote"`
+				Packages  []struct {
+					Name   string `json:"name"`
+					Status string `json:"status"`
+				} `json:"packages"`
+			} `json:"report"`
+			Findings []struct {
+				ID          string `json:"id"`
+				AdvisoryID  string `json:"advisoryId"`
+				PackageName string `json:"packageName"`
+			} `json:"findings"`
 		} `json:"run"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&telDetail); err != nil {
@@ -1786,5 +1806,13 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 	if telDetail.Run.Usage == nil || telDetail.Run.Usage.TotalTokens == nil || *telDetail.Run.Usage.TotalTokens != 10950 ||
 		telDetail.Run.Usage.CostUSD == nil || *telDetail.Run.Usage.CostUSD != 0.045 {
 		t.Fatalf("unexpected persisted usage: %+v", telDetail.Run.Usage)
+	}
+	if telDetail.Run.Report == nil || telDetail.Run.Report.Summary != "Upgraded lodash to 4.17.21." ||
+		len(telDetail.Run.Report.Packages) != 1 || telDetail.Run.Report.TrivyNote == "" {
+		t.Fatalf("unexpected persisted report: %+v", telDetail.Run.Report)
+	}
+	if len(telDetail.Run.Findings) == 0 || telDetail.Run.Findings[0].ID != findingID ||
+		telDetail.Run.Findings[0].AdvisoryID != "CVE-2026-9999" {
+		t.Fatalf("unexpected enriched findings on run detail: %+v", telDetail.Run.Findings)
 	}
 }

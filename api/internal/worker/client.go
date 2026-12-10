@@ -29,6 +29,7 @@ type ProgressPayload struct {
 	LogTail       *string                `json:"logTail,omitempty"`
 	AgentModel    *string                `json:"agentModel,omitempty"`
 	Usage         *remediation.RunUsage  `json:"usage,omitempty"`
+	Report        *remediation.RunReport `json:"report,omitempty"`
 }
 
 type APIClient interface {

@@ -133,3 +133,72 @@ func (r *AgentReport) sanitized(token string) *AgentReport {
 	}
 	return out
 }
+
+// buildRunReport merges the coding agent's structured report, git diff numstat, and Trivy
+// verification note into the payload persisted on remediation_run.report_json.
+func buildRunReport(report *AgentReport, files []FileStat, trivyNote string) *remediation.RunReport {
+	trivy := strings.TrimSpace(trivyNote)
+	if report == nil && len(files) == 0 && trivy == "" {
+		return nil
+	}
+
+	out := &remediation.RunReport{
+		TrivyNote: trivy,
+	}
+
+	fileNotes := map[string]string{}
+	if report != nil {
+		out.Summary = strings.TrimSpace(report.Summary)
+		out.Approach = strings.TrimSpace(report.Approach)
+		for _, p := range report.Packages {
+			out.Packages = append(out.Packages, remediation.RunReportPackage{
+				Name:   strings.TrimSpace(p.Name),
+				From:   strings.TrimSpace(p.From),
+				To:     strings.TrimSpace(p.To),
+				Status: p.Status,
+				Note:   strings.TrimSpace(p.Note),
+			})
+		}
+		for _, f := range report.Files {
+			path := strings.TrimSpace(f.Path)
+			if path != "" {
+				fileNotes[path] = strings.TrimSpace(f.Summary)
+			}
+		}
+		for _, c := range report.Checks {
+			out.Checks = append(out.Checks, remediation.RunReportCheck{
+				Command: strings.TrimSpace(c.Command),
+				Result:  c.Result,
+				Details: strings.TrimSpace(c.Details),
+			})
+		}
+		for _, fu := range report.FollowUps {
+			if trimmed := strings.TrimSpace(fu); trimmed != "" {
+				out.FollowUps = append(out.FollowUps, trimmed)
+			}
+		}
+	}
+
+	if len(files) > 0 {
+		for _, f := range files {
+			out.Files = append(out.Files, remediation.RunReportFile{
+				Path:    f.Path,
+				Added:   f.Added,
+				Deleted: f.Deleted,
+				Binary:  f.Binary,
+				Summary: fileNotes[f.Path],
+			})
+		}
+	} else if report != nil {
+		for _, f := range report.Files {
+			if path := strings.TrimSpace(f.Path); path != "" {
+				out.Files = append(out.Files, remediation.RunReportFile{
+					Path:    path,
+					Summary: strings.TrimSpace(f.Summary),
+				})
+			}
+		}
+	}
+
+	return out
+}

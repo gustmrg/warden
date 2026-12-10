@@ -787,6 +787,13 @@ export function parseAgentLog(raw: string): ParsedAgentLog {
         break
       }
 
+      // --- Warden worker lifecycle stages ---
+      case 'warden_stage': {
+        finishStreaming()
+        pushStatus(asString(obj.label) ?? 'Stage', asString(obj.detail))
+        break
+      }
+
       default:
         // Unknown structured JSONL events stay accessible in the Raw view without cluttering the activity timeline.
         ignoredEvents++

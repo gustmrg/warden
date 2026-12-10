@@ -2,6 +2,7 @@ package remediation
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -43,6 +44,7 @@ const (
 	maxLogTailBytes     = 64 * 1024
 	maxLogChunkBytes    = 256 * 1024
 	maxRunTotalLogBytes = 4 * 1024 * 1024
+	maxRunReportBytes   = 256 * 1024
 )
 
 // ProjectScopePackageKey is stored as package_key on project-scoped runs so the active-run
@@ -94,6 +96,51 @@ type RunUsage struct {
 	CostUSD          *float64 `json:"costUsd,omitempty"`
 }
 
+type RunReport struct {
+	Summary   string             `json:"summary,omitempty"`
+	Approach  string             `json:"approach,omitempty"`
+	Packages  []RunReportPackage `json:"packages,omitempty"`
+	Files     []RunReportFile    `json:"files,omitempty"`
+	Checks    []RunReportCheck   `json:"checks,omitempty"`
+	FollowUps []string           `json:"followUps,omitempty"`
+	TrivyNote string             `json:"trivyNote,omitempty"`
+}
+
+type RunReportPackage struct {
+	Name   string `json:"name"`
+	From   string `json:"from"`
+	To     string `json:"to"`
+	Status string `json:"status"`
+	Note   string `json:"note,omitempty"`
+}
+
+type RunReportFile struct {
+	Path    string `json:"path"`
+	Added   int    `json:"added,omitempty"`
+	Deleted int    `json:"deleted,omitempty"`
+	Binary  bool   `json:"binary,omitempty"`
+	Summary string `json:"summary,omitempty"`
+}
+
+type RunReportCheck struct {
+	Command string `json:"command"`
+	Result  string `json:"result"`
+	Details string `json:"details,omitempty"`
+}
+
+type RunFinding struct {
+	ID             uuid.UUID          `json:"id"`
+	AdvisoryID     string             `json:"advisoryId"`
+	Title          string             `json:"title"`
+	Severity       sqlc.Severity      `json:"severity"`
+	InKEV          bool               `json:"inKev"`
+	Status         sqlc.FindingStatus `json:"status"`
+	Ecosystem      string             `json:"ecosystem"`
+	PackageName    string             `json:"packageName"`
+	PackageVersion string             `json:"packageVersion"`
+	FixedVersion   *string            `json:"fixedVersion"`
+}
+
 type RunDetail struct {
 	Run              sqlc.RemediationRun
 	ProjectName      string
@@ -107,6 +154,7 @@ type RunDetail struct {
 	TriggeredByName       *string
 	TriggeredByEmail      *string
 	FindingIDs            []uuid.UUID
+	Findings              []RunFinding
 }
 
 // ClaimedJob is the self-contained job payload handed to an authenticated worker.
@@ -181,6 +229,7 @@ type ProgressUpdate struct {
 	LogTail       *string
 	AgentModel    *string
 	Usage         *RunUsage
+	Report        *RunReport
 }
 
 func (s *Service) resolveWriteCredential(ctx context.Context, proj sqlc.Project) (sqlc.GetGitCredentialByIDAndOrgRow, error) {
@@ -477,6 +526,26 @@ func (s *Service) GetByID(ctx context.Context, runID uuid.UUID) (RunDetail, erro
 		fids = append(fids, l.FindingID)
 	}
 
+	findingRows, err := s.store.Queries.ListRemediationRunFindings(ctx, runID)
+	if err != nil {
+		return RunDetail{}, err
+	}
+	findings := make([]RunFinding, 0, len(findingRows))
+	for _, f := range findingRows {
+		findings = append(findings, RunFinding{
+			ID:             f.ID,
+			AdvisoryID:     f.AdvisoryID,
+			Title:          f.AdvisoryTitle,
+			Severity:       f.Severity,
+			InKEV:          f.InKev,
+			Status:         f.Status,
+			Ecosystem:      f.Ecosystem,
+			PackageName:    f.PackageName,
+			PackageVersion: f.PackageVersion,
+			FixedVersion:   f.FixedVersion,
+		})
+	}
+
 	return RunDetail{
 		Run: sqlc.RemediationRun{
 			ID:                row.ID,
@@ -513,6 +582,7 @@ func (s *Service) GetByID(ctx context.Context, runID uuid.UUID) (RunDetail, erro
 			TotalTokens:       row.TotalTokens,
 			CostUsd:           row.CostUsd,
 			LogTruncated:      row.LogTruncated,
+			ReportJson:        row.ReportJson,
 		},
 		ProjectName:           row.ProjectName,
 		ProjectGroupID:        row.ProjectGroupID,
@@ -523,7 +593,20 @@ func (s *Service) GetByID(ctx context.Context, runID uuid.UUID) (RunDetail, erro
 		TriggeredByName:       row.TriggeredByName,
 		TriggeredByEmail:      row.TriggeredByEmail,
 		FindingIDs:            fids,
+		Findings:              findings,
 	}, nil
+}
+
+// Report returns the persisted structured report for the run, or nil if none was recorded.
+func (d RunDetail) Report() *RunReport {
+	if len(d.Run.ReportJson) == 0 {
+		return nil
+	}
+	var report RunReport
+	if err := json.Unmarshal(d.Run.ReportJson, &report); err != nil {
+		return nil
+	}
+	return &report
 }
 
 // Agent returns the agent name, model, CLI preset, and binary a run executes with: the snapshot
@@ -899,6 +982,13 @@ func (s *Service) UpdateProgress(ctx context.Context, runID uuid.UUID, up Progre
 		costUSD = sanitizeCostUSD(up.Usage.CostUSD)
 	}
 
+	var reportJSON []byte
+	if up.Report != nil {
+		if encoded, merr := json.Marshal(up.Report); merr == nil && len(encoded) <= maxRunReportBytes {
+			reportJSON = encoded
+		}
+	}
+
 	updated, err := s.store.Queries.UpdateRemediationRunProgress(ctx, sqlc.UpdateRemediationRunProgressParams{
 		ID:               runID,
 		Status:           up.Status,
@@ -918,6 +1008,7 @@ func (s *Service) UpdateProgress(ctx context.Context, runID uuid.UUID, up Progre
 		CacheWriteTokens: cacheWriteTokens,
 		TotalTokens:      totalTokens,
 		CostUsd:          costUSD,
+		ReportJson:       reportJSON,
 		FinishedAt:       finishedAt,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {

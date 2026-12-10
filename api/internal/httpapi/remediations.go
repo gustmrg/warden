@@ -43,7 +43,9 @@ type remediationRunDTO struct {
 	LogTail           *string                   `json:"logTail,omitempty"`
 	LogTruncated      bool                      `json:"logTruncated"`
 	Usage             *remediation.RunUsage     `json:"usage,omitempty"`
+	Report            *remediation.RunReport    `json:"report,omitempty"`
 	FindingIDs        []uuid.UUID               `json:"findingIds"`
+	Findings          []remediation.RunFinding  `json:"findings,omitempty"`
 	StartedAt         *time.Time                `json:"startedAt"`
 	FinishedAt        *time.Time                `json:"finishedAt"`
 	CreatedAt         time.Time                 `json:"createdAt"`
@@ -102,6 +104,8 @@ func toRemediationRunDTO(d remediation.RunDetail, includeVerbose bool) remediati
 	if includeVerbose {
 		dto.PromptSnapshot = d.Run.PromptSnapshot
 		dto.LogTail = d.Run.LogTail
+		dto.Report = d.Report()
+		dto.Findings = d.Findings
 	}
 	return dto
 }
@@ -547,18 +551,19 @@ func (s *Server) handleWorkerUpdateRemediation(w http.ResponseWriter, r *http.Re
 	}
 
 	var body struct {
-		Status        string                `json:"status"`
-		BaseBranch    string                `json:"baseBranch"`
-		BranchName    string                `json:"branchName"`
-		WorkspacePath *string               `json:"workspacePath"`
-		CommitSHA     *string               `json:"commitSha"`
-		PRURL         *string               `json:"prUrl"`
-		PRNumber      *int32                `json:"prNumber"`
-		Summary       *string               `json:"summary"`
-		ErrorMessage  *string               `json:"errorMessage"`
-		LogTail       *string               `json:"logTail"`
-		AgentModel    *string               `json:"agentModel"`
-		Usage         *remediation.RunUsage `json:"usage"`
+		Status        string                 `json:"status"`
+		BaseBranch    string                 `json:"baseBranch"`
+		BranchName    string                 `json:"branchName"`
+		WorkspacePath *string                `json:"workspacePath"`
+		CommitSHA     *string                `json:"commitSha"`
+		PRURL         *string                `json:"prUrl"`
+		PRNumber      *int32                 `json:"prNumber"`
+		Summary       *string                `json:"summary"`
+		ErrorMessage  *string                `json:"errorMessage"`
+		LogTail       *string                `json:"logTail"`
+		AgentModel    *string                `json:"agentModel"`
+		Usage         *remediation.RunUsage  `json:"usage"`
+		Report        *remediation.RunReport `json:"report"`
 	}
 	if err := decodeJSON(r, &body, false); err != nil {
 		writeError(w, http.StatusBadRequest, "Invalid payload")
@@ -578,6 +583,7 @@ func (s *Server) handleWorkerUpdateRemediation(w http.ResponseWriter, r *http.Re
 		LogTail:       body.LogTail,
 		AgentModel:    body.AgentModel,
 		Usage:         body.Usage,
+		Report:        body.Report,
 	})
 	if err != nil {
 		writeRemediationError(w, err)

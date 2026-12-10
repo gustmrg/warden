@@ -64,7 +64,7 @@ RETURNING
     summary, error_message, log_tail, started_at, finished_at, created_at, updated_at,
     agent_name, agent_model, agent_preset, agent_cli_binary,
     input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, total_tokens,
-    cost_usd, log_truncated;
+    cost_usd, log_truncated, report_json;
 
 -- name: AddRemediationRunFinding :exec
 INSERT INTO remediation_run_finding (run_id, finding_id)
@@ -79,7 +79,7 @@ SELECT
     r.summary, r.error_message, r.log_tail, r.started_at, r.finished_at, r.created_at, r.updated_at,
     r.agent_name, r.agent_model, r.agent_preset, r.agent_cli_binary,
     r.input_tokens, r.output_tokens, r.cache_read_tokens, r.cache_write_tokens, r.total_tokens,
-    r.cost_usd, r.log_truncated,
+    r.cost_usd, r.log_truncated, r.report_json,
     p.name AS project_name,
     p.group_id AS project_group_id,
     g.name AS group_name,
@@ -107,7 +107,7 @@ SELECT
     r.summary, r.error_message, r.log_tail, r.started_at, r.finished_at, r.created_at, r.updated_at,
     r.agent_name, r.agent_model, r.agent_preset, r.agent_cli_binary,
     r.input_tokens, r.output_tokens, r.cache_read_tokens, r.cache_write_tokens, r.total_tokens,
-    r.cost_usd, r.log_truncated,
+    r.cost_usd, r.log_truncated, r.report_json,
     p.name AS project_name,
     p.group_id AS project_group_id,
     ap.name AS agent_profile_name,
@@ -137,6 +137,28 @@ SELECT run_id, finding_id
 FROM remediation_run_finding
 WHERE run_id = ANY(sqlc.arg(run_ids)::uuid[]);
 
+-- name: ListRemediationRunFindings :many
+SELECT
+    f.id,
+    f.status,
+    a.canonical_id AS advisory_id,
+    a.title AS advisory_title,
+    a.severity,
+    a.in_kev,
+    pv.ecosystem,
+    pv.name AS package_name,
+    pv.version AS package_version,
+    pa.fixed_version
+FROM remediation_run_finding rf
+INNER JOIN finding f ON f.id = rf.finding_id
+INNER JOIN advisory a ON a.id = f.advisory_id
+INNER JOIN package_version pv ON pv.id = f.package_version_id
+LEFT JOIN package_advisory pa
+    ON pa.package_version_id = f.package_version_id
+   AND pa.advisory_id = f.advisory_id
+WHERE rf.run_id = $1
+ORDER BY a.in_kev DESC, a.severity ASC, a.canonical_id ASC;
+
 -- name: ClaimNextQueuedRemediationRun :one
 WITH next_run AS (
     SELECT id
@@ -160,7 +182,7 @@ RETURNING
     r.summary, r.error_message, r.log_tail, r.started_at, r.finished_at, r.created_at, r.updated_at,
     r.agent_name, r.agent_model, r.agent_preset, r.agent_cli_binary,
     r.input_tokens, r.output_tokens, r.cache_read_tokens, r.cache_write_tokens, r.total_tokens,
-    r.cost_usd, r.log_truncated;
+    r.cost_usd, r.log_truncated, r.report_json;
 
 -- name: UpdateRemediationRunProgress :one
 UPDATE remediation_run
@@ -182,6 +204,7 @@ SET
     cache_write_tokens = COALESCE(sqlc.narg(cache_write_tokens), cache_write_tokens),
     total_tokens = COALESCE(sqlc.narg(total_tokens), total_tokens),
     cost_usd = COALESCE(sqlc.narg(cost_usd), cost_usd),
+    report_json = COALESCE(sqlc.narg(report_json), report_json),
     finished_at = COALESCE(sqlc.narg(finished_at), finished_at),
     updated_at = now()
 WHERE id = $1
@@ -193,7 +216,7 @@ RETURNING
     summary, error_message, log_tail, started_at, finished_at, created_at, updated_at,
     agent_name, agent_model, agent_preset, agent_cli_binary,
     input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, total_tokens,
-    cost_usd, log_truncated;
+    cost_usd, log_truncated, report_json;
 
 -- name: CancelRemediationRun :one
 UPDATE remediation_run
@@ -211,7 +234,7 @@ RETURNING
     summary, error_message, log_tail, started_at, finished_at, created_at, updated_at,
     agent_name, agent_model, agent_preset, agent_cli_binary,
     input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, total_tokens,
-    cost_usd, log_truncated;
+    cost_usd, log_truncated, report_json;
 
 -- name: HasActiveRemediationScopeConflict :one
 SELECT EXISTS (

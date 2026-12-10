@@ -234,4 +234,24 @@ describe('parseAgentLog', () => {
     assert.ok(tool && tool.kind === 'tool')
     assert.equal(tool.category, 'read')
   })
+
+  it('renders Warden worker stage markers as status dividers', () => {
+    const log = [
+      JSON.stringify({ type: 'warden_stage', label: 'Prepared workspace', detail: 'warden/fix-lodash → main' }),
+      JSON.stringify({ type: 'warden_stage', label: 'Starting coding agent', detail: 'claude · claude-sonnet-4-6' }),
+      JSON.stringify({ type: 'warden_stage', label: 'Pull request opened', detail: 'PR #42' }),
+    ].join('\n')
+
+    const parsed = parseAgentLog(log)
+    assert.equal(parsed.format, 'structured')
+    assert.equal(parsed.items.length, 3)
+    assert.deepEqual(
+      parsed.items.map((it) => (it.kind === 'status' ? [it.label, it.detail] : null)),
+      [
+        ['Prepared workspace', 'warden/fix-lodash → main'],
+        ['Starting coding agent', 'claude · claude-sonnet-4-6'],
+        ['Pull request opened', 'PR #42'],
+      ],
+    )
+  })
 })

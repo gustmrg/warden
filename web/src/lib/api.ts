@@ -711,8 +711,15 @@ export async function fetchRemediationsApi(params?: {
 }
 
 export async function fetchRemediationDetailApi(runId: string): Promise<RemediationRun> {
-  const res = await request<{ run: RemediationRun }>(`/api/v1/remediations/${runId}`)
-  return res.run
+  const res = await request<{
+    run: Omit<RemediationRun, 'findings'> & {
+      findings?: Array<Omit<NonNullable<RemediationRun['findings']>[number], 'status'> & { status: ApiFinding['status'] }>
+    }
+  }>(`/api/v1/remediations/${runId}`)
+  return {
+    ...res.run,
+    findings: res.run.findings?.map((f) => ({ ...f, status: mapStatus(f.status) })),
+  }
 }
 
 export async function fetchRemediationLogsApi(runId: string, afterSeq = 0): Promise<RemediationRunLogs> {

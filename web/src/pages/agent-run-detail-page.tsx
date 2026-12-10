@@ -3,6 +3,7 @@ import { Link, useLocation, useParams } from 'react-router'
 import {
   BotIcon,
   CheckIcon,
+  ChevronRightIcon,
   ClockIcon,
   CoinsIcon,
   CopyIcon,
@@ -10,6 +11,7 @@ import {
   FolderIcon,
   GitBranchIcon,
   GitPullRequestIcon,
+  ShieldAlertIcon,
   UserIcon,
   XCircleIcon,
 } from 'lucide-react'
@@ -20,7 +22,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { AgentLogViewer } from '@/components/agent-log-viewer'
 import { Breadcrumb, Empty, Mono, Note, PageHeader, type BreadcrumbItem } from '@/components/page'
 import { RemediationRunStatusTag } from '@/components/remediation-run-details'
-import { Tag } from '@/components/tags'
+import { KevTag, SeverityTag, StatusTag, Tag } from '@/components/tags'
 import { cancelRemediationApi, fetchRemediationDetailApi, fetchRemediationLogsApi } from '@/lib/api'
 import { formatDateTime, relativeTime } from '@/lib/dates'
 import { hasRole } from '@/lib/domain'
@@ -56,6 +58,7 @@ export function AgentRunDetailPage() {
   const [loadingLogs, setLoadingLogs] = useState(true)
   const [cancelling, setCancelling] = useState(false)
   const [copiedWorkspace, setCopiedWorkspace] = useState(false)
+  const [showAllFindings, setShowAllFindings] = useState(false)
   const [now, setNow] = useState(() => Date.now())
 
   const nextSeqRef = useRef(0)
@@ -322,18 +325,52 @@ export function AgentRunDetailPage() {
         </div>
       )}
 
-      {logText || run.summary ? (
-        <AgentLogViewer
-          logText={logText}
-          isActive={isActive}
-          loading={loadingLogs}
-          isLegacyTail={isLegacyTail}
-          logTruncated={Boolean(run.logTruncated)}
-          usage={run.usage}
-          summary={run.summary}
-          fileName={fileName}
-        />
-      ) : (
+      {run.findings && run.findings.length > 0 && (
+        <div className="overflow-hidden rounded-xl border bg-card shadow-xs">
+          <div className="flex items-center justify-between gap-2 border-b bg-subtle/40 px-4 py-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+              <ShieldAlertIcon className="size-3.5 text-muted-foreground" />
+              Target vulnerabilities ({run.findings.length})
+            </span>
+            {run.findings.length > 5 && (
+              <button
+                type="button"
+                onClick={() => setShowAllFindings((v) => !v)}
+                className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-primary hover:underline"
+              >
+                {showAllFindings ? 'Show fewer' : `Show all ${run.findings.length}`}
+                <ChevronRightIcon className={`size-3.5 transition-transform ${showAllFindings ? 'rotate-90' : ''}`} />
+              </button>
+            )}
+          </div>
+          <div className="divide-y">
+            {(showAllFindings ? run.findings : run.findings.slice(0, 5)).map((f) => (
+              <Link
+                key={f.id}
+                to={`/vulnerabilities/${f.id}`}
+                state={{ from: [...fromItems, { label: `${run.projectName} · ${scope}`, to: `/agent-runs/${run.id}` }] }}
+                className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-xs transition-colors hover:bg-hover/70"
+              >
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <SeverityTag sev={f.severity} compact />
+                  {f.inKev && <KevTag />}
+                  <Mono className="font-semibold text-foreground">{f.advisoryId}</Mono>
+                  <span className="min-w-0 truncate text-muted-foreground">{f.title}</span>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <Mono className="text-[11px] text-muted-foreground">
+                    {f.packageName}@{f.packageVersion}
+                    {f.fixedVersion ? ` → ${f.fixedVersion}` : ''}
+                  </Mono>
+                  <StatusTag status={f.status} />
+                </div>
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {!logText && !run.summary && !run.report && (
         <Card className="py-0">
           <Empty>
             {loadingLogs ? (
@@ -349,6 +386,21 @@ export function AgentRunDetailPage() {
             )}
           </Empty>
         </Card>
+      )}
+
+      {(logText || run.summary || run.report || run.promptSnapshot) && (
+        <AgentLogViewer
+          logText={logText}
+          isActive={isActive}
+          loading={loadingLogs}
+          isLegacyTail={isLegacyTail}
+          logTruncated={Boolean(run.logTruncated)}
+          usage={run.usage}
+          summary={run.summary}
+          report={run.report}
+          promptSnapshot={run.promptSnapshot}
+          fileName={fileName}
+        />
       )}
     </div>
   )

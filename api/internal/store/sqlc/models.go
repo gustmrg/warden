@@ -715,6 +715,7 @@ type RemediationRun struct {
 	TotalTokens       *int64               `json:"total_tokens"`
 	CostUsd           *float64             `json:"cost_usd"`
 	LogTruncated      bool                 `json:"log_truncated"`
+	ReportJson        []byte               `json:"report_json"`
 }
 
 type RemediationRunFinding struct {

@@ -689,3 +689,60 @@ func TestRunnerProcessJobForwardsTelemetryOnSuccessAndFailure(t *testing.T) {
 		}
 	})
 }
+
+func TestRunnerProcessJobPersistsStructuredReportAndStageMarkers(t *testing.T) {
+	api := &fakeAPIClient{}
+	git := &fakeGitOps{
+		commitSHA: "deadbeef123",
+		diffStats: []FileStat{{Path: "package.json", Added: 2, Deleted: 1}},
+	}
+	cli := &fakeCLIRunner{
+		fn: func(_ context.Context, req CLIRunRequest) (CLIRunResult, error) {
+			if err := os.MkdirAll(req.WorktreeDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(req.WorktreeDir, remediation.ReportFileName), []byte(`{
+				"summary": "Upgraded lodash to 4.17.21.",
+				"approach": "Bumped dependency in package.json.",
+				"packages": [{"name":"lodash","from":"4.17.20","to":"4.17.21","status":"fixed"}],
+				"files": [{"path":"package.json","summary":"Updated lodash version"}],
+				"checks": [{"command":"npm test","result":"passed","details":"12 tests passed"}],
+				"followUps": ["Monitor next deploy"]
+			}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			_, _ = io.WriteString(req.Output, "done\n")
+			return CLIRunResult{OutputTail: "done"}, nil
+		},
+	}
+
+	runner := &Runner{
+		Client:       api,
+		Git:          git,
+		CLI:          cli,
+		PRs:          &fakePRCreator{result: PRResult{URL: "https://github.com/acme/billing-api/pull/12", Number: 12}},
+		WorkspaceDir: t.TempDir(),
+	}
+	runner.ProcessJob(context.Background(), sampleJob())
+
+	last := api.updates[len(api.updates)-1]
+	if last.Status != sqlc.RemediationStatusSucceeded {
+		t.Fatalf("final status = %s, want succeeded", last.Status)
+	}
+	if last.Report == nil || last.Report.Summary != "Upgraded lodash to 4.17.21." ||
+		len(last.Report.Packages) != 1 || len(last.Report.Files) != 1 ||
+		last.Report.Files[0].Added != 2 || last.Report.Files[0].Summary != "Updated lodash version" ||
+		len(last.Report.Checks) != 1 || len(last.Report.FollowUps) != 1 {
+		t.Fatalf("unexpected structured report: %+v", last.Report)
+	}
+
+	var allLogs strings.Builder
+	for _, c := range api.logChunks {
+		allLogs.WriteString(c.content)
+	}
+	for _, want := range []string{`"warden_stage"`, `"Prepared workspace"`, `"Starting coding agent"`, `"Verifying changes"`, `"Opening pull request"`, `"Pull request opened"`} {
+		if !strings.Contains(allLogs.String(), want) {
+			t.Fatalf("expected stage marker %s in log stream:\n%s", want, allLogs.String())
+		}
+	}
+}

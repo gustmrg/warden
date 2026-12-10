@@ -61,7 +61,7 @@ RETURNING
     summary, error_message, log_tail, started_at, finished_at, created_at, updated_at,
     agent_name, agent_model, agent_preset, agent_cli_binary,
     input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, total_tokens,
-    cost_usd, log_truncated
+    cost_usd, log_truncated, report_json
 `
 
 type CancelRemediationRunParams struct {
@@ -107,6 +107,7 @@ func (q *Queries) CancelRemediationRun(ctx context.Context, arg CancelRemediatio
 		&i.TotalTokens,
 		&i.CostUsd,
 		&i.LogTruncated,
+		&i.ReportJson,
 	)
 	return i, err
 }
@@ -134,7 +135,7 @@ RETURNING
     r.summary, r.error_message, r.log_tail, r.started_at, r.finished_at, r.created_at, r.updated_at,
     r.agent_name, r.agent_model, r.agent_preset, r.agent_cli_binary,
     r.input_tokens, r.output_tokens, r.cache_read_tokens, r.cache_write_tokens, r.total_tokens,
-    r.cost_usd, r.log_truncated
+    r.cost_usd, r.log_truncated, r.report_json
 `
 
 func (q *Queries) ClaimNextQueuedRemediationRun(ctx context.Context) (RemediationRun, error) {
@@ -175,6 +176,7 @@ func (q *Queries) ClaimNextQueuedRemediationRun(ctx context.Context) (Remediatio
 		&i.TotalTokens,
 		&i.CostUsd,
 		&i.LogTruncated,
+		&i.ReportJson,
 	)
 	return i, err
 }
@@ -192,7 +194,7 @@ RETURNING
     summary, error_message, log_tail, started_at, finished_at, created_at, updated_at,
     agent_name, agent_model, agent_preset, agent_cli_binary,
     input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, total_tokens,
-    cost_usd, log_truncated
+    cost_usd, log_truncated, report_json
 `
 
 type CreateRemediationRunParams struct {
@@ -259,6 +261,7 @@ func (q *Queries) CreateRemediationRun(ctx context.Context, arg CreateRemediatio
 		&i.TotalTokens,
 		&i.CostUsd,
 		&i.LogTruncated,
+		&i.ReportJson,
 	)
 	return i, err
 }
@@ -271,7 +274,7 @@ SELECT
     r.summary, r.error_message, r.log_tail, r.started_at, r.finished_at, r.created_at, r.updated_at,
     r.agent_name, r.agent_model, r.agent_preset, r.agent_cli_binary,
     r.input_tokens, r.output_tokens, r.cache_read_tokens, r.cache_write_tokens, r.total_tokens,
-    r.cost_usd, r.log_truncated,
+    r.cost_usd, r.log_truncated, r.report_json,
     p.name AS project_name,
     p.group_id AS project_group_id,
     g.name AS group_name,
@@ -327,6 +330,7 @@ type GetRemediationRunDetailByIDRow struct {
 	TotalTokens           *int64               `json:"total_tokens"`
 	CostUsd               *float64             `json:"cost_usd"`
 	LogTruncated          bool                 `json:"log_truncated"`
+	ReportJson            []byte               `json:"report_json"`
 	ProjectName           string               `json:"project_name"`
 	ProjectGroupID        uuid.UUID            `json:"project_group_id"`
 	GroupName             string               `json:"group_name"`
@@ -377,6 +381,7 @@ func (q *Queries) GetRemediationRunDetailByID(ctx context.Context, id uuid.UUID)
 		&i.TotalTokens,
 		&i.CostUsd,
 		&i.LogTruncated,
+		&i.ReportJson,
 		&i.ProjectName,
 		&i.ProjectGroupID,
 		&i.GroupName,
@@ -582,6 +587,73 @@ func (q *Queries) ListRemediationRunFindingIDs(ctx context.Context, runIds []uui
 	return items, nil
 }
 
+const listRemediationRunFindings = `-- name: ListRemediationRunFindings :many
+SELECT
+    f.id,
+    f.status,
+    a.canonical_id AS advisory_id,
+    a.title AS advisory_title,
+    a.severity,
+    a.in_kev,
+    pv.ecosystem,
+    pv.name AS package_name,
+    pv.version AS package_version,
+    pa.fixed_version
+FROM remediation_run_finding rf
+INNER JOIN finding f ON f.id = rf.finding_id
+INNER JOIN advisory a ON a.id = f.advisory_id
+INNER JOIN package_version pv ON pv.id = f.package_version_id
+LEFT JOIN package_advisory pa
+    ON pa.package_version_id = f.package_version_id
+   AND pa.advisory_id = f.advisory_id
+WHERE rf.run_id = $1
+ORDER BY a.in_kev DESC, a.severity ASC, a.canonical_id ASC
+`
+
+type ListRemediationRunFindingsRow struct {
+	ID             uuid.UUID     `json:"id"`
+	Status         FindingStatus `json:"status"`
+	AdvisoryID     string        `json:"advisory_id"`
+	AdvisoryTitle  string        `json:"advisory_title"`
+	Severity       Severity      `json:"severity"`
+	InKev          bool          `json:"in_kev"`
+	Ecosystem      string        `json:"ecosystem"`
+	PackageName    string        `json:"package_name"`
+	PackageVersion string        `json:"package_version"`
+	FixedVersion   *string       `json:"fixed_version"`
+}
+
+func (q *Queries) ListRemediationRunFindings(ctx context.Context, runID uuid.UUID) ([]ListRemediationRunFindingsRow, error) {
+	rows, err := q.db.Query(ctx, listRemediationRunFindings, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRemediationRunFindingsRow{}
+	for rows.Next() {
+		var i ListRemediationRunFindingsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Status,
+			&i.AdvisoryID,
+			&i.AdvisoryTitle,
+			&i.Severity,
+			&i.InKev,
+			&i.Ecosystem,
+			&i.PackageName,
+			&i.PackageVersion,
+			&i.FixedVersion,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRemediationRunLogChunks = `-- name: ListRemediationRunLogChunks :many
 SELECT seq, content, created_at
 FROM remediation_run_log_chunk
@@ -629,7 +701,7 @@ SELECT
     r.summary, r.error_message, r.log_tail, r.started_at, r.finished_at, r.created_at, r.updated_at,
     r.agent_name, r.agent_model, r.agent_preset, r.agent_cli_binary,
     r.input_tokens, r.output_tokens, r.cache_read_tokens, r.cache_write_tokens, r.total_tokens,
-    r.cost_usd, r.log_truncated,
+    r.cost_usd, r.log_truncated, r.report_json,
     p.name AS project_name,
     p.group_id AS project_group_id,
     ap.name AS agent_profile_name,
@@ -697,6 +769,7 @@ type ListRemediationRunsRow struct {
 	TotalTokens           *int64               `json:"total_tokens"`
 	CostUsd               *float64             `json:"cost_usd"`
 	LogTruncated          bool                 `json:"log_truncated"`
+	ReportJson            []byte               `json:"report_json"`
 	ProjectName           string               `json:"project_name"`
 	ProjectGroupID        uuid.UUID            `json:"project_group_id"`
 	AgentProfileName      *string              `json:"agent_profile_name"`
@@ -756,6 +829,7 @@ func (q *Queries) ListRemediationRuns(ctx context.Context, arg ListRemediationRu
 			&i.TotalTokens,
 			&i.CostUsd,
 			&i.LogTruncated,
+			&i.ReportJson,
 			&i.ProjectName,
 			&i.ProjectGroupID,
 			&i.AgentProfileName,
@@ -838,7 +912,8 @@ SET
     cache_write_tokens = COALESCE($16, cache_write_tokens),
     total_tokens = COALESCE($17, total_tokens),
     cost_usd = COALESCE($18, cost_usd),
-    finished_at = COALESCE($19, finished_at),
+    report_json = COALESCE($19, report_json),
+    finished_at = COALESCE($20, finished_at),
     updated_at = now()
 WHERE id = $1
   AND status NOT IN ('succeeded', 'no_changes', 'failed', 'cancelled')
@@ -849,7 +924,7 @@ RETURNING
     summary, error_message, log_tail, started_at, finished_at, created_at, updated_at,
     agent_name, agent_model, agent_preset, agent_cli_binary,
     input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, total_tokens,
-    cost_usd, log_truncated
+    cost_usd, log_truncated, report_json
 `
 
 type UpdateRemediationRunProgressParams struct {
@@ -871,6 +946,7 @@ type UpdateRemediationRunProgressParams struct {
 	CacheWriteTokens *int64            `json:"cache_write_tokens"`
 	TotalTokens      *int64            `json:"total_tokens"`
 	CostUsd          *float64          `json:"cost_usd"`
+	ReportJson       []byte            `json:"report_json"`
 	FinishedAt       *time.Time        `json:"finished_at"`
 }
 
@@ -894,6 +970,7 @@ func (q *Queries) UpdateRemediationRunProgress(ctx context.Context, arg UpdateRe
 		arg.CacheWriteTokens,
 		arg.TotalTokens,
 		arg.CostUsd,
+		arg.ReportJson,
 		arg.FinishedAt,
 	)
 	var i RemediationRun
@@ -932,6 +1009,7 @@ func (q *Queries) UpdateRemediationRunProgress(ctx context.Context, arg UpdateRe
 		&i.TotalTokens,
 		&i.CostUsd,
 		&i.LogTruncated,
+		&i.ReportJson,
 	)
 	return i, err
 }
