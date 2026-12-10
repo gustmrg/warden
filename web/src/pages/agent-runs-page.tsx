@@ -9,10 +9,21 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { ALL, FilterSelect } from '@/components/filter-select'
 import { Empty, EmptyState, Mono, Note, PageHeader } from '@/components/page'
 import { RemediationRunStatusTag } from '@/components/remediation-run-details'
+import { Tag } from '@/components/tags'
 import { cancelRemediationApi, fetchRemediationsApi } from '@/lib/api'
 import { formatDateTime, relativeTime } from '@/lib/dates'
 import { hasRole } from '@/lib/domain'
-import { ACTIVE_STATUSES, formatRunDuration, isInProgress, runScopeLabel } from '@/lib/remediation-runs'
+import {
+  ACTIVE_STATUSES,
+  formatAgentCli,
+  formatCostUsd,
+  formatRunDuration,
+  formatTokens,
+  formatUsageBreakdown,
+  isInProgress,
+  resolveTotalTokens,
+  runScopeLabel,
+} from '@/lib/remediation-runs'
 import { cn } from '@/lib/utils'
 import { useSession } from '@/providers/session'
 import type { RemediationRun, RemediationStatus } from '@/types/domain'
@@ -231,6 +242,7 @@ export function AgentRunsPage() {
                 <Th>Project</Th>
                 <Th>Scope</Th>
                 <Th>Agent</Th>
+                <Th className="w-px">Usage</Th>
                 <Th className="w-px">Triggered</Th>
                 <Th className="w-px">Duration</Th>
                 <Th className="w-px" />
@@ -240,6 +252,10 @@ export function AgentRunsPage() {
               {visible.map((run) => {
                 const project = myProjects.find((p) => p.id === run.projectId)
                 const canCancel = ACTIVE_STATUSES.has(run.status) && project !== undefined && hasRole(me, project, 'maintainer')
+                const cliLabel = formatAgentCli(run.agentPreset, run.agentCliBinary)
+                const totalTokens = resolveTotalTokens(run.usage)
+                const costUsd = run.usage?.costUsd
+                const usageBreakdown = formatUsageBreakdown(run.usage)
                 return (
                   <TableRow
                     key={run.id}
@@ -266,8 +282,28 @@ export function AgentRunsPage() {
                       <Mono className="block text-[11px] text-muted-foreground wrap-anywhere">{run.branchName}</Mono>
                     </TableCell>
                     <TableCell className="px-3 py-3 align-top whitespace-normal text-muted-foreground">
-                      <div className="wrap-anywhere">{run.agentProfileName ?? 'Coding agent'}</div>
-                      {run.agentModel && <Mono className="block text-[11px] wrap-anywhere">{run.agentModel}</Mono>}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="wrap-anywhere text-foreground">{run.agentProfileName ?? 'Coding agent'}</span>
+                        {cliLabel && <Tag tone="neutral">{cliLabel}</Tag>}
+                      </div>
+                      {run.agentModel && <Mono className="mt-0.5 block text-[11px] wrap-anywhere">{run.agentModel}</Mono>}
+                    </TableCell>
+                    <TableCell
+                      className="px-3 py-3 align-top font-mono whitespace-nowrap tabular-nums text-muted-foreground"
+                      title={usageBreakdown}
+                    >
+                      {costUsd !== undefined ? (
+                        <>
+                          <div className="text-foreground">{formatCostUsd(costUsd)}</div>
+                          {totalTokens !== undefined && (
+                            <div className="text-[11px] text-muted-foreground">{formatTokens(totalTokens)} tok</div>
+                          )}
+                        </>
+                      ) : totalTokens !== undefined ? (
+                        <div>{formatTokens(totalTokens)} tok</div>
+                      ) : (
+                        '—'
+                      )}
                     </TableCell>
                     <TableCell
                       className="px-3 py-3 align-top whitespace-nowrap"

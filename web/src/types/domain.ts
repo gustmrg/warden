@@ -89,6 +89,60 @@ export type RemediationStatus =
   | 'failed'
   | 'cancelled'
 
+export interface RemediationRunUsage {
+  inputTokens?: number
+  outputTokens?: number
+  cacheReadTokens?: number
+  cacheWriteTokens?: number
+  totalTokens?: number
+  costUsd?: number
+}
+
+export interface RemediationRunReportPackage {
+  name: string
+  from: string
+  to: string
+  status: string
+  note?: string
+}
+
+export interface RemediationRunReportFile {
+  path: string
+  added?: number
+  deleted?: number
+  binary?: boolean
+  summary?: string
+}
+
+export interface RemediationRunReportCheck {
+  command: string
+  result: string
+  details?: string
+}
+
+export interface RemediationRunReport {
+  summary?: string
+  approach?: string
+  packages?: RemediationRunReportPackage[]
+  files?: RemediationRunReportFile[]
+  checks?: RemediationRunReportCheck[]
+  followUps?: string[]
+  trivyNote?: string
+}
+
+export interface RemediationRunFinding {
+  id: string
+  advisoryId: string
+  title: string
+  severity: Severity
+  inKev: boolean
+  status: FindingStatus
+  ecosystem: string
+  packageName: string
+  packageVersion: string
+  fixedVersion: string | null
+}
+
 export interface RemediationRun {
   id: string
   projectId: string
@@ -96,6 +150,8 @@ export interface RemediationRun {
   agentProfileId: string | null
   agentProfileName: string | null
   agentModel: string | null
+  agentPreset?: AgentPreset | null
+  agentCliBinary?: string | null
   triggeredByUserId: string | null
   triggeredByName: string | null
   scopeType: RemediationScopeType
@@ -112,7 +168,11 @@ export interface RemediationRun {
   errorMessage: string | null
   promptSnapshot?: string
   logTail?: string | null
+  logTruncated?: boolean
+  usage?: RemediationRunUsage | null
+  report?: RemediationRunReport | null
   findingIds: string[]
+  findings?: RemediationRunFinding[]
   startedAt: string | null
   finishedAt: string | null
   createdAt: string

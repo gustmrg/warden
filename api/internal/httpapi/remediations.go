@@ -23,6 +23,8 @@ type remediationRunDTO struct {
 	AgentProfileID    *uuid.UUID                `json:"agentProfileId"`
 	AgentProfileName  *string                   `json:"agentProfileName"`
 	AgentModel        *string                   `json:"agentModel"`
+	AgentPreset       *sqlc.AgentPreset         `json:"agentPreset"`
+	AgentCLIBinary    *string                   `json:"agentCliBinary"`
 	TriggeredByUserID *uuid.UUID                `json:"triggeredByUserId"`
 	TriggeredByName   *string                   `json:"triggeredByName"`
 	ScopeType         sqlc.RemediationScopeType `json:"scopeType"`
@@ -39,7 +41,11 @@ type remediationRunDTO struct {
 	ErrorMessage      *string                   `json:"errorMessage"`
 	PromptSnapshot    string                    `json:"promptSnapshot,omitempty"`
 	LogTail           *string                   `json:"logTail,omitempty"`
+	LogTruncated      bool                      `json:"logTruncated"`
+	Usage             *remediation.RunUsage     `json:"usage,omitempty"`
+	Report            *remediation.RunReport    `json:"report,omitempty"`
 	FindingIDs        []uuid.UUID               `json:"findingIds"`
+	Findings          []remediation.RunFinding  `json:"findings,omitempty"`
 	StartedAt         *time.Time                `json:"startedAt"`
 	FinishedAt        *time.Time                `json:"finishedAt"`
 	CreatedAt         time.Time                 `json:"createdAt"`
@@ -63,7 +69,7 @@ func toRemediationRunDTO(d remediation.RunDetail, includeVerbose bool) remediati
 	if fids == nil {
 		fids = []uuid.UUID{}
 	}
-	agentName, agentModel := d.Agent()
+	agentName, agentModel, agentPreset, agentBinary := d.Agent()
 	dto := remediationRunDTO{
 		ID:                d.Run.ID,
 		ProjectID:         d.Run.ProjectID,
@@ -71,6 +77,8 @@ func toRemediationRunDTO(d remediation.RunDetail, includeVerbose bool) remediati
 		AgentProfileID:    d.Run.AgentProfileID,
 		AgentProfileName:  agentName,
 		AgentModel:        agentModel,
+		AgentPreset:       agentPreset,
+		AgentCLIBinary:    agentBinary,
 		TriggeredByUserID: d.Run.TriggeredByUserID,
 		TriggeredByName:   displayActorName(d.TriggeredByName, d.TriggeredByEmail),
 		ScopeType:         d.Run.ScopeType,
@@ -85,6 +93,8 @@ func toRemediationRunDTO(d remediation.RunDetail, includeVerbose bool) remediati
 		PRNumber:          d.Run.PrNumber,
 		Summary:           d.Run.Summary,
 		ErrorMessage:      d.Run.ErrorMessage,
+		LogTruncated:      d.Run.LogTruncated,
+		Usage:             d.Usage(),
 		FindingIDs:        fids,
 		StartedAt:         d.Run.StartedAt,
 		FinishedAt:        d.Run.FinishedAt,
@@ -94,6 +104,8 @@ func toRemediationRunDTO(d remediation.RunDetail, includeVerbose bool) remediati
 	if includeVerbose {
 		dto.PromptSnapshot = d.Run.PromptSnapshot
 		dto.LogTail = d.Run.LogTail
+		dto.Report = d.Report()
+		dto.Findings = d.Findings
 	}
 	return dto
 }
@@ -339,14 +351,25 @@ func (s *Server) handleListRemediations(w http.ResponseWriter, r *http.Request) 
 				UpdatedAt:         row.UpdatedAt,
 				AgentName:         row.AgentName,
 				AgentModel:        row.AgentModel,
+				AgentPreset:       row.AgentPreset,
+				AgentCliBinary:    row.AgentCliBinary,
+				InputTokens:       row.InputTokens,
+				OutputTokens:      row.OutputTokens,
+				CacheReadTokens:   row.CacheReadTokens,
+				CacheWriteTokens:  row.CacheWriteTokens,
+				TotalTokens:       row.TotalTokens,
+				CostUsd:           row.CostUsd,
+				LogTruncated:      row.LogTruncated,
 			},
-			ProjectName:       row.ProjectName,
-			ProjectGroupID:    row.ProjectGroupID,
-			AgentProfileName:  row.AgentProfileName,
-			AgentProfileModel: row.AgentProfileModel,
-			TriggeredByName:   row.TriggeredByName,
-			TriggeredByEmail:  row.TriggeredByEmail,
-			FindingIDs:        findingsByRun[row.ID],
+			ProjectName:           row.ProjectName,
+			ProjectGroupID:        row.ProjectGroupID,
+			AgentProfileName:      row.AgentProfileName,
+			AgentProfileModel:     row.AgentProfileModel,
+			AgentProfilePreset:    row.AgentProfilePreset,
+			AgentProfileCLIBinary: row.AgentProfileCliBinary,
+			TriggeredByName:       row.TriggeredByName,
+			TriggeredByEmail:      row.TriggeredByEmail,
+			FindingIDs:            findingsByRun[row.ID],
 		}, false))
 	}
 
@@ -528,16 +551,19 @@ func (s *Server) handleWorkerUpdateRemediation(w http.ResponseWriter, r *http.Re
 	}
 
 	var body struct {
-		Status        string  `json:"status"`
-		BaseBranch    string  `json:"baseBranch"`
-		BranchName    string  `json:"branchName"`
-		WorkspacePath *string `json:"workspacePath"`
-		CommitSHA     *string `json:"commitSha"`
-		PRURL         *string `json:"prUrl"`
-		PRNumber      *int32  `json:"prNumber"`
-		Summary       *string `json:"summary"`
-		ErrorMessage  *string `json:"errorMessage"`
-		LogTail       *string `json:"logTail"`
+		Status        string                 `json:"status"`
+		BaseBranch    string                 `json:"baseBranch"`
+		BranchName    string                 `json:"branchName"`
+		WorkspacePath *string                `json:"workspacePath"`
+		CommitSHA     *string                `json:"commitSha"`
+		PRURL         *string                `json:"prUrl"`
+		PRNumber      *int32                 `json:"prNumber"`
+		Summary       *string                `json:"summary"`
+		ErrorMessage  *string                `json:"errorMessage"`
+		LogTail       *string                `json:"logTail"`
+		AgentModel    *string                `json:"agentModel"`
+		Usage         *remediation.RunUsage  `json:"usage"`
+		Report        *remediation.RunReport `json:"report"`
 	}
 	if err := decodeJSON(r, &body, false); err != nil {
 		writeError(w, http.StatusBadRequest, "Invalid payload")
@@ -555,6 +581,9 @@ func (s *Server) handleWorkerUpdateRemediation(w http.ResponseWriter, r *http.Re
 		Summary:       body.Summary,
 		ErrorMessage:  body.ErrorMessage,
 		LogTail:       body.LogTail,
+		AgentModel:    body.AgentModel,
+		Usage:         body.Usage,
+		Report:        body.Report,
 	})
 	if err != nil {
 		writeRemediationError(w, err)

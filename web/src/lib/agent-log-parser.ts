@@ -25,6 +25,8 @@ export type AgentLogItem =
 export interface AgentLogUsage {
   inputTokens?: number
   outputTokens?: number
+  cacheReadTokens?: number
+  cacheWriteTokens?: number
   totalTokens?: number
   costUsd?: number
   durationMs?: number
@@ -269,6 +271,14 @@ export function parseAgentLog(raw: string): ParsedAgentLog {
       usage.outputTokens = (usage.outputTokens ?? 0) + delta.outputTokens
       hasUsage = true
     }
+    if (delta.cacheReadTokens !== undefined) {
+      usage.cacheReadTokens = (usage.cacheReadTokens ?? 0) + delta.cacheReadTokens
+      hasUsage = true
+    }
+    if (delta.cacheWriteTokens !== undefined) {
+      usage.cacheWriteTokens = (usage.cacheWriteTokens ?? 0) + delta.cacheWriteTokens
+      hasUsage = true
+    }
     if (delta.totalTokens !== undefined) {
       usage.totalTokens = (usage.totalTokens ?? 0) + delta.totalTokens
       hasUsage = true
@@ -381,6 +391,8 @@ export function parseAgentLog(raw: string): ParsedAgentLog {
             addUsage({
               inputTokens: asNumber(msg.usage.input),
               outputTokens: asNumber(msg.usage.output),
+              cacheReadTokens: asNumber(msg.usage.cacheRead),
+              cacheWriteTokens: asNumber(msg.usage.cacheWrite),
               totalTokens: asNumber(msg.usage.totalTokens),
               costUsd: costObj ? asNumber(costObj.total) : undefined,
             })
@@ -604,9 +616,16 @@ export function parseAgentLog(raw: string): ParsedAgentLog {
       case 'turn.completed': {
         finishStreaming()
         if (isObject(obj.usage)) {
+          const inputTokens = asNumber(obj.usage.input_tokens)
+          const outputTokens = asNumber(obj.usage.output_tokens)
           addUsage({
-            inputTokens: asNumber(obj.usage.input_tokens),
-            outputTokens: asNumber(obj.usage.output_tokens),
+            inputTokens,
+            outputTokens,
+            cacheReadTokens: asNumber(obj.usage.cached_input_tokens),
+            totalTokens:
+              inputTokens !== undefined || outputTokens !== undefined
+                ? (inputTokens ?? 0) + (outputTokens ?? 0)
+                : undefined,
           })
         }
         break
@@ -627,9 +646,12 @@ export function parseAgentLog(raw: string): ParsedAgentLog {
         const part = isObject(obj.part) ? obj.part : null
         if (part) {
           const tokens = isObject(part.tokens) ? part.tokens : null
+          const cache = tokens && isObject(tokens.cache) ? tokens.cache : null
           addUsage({
             inputTokens: tokens ? asNumber(tokens.input) : undefined,
             outputTokens: tokens ? asNumber(tokens.output) : undefined,
+            cacheReadTokens: cache ? asNumber(cache.read) : undefined,
+            cacheWriteTokens: cache ? asNumber(cache.write) : undefined,
             costUsd: asNumber(part.cost),
           })
         }
@@ -705,9 +727,23 @@ export function parseAgentLog(raw: string): ParsedAgentLog {
         finishStreaming()
         // Claude result
         if (isObject(obj.usage)) {
+          const inputTokens = asNumber(obj.usage.input_tokens)
+          const outputTokens = asNumber(obj.usage.output_tokens)
+          const cacheReadTokens = asNumber(obj.usage.cache_read_input_tokens)
+          const cacheWriteTokens = asNumber(obj.usage.cache_creation_input_tokens)
+          const hasAnyToken =
+            inputTokens !== undefined ||
+            outputTokens !== undefined ||
+            cacheReadTokens !== undefined ||
+            cacheWriteTokens !== undefined
           addUsage({
-            inputTokens: asNumber(obj.usage.input_tokens),
-            outputTokens: asNumber(obj.usage.output_tokens),
+            inputTokens,
+            outputTokens,
+            cacheReadTokens,
+            cacheWriteTokens,
+            totalTokens: hasAnyToken
+              ? (inputTokens ?? 0) + (outputTokens ?? 0) + (cacheReadTokens ?? 0) + (cacheWriteTokens ?? 0)
+              : undefined,
             costUsd: asNumber(obj.total_cost_usd),
             durationMs: asNumber(obj.duration_ms),
           })
@@ -722,6 +758,10 @@ export function parseAgentLog(raw: string): ParsedAgentLog {
           addUsage({
             inputTokens: asNumber(obj.stats.promptTokens) ?? asNumber(obj.stats.input_tokens),
             outputTokens: asNumber(obj.stats.responseTokens) ?? asNumber(obj.stats.output_tokens),
+            cacheReadTokens:
+              asNumber(obj.stats.cached) ??
+              asNumber(obj.stats.cachedTokens) ??
+              asNumber(obj.stats.cache_read_input_tokens),
             totalTokens: asNumber(obj.stats.totalTokens) ?? asNumber(obj.stats.total_tokens),
             durationMs: asNumber(obj.stats.latencyMs) ?? asNumber(obj.stats.duration_ms),
           })
@@ -744,6 +784,13 @@ export function parseAgentLog(raw: string): ParsedAgentLog {
         const errObj = isObject(obj.error) ? obj.error : null
         const msg = asString(errObj?.message) ?? asString(obj.message) ?? asString(obj.error) ?? 'Agent error'
         pushError(msg)
+        break
+      }
+
+      // --- Warden worker lifecycle stages ---
+      case 'warden_stage': {
+        finishStreaming()
+        pushStatus(asString(obj.label) ?? 'Stage', asString(obj.detail))
         break
       }
 

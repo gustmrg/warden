@@ -105,8 +105,18 @@ func (r *Runner) ProcessJob(ctx context.Context, job *remediation.ClaimedJob) {
 	var (
 		cancelled atomic.Bool
 		logTail   string
+		telemetry RunTelemetry
 		failed    bool
 	)
+
+	applyTelemetry := func(p *ProgressPayload) {
+		if m := strings.TrimSpace(telemetry.Model); m != "" {
+			p.AgentModel = &m
+		}
+		if telemetry.Usage != nil {
+			p.Usage = telemetry.Usage
+		}
+	}
 
 	reportFailure := func(err error) {
 		failed = true
@@ -124,6 +134,7 @@ func (r *Runner) ProcessJob(ctx context.Context, job *remediation.ClaimedJob) {
 			sanitizedLog := SanitizeToken(logTail, job.GitHubToken)
 			payload.LogTail = &sanitizedLog
 		}
+		applyTelemetry(&payload)
 		updateCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		if uerr := r.Client.UpdateProgress(updateCtx, job.RunID, payload); uerr != nil {
@@ -208,6 +219,18 @@ func (r *Runner) ProcessJob(ctx context.Context, job *remediation.ClaimedJob) {
 		nextLogSeq   int32 = 1
 		pendingChunk string
 	)
+	emitStage := func(label, detail string) {
+		ev := map[string]string{
+			"type":  "warden_stage",
+			"label": label,
+		}
+		if trimmed := strings.TrimSpace(detail); trimmed != "" {
+			ev["detail"] = trimmed
+		}
+		if line, err := json.Marshal(ev); err == nil {
+			_, _ = logStream.Write(append(line, '\n'))
+		}
+	}
 	flushLogs := func(flushCtx context.Context) {
 		logSendMu.Lock()
 		defer logSendMu.Unlock()
@@ -227,6 +250,13 @@ func (r *Runner) ProcessJob(ctx context.Context, job *remediation.ClaimedJob) {
 			pendingChunk = ""
 		}
 	}
+
+	emitStage("Prepared workspace", fmt.Sprintf("%s → %s", job.BranchName, baseBranch))
+	agentDetail := strings.TrimSpace(job.Agent.Binary)
+	if job.Agent.Model != nil && strings.TrimSpace(*job.Agent.Model) != "" {
+		agentDetail += " · " + strings.TrimSpace(*job.Agent.Model)
+	}
+	emitStage("Starting coding agent", agentDetail)
 
 	watchDone := make(chan struct{})
 	go func() {
@@ -267,6 +297,10 @@ func (r *Runner) ProcessJob(ctx context.Context, job *remediation.ClaimedJob) {
 	cancelFinalLog()
 
 	logTail = cliRes.OutputTail
+	telemetry = cliRes.Telemetry
+	if m := strings.TrimSpace(telemetry.Model); m != "" {
+		job.Agent.Model = &m
+	}
 	if cancelled.Load() {
 		log.Info("stopping remediation run after cancellation")
 		return
@@ -287,10 +321,14 @@ func (r *Runner) ProcessJob(ctx context.Context, job *remediation.ClaimedJob) {
 	}
 
 	sanitizedLog := SanitizeToken(logTail, job.GitHubToken)
-	_ = r.Client.UpdateProgress(ctx, job.RunID, ProgressPayload{
+	emitStage("Verifying changes", "")
+	flushLogs(ctx)
+	verifyingPayload := ProgressPayload{
 		Status:  sqlc.RemediationStatusVerifying,
 		LogTail: &sanitizedLog,
-	})
+	}
+	applyTelemetry(&verifyingPayload)
+	_ = r.Client.UpdateProgress(ctx, job.RunID, verifyingPayload)
 
 	// Read the report before committing: ReadAgentReport deletes the file so it never lands in the PR.
 	report, reportErr := ReadAgentReport(worktreeDir)
@@ -303,13 +341,18 @@ func (r *Runner) ProcessJob(ctx context.Context, job *remediation.ClaimedJob) {
 	commitSHA, err := r.Git.CommitChanges(ctx, worktreeDir, baseBranch, commitMsg, author)
 	if errors.Is(err, ErrNoChanges) && report.justifiesNoChanges() {
 		summary := report.noChangesSummary()
-		if uerr := r.Client.UpdateProgress(ctx, job.RunID, ProgressPayload{
+		emitStage("Finished without changes", "")
+		flushLogs(ctx)
+		noChangesPayload := ProgressPayload{
 			Status:     sqlc.RemediationStatusNoChanges,
 			BaseBranch: baseBranch,
 			BranchName: job.BranchName,
 			Summary:    &summary,
 			LogTail:    &sanitizedLog,
-		}); uerr != nil {
+			Report:     buildRunReport(report, nil, ""),
+		}
+		applyTelemetry(&noChangesPayload)
+		if uerr := r.Client.UpdateProgress(ctx, job.RunID, noChangesPayload); uerr != nil {
 			log.Error("failed to report no-changes status", "error", uerr)
 			return
 		}
@@ -330,7 +373,13 @@ func (r *Runner) ProcessJob(ctx context.Context, job *remediation.ClaimedJob) {
 	// The Trivy check looks up a single package, so it does not apply to project-wide runs.
 	if r.VerifyWithTrivy && job.ScopeType != sqlc.RemediationScopeTypeProject {
 		trivyNote = verifyWorktreeWithTrivy(ctx, worktreeDir, job.PackageKey)
+		if trivyNote != "" {
+			emitStage("Trivy verification", strings.TrimPrefix(trivyNote, "Trivy lockfile scan: "))
+		}
 	}
+
+	emitStage("Opening pull request", fmt.Sprintf("%s · %s", commitSHA[:min(7, len(commitSHA))], job.BranchName))
+	flushLogs(ctx)
 
 	_ = r.Client.UpdateProgress(ctx, job.RunID, ProgressPayload{
 		Status:    sqlc.RemediationStatusOpeningPr,
@@ -383,7 +432,10 @@ func (r *Runner) ProcessJob(ctx context.Context, job *remediation.ClaimedJob) {
 		summary = fmt.Sprintf("Committed %s and opened PR #%d.", commitSHA[:min(7, len(commitSHA))], prNumber)
 	}
 
-	if err := r.Client.UpdateProgress(ctx, job.RunID, ProgressPayload{
+	emitStage("Pull request opened", fmt.Sprintf("PR #%d", prNumber))
+	flushLogs(ctx)
+
+	succeededPayload := ProgressPayload{
 		Status:     sqlc.RemediationStatusSucceeded,
 		BaseBranch: baseBranch,
 		BranchName: job.BranchName,
@@ -392,7 +444,10 @@ func (r *Runner) ProcessJob(ctx context.Context, job *remediation.ClaimedJob) {
 		PRNumber:   &prNumber,
 		Summary:    &summary,
 		LogTail:    &sanitizedLog,
-	}); err != nil {
+		Report:     buildRunReport(report, fileStats, trivyNote),
+	}
+	applyTelemetry(&succeededPayload)
+	if err := r.Client.UpdateProgress(ctx, job.RunID, succeededPayload); err != nil {
 		log.Error("failed to report succeeded status", "prUrl", prURL, "error", err)
 		return
 	}

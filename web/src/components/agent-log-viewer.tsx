@@ -21,44 +21,26 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { Markdown } from '@/components/markdown'
+import { RemediationRunReportView } from '@/components/remediation-run-report'
 import {
   parseAgentLog,
   type AgentLogItem,
-  type AgentLogUsage,
   type AgentToolCategory,
 } from '@/lib/agent-log-parser'
 import { copyToClipboard } from '@/lib/remediation'
+import { formatUsageBreakdown, formatUsageSummary } from '@/lib/remediation-runs'
 import { cn } from '@/lib/utils'
+import type { RemediationRunReport, RemediationRunUsage } from '@/types/domain'
 
 const MAX_TOOL_OUTPUT_CHARS = 12_000
 
-type ViewTab = 'activity' | 'summary' | 'raw'
+type ViewTab = 'activity' | 'report' | 'prompt' | 'raw'
 type ActivityFilter = 'all' | 'messages' | 'tools' | 'errors'
 type ToolItem = Extract<AgentLogItem, { kind: 'tool' }>
 
 type TimelineEntry =
   | { kind: 'item'; item: AgentLogItem }
   | { kind: 'tool-group'; id: string; tools: ToolItem[] }
-
-function formatUsageSummary(usage: AgentLogUsage): string | null {
-  const parts: string[] = []
-  if (usage.totalTokens !== undefined) {
-    parts.push(`${formatTokens(usage.totalTokens)} tokens`)
-  } else if (usage.inputTokens !== undefined || usage.outputTokens !== undefined) {
-    const total = (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0)
-    parts.push(`${formatTokens(total)} tokens`)
-  }
-  if (usage.costUsd !== undefined && usage.costUsd > 0) {
-    parts.push(`$${usage.costUsd < 0.01 ? usage.costUsd.toFixed(4) : usage.costUsd.toFixed(3)}`)
-  }
-  return parts.length > 0 ? parts.join(' · ') : null
-}
-
-function formatTokens(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`
-  return String(n)
-}
 
 function formatArgsBlock(args: unknown): string | null {
   if (args === undefined || args === null) return null
@@ -343,18 +325,29 @@ export function AgentLogViewer({
   isActive,
   loading,
   isLegacyTail = false,
+  logTruncated = false,
+  usage,
   summary,
+  report,
+  promptSnapshot,
   fileName = 'agent-run.log',
 }: {
   logText: string
   isActive: boolean
   loading: boolean
   isLegacyTail?: boolean
+  logTruncated?: boolean
+  usage?: RemediationRunUsage | null
   summary?: string | null
+  report?: RemediationRunReport | null
+  promptSnapshot?: string | null
   fileName?: string
 }) {
   const parsed = useMemo(() => parseAgentLog(logText), [logText])
   const isStructured = parsed.format === 'structured'
+  const hasLog = logText.trim().length > 0
+  const hasReport = Boolean(report || summary?.trim())
+  const hasPrompt = Boolean(promptSnapshot?.trim())
   const [tab, setTab] = useState<ViewTab>('activity')
   const [filter, setFilter] = useState<ActivityFilter>('all')
   const [query, setQuery] = useState('')
@@ -364,8 +357,20 @@ export function AgentLogViewer({
   const [atBottom, setAtBottom] = useState(true)
 
   const bottomSentinelRef = useRef<HTMLDivElement>(null)
-  const effectiveTab: ViewTab = tab === 'summary' && summary ? 'summary' : tab === 'raw' || !isStructured ? 'raw' : 'activity'
-  const usageLabel = parsed.usage ? formatUsageSummary(parsed.usage) : null
+  const effectiveTab: ViewTab = (() => {
+    if (tab === 'report' && hasReport) return 'report'
+    if (tab === 'prompt' && hasPrompt) return 'prompt'
+    if (tab === 'raw' && hasLog) return 'raw'
+    if (tab === 'activity' && isStructured) return 'activity'
+    if (isStructured) return 'activity'
+    if (hasLog) return 'raw'
+    if (hasReport) return 'report'
+    if (hasPrompt) return 'prompt'
+    return 'raw'
+  })()
+  const effectiveUsage = usage ?? parsed.usage ?? null
+  const usageLabel = formatUsageSummary(effectiveUsage)
+  const usageBreakdown = formatUsageBreakdown(effectiveUsage)
 
   const counts = useMemo(() => {
     let messages = 0
@@ -423,7 +428,7 @@ export function AgentLogViewer({
   }, [isActive, effectiveTab])
 
   useEffect(() => {
-    if (isActive && followLive && effectiveTab !== 'summary') {
+    if (isActive && followLive && (effectiveTab === 'activity' || effectiveTab === 'raw')) {
       bottomSentinelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
     }
   }, [logText, isActive, followLive, effectiveTab])
@@ -434,9 +439,17 @@ export function AgentLogViewer({
   }
 
   const handleCopyLog = async () => {
-    await copyToClipboard(effectiveTab === 'summary' && summary ? summary : logText)
+    if (effectiveTab === 'prompt' && promptSnapshot) {
+      await copyToClipboard(promptSnapshot)
+      toast.success('Prompt copied')
+    } else if (effectiveTab === 'report' && (report?.summary || summary)) {
+      await copyToClipboard(report?.summary || summary || '')
+      toast.success('Summary copied')
+    } else {
+      await copyToClipboard(logText)
+      toast.success('Log copied')
+    }
     setCopiedLog(true)
-    toast.success(effectiveTab === 'summary' ? 'Summary copied' : 'Log copied')
     window.setTimeout(() => setCopiedLog(false), 1800)
   }
 
@@ -450,7 +463,10 @@ export function AgentLogViewer({
     URL.revokeObjectURL(url)
   }
 
-  const hasLog = logText.trim().length > 0
+  const canCopyCurrent =
+    (effectiveTab === 'prompt' && hasPrompt) ||
+    (effectiveTab === 'report' && Boolean(report?.summary || summary)) ||
+    hasLog
 
   return (
     <div className="relative min-w-0 overflow-hidden rounded-xl border bg-card shadow-xs">
@@ -473,44 +489,66 @@ export function AgentLogViewer({
                 Activity
               </button>
             )}
-            {summary && (
+            {hasReport && (
               <button
                 type="button"
                 role="tab"
-                aria-selected={effectiveTab === 'summary'}
-                onClick={() => setTab('summary')}
+                aria-selected={effectiveTab === 'report'}
+                onClick={() => setTab('report')}
                 className={cn(
                   'cursor-pointer rounded px-2.5 py-1 font-medium transition-colors',
-                  effectiveTab === 'summary'
+                  effectiveTab === 'report'
                     ? 'bg-background text-foreground shadow-xs'
                     : 'text-muted-foreground hover:text-foreground',
                 )}
               >
-                Summary
+                Report
               </button>
             )}
-            <button
-              type="button"
-              role="tab"
-              aria-selected={effectiveTab === 'raw'}
-              onClick={() => setTab('raw')}
-              className={cn(
-                'cursor-pointer rounded px-2.5 py-1 font-medium transition-colors',
-                effectiveTab === 'raw'
-                  ? 'bg-background text-foreground shadow-xs'
-                  : 'text-muted-foreground hover:text-foreground',
-              )}
-            >
-              Raw log
-            </button>
+            {hasPrompt && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={effectiveTab === 'prompt'}
+                onClick={() => setTab('prompt')}
+                className={cn(
+                  'cursor-pointer rounded px-2.5 py-1 font-medium transition-colors',
+                  effectiveTab === 'prompt'
+                    ? 'bg-background text-foreground shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                Prompt
+              </button>
+            )}
+            {hasLog && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={effectiveTab === 'raw'}
+                onClick={() => setTab('raw')}
+                className={cn(
+                  'cursor-pointer rounded px-2.5 py-1 font-medium transition-colors',
+                  effectiveTab === 'raw'
+                    ? 'bg-background text-foreground shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                Raw log
+              </button>
+            )}
           </div>
 
           {loading && <Spinner className="size-3.5 text-muted-foreground" />}
-          {usageLabel && <span className="text-xs text-muted-foreground">{usageLabel}</span>}
+          {usageLabel && (
+            <span className="text-xs tabular-nums text-muted-foreground" title={usageBreakdown}>
+              {usageLabel}
+            </span>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {effectiveTab !== 'summary' && hasLog && (
+          {(effectiveTab === 'activity' || effectiveTab === 'raw') && hasLog && (
             <div className="relative w-52 max-sm:w-full">
               <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
@@ -533,16 +571,20 @@ export function AgentLogViewer({
             </div>
           )}
 
-          {hasLog && (
+          {(canCopyCurrent || hasLog) && (
             <div className="inline-flex items-center gap-1">
-              <Button type="button" variant="outline" size="sm" onClick={() => void handleCopyLog()}>
-                {copiedLog ? <CheckIcon data-icon="inline-start" /> : <CopyIcon data-icon="inline-start" />}
-                {copiedLog ? 'Copied' : 'Copy'}
-              </Button>
-              <Button type="button" variant="outline" size="sm" onClick={handleDownloadLog}>
-                <DownloadIcon data-icon="inline-start" />
-                Download
-              </Button>
+              {canCopyCurrent && (
+                <Button type="button" variant="outline" size="sm" onClick={() => void handleCopyLog()}>
+                  {copiedLog ? <CheckIcon data-icon="inline-start" /> : <CopyIcon data-icon="inline-start" />}
+                  {copiedLog ? 'Copied' : 'Copy'}
+                </Button>
+              )}
+              {hasLog && (
+                <Button type="button" variant="outline" size="sm" onClick={handleDownloadLog}>
+                  <DownloadIcon data-icon="inline-start" />
+                  Download
+                </Button>
+              )}
             </div>
           )}
         </div>
@@ -602,9 +644,16 @@ export function AgentLogViewer({
         </div>
       )}
 
-      {effectiveTab === 'summary' && summary ? (
-        <div className="px-5 py-4">
-          <Markdown content={summary} />
+      {effectiveTab === 'report' && hasReport ? (
+        <RemediationRunReportView report={report} fallbackSummary={summary} />
+      ) : effectiveTab === 'prompt' && hasPrompt ? (
+        <div className="min-w-0">
+          <div className="border-b bg-subtle/20 px-4 py-2 text-xs text-muted-foreground">
+            Prompt delivered to the coding agent on stdin when this run was queued.
+          </div>
+          <pre className="min-w-0 overflow-x-auto bg-code px-4 py-3 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap wrap-anywhere">
+            {promptSnapshot}
+          </pre>
         </div>
       ) : effectiveTab === 'activity' ? (
         <div className="flex min-w-0 flex-col gap-3.5 px-5 py-4">
@@ -698,6 +747,12 @@ export function AgentLogViewer({
             </div>
           )}
 
+          {logTruncated && (
+            <div className="rounded-md border border-dashed border-warn-border bg-warn-soft/50 px-3 py-2 text-xs text-warn-text">
+              This run reached the 4 MB stored log limit; later log lines were omitted. The complete log remains on the worker host.
+            </div>
+          )}
+
           <div ref={bottomSentinelRef} className="h-px" />
         </div>
       ) : (
@@ -711,11 +766,16 @@ export function AgentLogViewer({
               {normalizedQuery ? 'No lines match the current filter.' : 'No raw log output captured.'}
             </p>
           )}
+          {logTruncated && (
+            <div className="mx-4 my-3 rounded-md border border-dashed border-warn-border bg-warn-soft/50 px-3 py-2 text-xs text-warn-text">
+              This run reached the 4 MB stored log limit; later log lines were omitted. The complete log remains on the worker host.
+            </div>
+          )}
           <div ref={bottomSentinelRef} className="h-px" />
         </div>
       )}
 
-      {isActive && !atBottom && effectiveTab !== 'summary' && (
+      {isActive && !atBottom && (effectiveTab === 'activity' || effectiveTab === 'raw') && (
         <div className="sticky right-4 bottom-4 flex justify-end p-3 pointer-events-none">
           <Button
             type="button"

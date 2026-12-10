@@ -59,7 +59,9 @@ RETURNING
     scope_type, package_key, status, prompt_snapshot, base_branch, branch_name,
     open_as_draft, workspace_path, commit_sha, pr_url, pr_number,
     summary, error_message, log_tail, started_at, finished_at, created_at, updated_at,
-    agent_name, agent_model
+    agent_name, agent_model, agent_preset, agent_cli_binary,
+    input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, total_tokens,
+    cost_usd, log_truncated, report_json
 `
 
 type CancelRemediationRunParams struct {
@@ -96,6 +98,16 @@ func (q *Queries) CancelRemediationRun(ctx context.Context, arg CancelRemediatio
 		&i.UpdatedAt,
 		&i.AgentName,
 		&i.AgentModel,
+		&i.AgentPreset,
+		&i.AgentCliBinary,
+		&i.InputTokens,
+		&i.OutputTokens,
+		&i.CacheReadTokens,
+		&i.CacheWriteTokens,
+		&i.TotalTokens,
+		&i.CostUsd,
+		&i.LogTruncated,
+		&i.ReportJson,
 	)
 	return i, err
 }
@@ -121,7 +133,9 @@ RETURNING
     r.scope_type, r.package_key, r.status, r.prompt_snapshot, r.base_branch, r.branch_name,
     r.open_as_draft, r.workspace_path, r.commit_sha, r.pr_url, r.pr_number,
     r.summary, r.error_message, r.log_tail, r.started_at, r.finished_at, r.created_at, r.updated_at,
-    r.agent_name, r.agent_model
+    r.agent_name, r.agent_model, r.agent_preset, r.agent_cli_binary,
+    r.input_tokens, r.output_tokens, r.cache_read_tokens, r.cache_write_tokens, r.total_tokens,
+    r.cost_usd, r.log_truncated, r.report_json
 `
 
 func (q *Queries) ClaimNextQueuedRemediationRun(ctx context.Context) (RemediationRun, error) {
@@ -153,6 +167,16 @@ func (q *Queries) ClaimNextQueuedRemediationRun(ctx context.Context) (Remediatio
 		&i.UpdatedAt,
 		&i.AgentName,
 		&i.AgentModel,
+		&i.AgentPreset,
+		&i.AgentCliBinary,
+		&i.InputTokens,
+		&i.OutputTokens,
+		&i.CacheReadTokens,
+		&i.CacheWriteTokens,
+		&i.TotalTokens,
+		&i.CostUsd,
+		&i.LogTruncated,
+		&i.ReportJson,
 	)
 	return i, err
 }
@@ -168,7 +192,9 @@ RETURNING
     scope_type, package_key, status, prompt_snapshot, base_branch, branch_name,
     open_as_draft, workspace_path, commit_sha, pr_url, pr_number,
     summary, error_message, log_tail, started_at, finished_at, created_at, updated_at,
-    agent_name, agent_model
+    agent_name, agent_model, agent_preset, agent_cli_binary,
+    input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, total_tokens,
+    cost_usd, log_truncated, report_json
 `
 
 type CreateRemediationRunParams struct {
@@ -226,6 +252,16 @@ func (q *Queries) CreateRemediationRun(ctx context.Context, arg CreateRemediatio
 		&i.UpdatedAt,
 		&i.AgentName,
 		&i.AgentModel,
+		&i.AgentPreset,
+		&i.AgentCliBinary,
+		&i.InputTokens,
+		&i.OutputTokens,
+		&i.CacheReadTokens,
+		&i.CacheWriteTokens,
+		&i.TotalTokens,
+		&i.CostUsd,
+		&i.LogTruncated,
+		&i.ReportJson,
 	)
 	return i, err
 }
@@ -236,13 +272,17 @@ SELECT
     r.scope_type, r.package_key, r.status, r.prompt_snapshot, r.base_branch, r.branch_name,
     r.open_as_draft, r.workspace_path, r.commit_sha, r.pr_url, r.pr_number,
     r.summary, r.error_message, r.log_tail, r.started_at, r.finished_at, r.created_at, r.updated_at,
-    r.agent_name, r.agent_model,
+    r.agent_name, r.agent_model, r.agent_preset, r.agent_cli_binary,
+    r.input_tokens, r.output_tokens, r.cache_read_tokens, r.cache_write_tokens, r.total_tokens,
+    r.cost_usd, r.log_truncated, r.report_json,
     p.name AS project_name,
     p.group_id AS project_group_id,
     g.name AS group_name,
     o.name AS org_name,
     ap.name AS agent_profile_name,
     ap.model AS agent_profile_model,
+    ap.preset AS agent_profile_preset,
+    ap.cli_binary AS agent_profile_cli_binary,
     u.name AS triggered_by_name,
     u.email AS triggered_by_email
 FROM remediation_run r
@@ -256,39 +296,51 @@ LIMIT 1
 `
 
 type GetRemediationRunDetailByIDRow struct {
-	ID                uuid.UUID            `json:"id"`
-	OrganizationID    uuid.UUID            `json:"organization_id"`
-	ProjectID         uuid.UUID            `json:"project_id"`
-	AgentProfileID    *uuid.UUID           `json:"agent_profile_id"`
-	TriggeredByUserID *uuid.UUID           `json:"triggered_by_user_id"`
-	ScopeType         RemediationScopeType `json:"scope_type"`
-	PackageKey        string               `json:"package_key"`
-	Status            RemediationStatus    `json:"status"`
-	PromptSnapshot    string               `json:"prompt_snapshot"`
-	BaseBranch        string               `json:"base_branch"`
-	BranchName        string               `json:"branch_name"`
-	OpenAsDraft       bool                 `json:"open_as_draft"`
-	WorkspacePath     *string              `json:"workspace_path"`
-	CommitSha         *string              `json:"commit_sha"`
-	PrUrl             *string              `json:"pr_url"`
-	PrNumber          *int32               `json:"pr_number"`
-	Summary           *string              `json:"summary"`
-	ErrorMessage      *string              `json:"error_message"`
-	LogTail           *string              `json:"log_tail"`
-	StartedAt         *time.Time           `json:"started_at"`
-	FinishedAt        *time.Time           `json:"finished_at"`
-	CreatedAt         time.Time            `json:"created_at"`
-	UpdatedAt         time.Time            `json:"updated_at"`
-	AgentName         *string              `json:"agent_name"`
-	AgentModel        *string              `json:"agent_model"`
-	ProjectName       string               `json:"project_name"`
-	ProjectGroupID    uuid.UUID            `json:"project_group_id"`
-	GroupName         string               `json:"group_name"`
-	OrgName           string               `json:"org_name"`
-	AgentProfileName  *string              `json:"agent_profile_name"`
-	AgentProfileModel *string              `json:"agent_profile_model"`
-	TriggeredByName   *string              `json:"triggered_by_name"`
-	TriggeredByEmail  *string              `json:"triggered_by_email"`
+	ID                    uuid.UUID            `json:"id"`
+	OrganizationID        uuid.UUID            `json:"organization_id"`
+	ProjectID             uuid.UUID            `json:"project_id"`
+	AgentProfileID        *uuid.UUID           `json:"agent_profile_id"`
+	TriggeredByUserID     *uuid.UUID           `json:"triggered_by_user_id"`
+	ScopeType             RemediationScopeType `json:"scope_type"`
+	PackageKey            string               `json:"package_key"`
+	Status                RemediationStatus    `json:"status"`
+	PromptSnapshot        string               `json:"prompt_snapshot"`
+	BaseBranch            string               `json:"base_branch"`
+	BranchName            string               `json:"branch_name"`
+	OpenAsDraft           bool                 `json:"open_as_draft"`
+	WorkspacePath         *string              `json:"workspace_path"`
+	CommitSha             *string              `json:"commit_sha"`
+	PrUrl                 *string              `json:"pr_url"`
+	PrNumber              *int32               `json:"pr_number"`
+	Summary               *string              `json:"summary"`
+	ErrorMessage          *string              `json:"error_message"`
+	LogTail               *string              `json:"log_tail"`
+	StartedAt             *time.Time           `json:"started_at"`
+	FinishedAt            *time.Time           `json:"finished_at"`
+	CreatedAt             time.Time            `json:"created_at"`
+	UpdatedAt             time.Time            `json:"updated_at"`
+	AgentName             *string              `json:"agent_name"`
+	AgentModel            *string              `json:"agent_model"`
+	AgentPreset           *AgentPreset         `json:"agent_preset"`
+	AgentCliBinary        *string              `json:"agent_cli_binary"`
+	InputTokens           *int64               `json:"input_tokens"`
+	OutputTokens          *int64               `json:"output_tokens"`
+	CacheReadTokens       *int64               `json:"cache_read_tokens"`
+	CacheWriteTokens      *int64               `json:"cache_write_tokens"`
+	TotalTokens           *int64               `json:"total_tokens"`
+	CostUsd               *float64             `json:"cost_usd"`
+	LogTruncated          bool                 `json:"log_truncated"`
+	ReportJson            []byte               `json:"report_json"`
+	ProjectName           string               `json:"project_name"`
+	ProjectGroupID        uuid.UUID            `json:"project_group_id"`
+	GroupName             string               `json:"group_name"`
+	OrgName               string               `json:"org_name"`
+	AgentProfileName      *string              `json:"agent_profile_name"`
+	AgentProfileModel     *string              `json:"agent_profile_model"`
+	AgentProfilePreset    *AgentPreset         `json:"agent_profile_preset"`
+	AgentProfileCliBinary *string              `json:"agent_profile_cli_binary"`
+	TriggeredByName       *string              `json:"triggered_by_name"`
+	TriggeredByEmail      *string              `json:"triggered_by_email"`
 }
 
 func (q *Queries) GetRemediationRunDetailByID(ctx context.Context, id uuid.UUID) (GetRemediationRunDetailByIDRow, error) {
@@ -320,12 +372,24 @@ func (q *Queries) GetRemediationRunDetailByID(ctx context.Context, id uuid.UUID)
 		&i.UpdatedAt,
 		&i.AgentName,
 		&i.AgentModel,
+		&i.AgentPreset,
+		&i.AgentCliBinary,
+		&i.InputTokens,
+		&i.OutputTokens,
+		&i.CacheReadTokens,
+		&i.CacheWriteTokens,
+		&i.TotalTokens,
+		&i.CostUsd,
+		&i.LogTruncated,
+		&i.ReportJson,
 		&i.ProjectName,
 		&i.ProjectGroupID,
 		&i.GroupName,
 		&i.OrgName,
 		&i.AgentProfileName,
 		&i.AgentProfileModel,
+		&i.AgentProfilePreset,
+		&i.AgentProfileCliBinary,
 		&i.TriggeredByName,
 		&i.TriggeredByEmail,
 	)
@@ -523,6 +587,73 @@ func (q *Queries) ListRemediationRunFindingIDs(ctx context.Context, runIds []uui
 	return items, nil
 }
 
+const listRemediationRunFindings = `-- name: ListRemediationRunFindings :many
+SELECT
+    f.id,
+    f.status,
+    a.canonical_id AS advisory_id,
+    a.title AS advisory_title,
+    a.severity,
+    a.in_kev,
+    pv.ecosystem,
+    pv.name AS package_name,
+    pv.version AS package_version,
+    pa.fixed_version
+FROM remediation_run_finding rf
+INNER JOIN finding f ON f.id = rf.finding_id
+INNER JOIN advisory a ON a.id = f.advisory_id
+INNER JOIN package_version pv ON pv.id = f.package_version_id
+LEFT JOIN package_advisory pa
+    ON pa.package_version_id = f.package_version_id
+   AND pa.advisory_id = f.advisory_id
+WHERE rf.run_id = $1
+ORDER BY a.in_kev DESC, a.severity ASC, a.canonical_id ASC
+`
+
+type ListRemediationRunFindingsRow struct {
+	ID             uuid.UUID     `json:"id"`
+	Status         FindingStatus `json:"status"`
+	AdvisoryID     string        `json:"advisory_id"`
+	AdvisoryTitle  string        `json:"advisory_title"`
+	Severity       Severity      `json:"severity"`
+	InKev          bool          `json:"in_kev"`
+	Ecosystem      string        `json:"ecosystem"`
+	PackageName    string        `json:"package_name"`
+	PackageVersion string        `json:"package_version"`
+	FixedVersion   *string       `json:"fixed_version"`
+}
+
+func (q *Queries) ListRemediationRunFindings(ctx context.Context, runID uuid.UUID) ([]ListRemediationRunFindingsRow, error) {
+	rows, err := q.db.Query(ctx, listRemediationRunFindings, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRemediationRunFindingsRow{}
+	for rows.Next() {
+		var i ListRemediationRunFindingsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Status,
+			&i.AdvisoryID,
+			&i.AdvisoryTitle,
+			&i.Severity,
+			&i.InKev,
+			&i.Ecosystem,
+			&i.PackageName,
+			&i.PackageVersion,
+			&i.FixedVersion,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRemediationRunLogChunks = `-- name: ListRemediationRunLogChunks :many
 SELECT seq, content, created_at
 FROM remediation_run_log_chunk
@@ -568,11 +699,15 @@ SELECT
     r.scope_type, r.package_key, r.status, r.prompt_snapshot, r.base_branch, r.branch_name,
     r.open_as_draft, r.workspace_path, r.commit_sha, r.pr_url, r.pr_number,
     r.summary, r.error_message, r.log_tail, r.started_at, r.finished_at, r.created_at, r.updated_at,
-    r.agent_name, r.agent_model,
+    r.agent_name, r.agent_model, r.agent_preset, r.agent_cli_binary,
+    r.input_tokens, r.output_tokens, r.cache_read_tokens, r.cache_write_tokens, r.total_tokens,
+    r.cost_usd, r.log_truncated, r.report_json,
     p.name AS project_name,
     p.group_id AS project_group_id,
     ap.name AS agent_profile_name,
     ap.model AS agent_profile_model,
+    ap.preset AS agent_profile_preset,
+    ap.cli_binary AS agent_profile_cli_binary,
     u.name AS triggered_by_name,
     u.email AS triggered_by_email
 FROM remediation_run r
@@ -600,37 +735,49 @@ type ListRemediationRunsParams struct {
 }
 
 type ListRemediationRunsRow struct {
-	ID                uuid.UUID            `json:"id"`
-	OrganizationID    uuid.UUID            `json:"organization_id"`
-	ProjectID         uuid.UUID            `json:"project_id"`
-	AgentProfileID    *uuid.UUID           `json:"agent_profile_id"`
-	TriggeredByUserID *uuid.UUID           `json:"triggered_by_user_id"`
-	ScopeType         RemediationScopeType `json:"scope_type"`
-	PackageKey        string               `json:"package_key"`
-	Status            RemediationStatus    `json:"status"`
-	PromptSnapshot    string               `json:"prompt_snapshot"`
-	BaseBranch        string               `json:"base_branch"`
-	BranchName        string               `json:"branch_name"`
-	OpenAsDraft       bool                 `json:"open_as_draft"`
-	WorkspacePath     *string              `json:"workspace_path"`
-	CommitSha         *string              `json:"commit_sha"`
-	PrUrl             *string              `json:"pr_url"`
-	PrNumber          *int32               `json:"pr_number"`
-	Summary           *string              `json:"summary"`
-	ErrorMessage      *string              `json:"error_message"`
-	LogTail           *string              `json:"log_tail"`
-	StartedAt         *time.Time           `json:"started_at"`
-	FinishedAt        *time.Time           `json:"finished_at"`
-	CreatedAt         time.Time            `json:"created_at"`
-	UpdatedAt         time.Time            `json:"updated_at"`
-	AgentName         *string              `json:"agent_name"`
-	AgentModel        *string              `json:"agent_model"`
-	ProjectName       string               `json:"project_name"`
-	ProjectGroupID    uuid.UUID            `json:"project_group_id"`
-	AgentProfileName  *string              `json:"agent_profile_name"`
-	AgentProfileModel *string              `json:"agent_profile_model"`
-	TriggeredByName   *string              `json:"triggered_by_name"`
-	TriggeredByEmail  *string              `json:"triggered_by_email"`
+	ID                    uuid.UUID            `json:"id"`
+	OrganizationID        uuid.UUID            `json:"organization_id"`
+	ProjectID             uuid.UUID            `json:"project_id"`
+	AgentProfileID        *uuid.UUID           `json:"agent_profile_id"`
+	TriggeredByUserID     *uuid.UUID           `json:"triggered_by_user_id"`
+	ScopeType             RemediationScopeType `json:"scope_type"`
+	PackageKey            string               `json:"package_key"`
+	Status                RemediationStatus    `json:"status"`
+	PromptSnapshot        string               `json:"prompt_snapshot"`
+	BaseBranch            string               `json:"base_branch"`
+	BranchName            string               `json:"branch_name"`
+	OpenAsDraft           bool                 `json:"open_as_draft"`
+	WorkspacePath         *string              `json:"workspace_path"`
+	CommitSha             *string              `json:"commit_sha"`
+	PrUrl                 *string              `json:"pr_url"`
+	PrNumber              *int32               `json:"pr_number"`
+	Summary               *string              `json:"summary"`
+	ErrorMessage          *string              `json:"error_message"`
+	LogTail               *string              `json:"log_tail"`
+	StartedAt             *time.Time           `json:"started_at"`
+	FinishedAt            *time.Time           `json:"finished_at"`
+	CreatedAt             time.Time            `json:"created_at"`
+	UpdatedAt             time.Time            `json:"updated_at"`
+	AgentName             *string              `json:"agent_name"`
+	AgentModel            *string              `json:"agent_model"`
+	AgentPreset           *AgentPreset         `json:"agent_preset"`
+	AgentCliBinary        *string              `json:"agent_cli_binary"`
+	InputTokens           *int64               `json:"input_tokens"`
+	OutputTokens          *int64               `json:"output_tokens"`
+	CacheReadTokens       *int64               `json:"cache_read_tokens"`
+	CacheWriteTokens      *int64               `json:"cache_write_tokens"`
+	TotalTokens           *int64               `json:"total_tokens"`
+	CostUsd               *float64             `json:"cost_usd"`
+	LogTruncated          bool                 `json:"log_truncated"`
+	ReportJson            []byte               `json:"report_json"`
+	ProjectName           string               `json:"project_name"`
+	ProjectGroupID        uuid.UUID            `json:"project_group_id"`
+	AgentProfileName      *string              `json:"agent_profile_name"`
+	AgentProfileModel     *string              `json:"agent_profile_model"`
+	AgentProfilePreset    *AgentPreset         `json:"agent_profile_preset"`
+	AgentProfileCliBinary *string              `json:"agent_profile_cli_binary"`
+	TriggeredByName       *string              `json:"triggered_by_name"`
+	TriggeredByEmail      *string              `json:"triggered_by_email"`
 }
 
 func (q *Queries) ListRemediationRuns(ctx context.Context, arg ListRemediationRunsParams) ([]ListRemediationRunsRow, error) {
@@ -673,10 +820,22 @@ func (q *Queries) ListRemediationRuns(ctx context.Context, arg ListRemediationRu
 			&i.UpdatedAt,
 			&i.AgentName,
 			&i.AgentModel,
+			&i.AgentPreset,
+			&i.AgentCliBinary,
+			&i.InputTokens,
+			&i.OutputTokens,
+			&i.CacheReadTokens,
+			&i.CacheWriteTokens,
+			&i.TotalTokens,
+			&i.CostUsd,
+			&i.LogTruncated,
+			&i.ReportJson,
 			&i.ProjectName,
 			&i.ProjectGroupID,
 			&i.AgentProfileName,
 			&i.AgentProfileModel,
+			&i.AgentProfilePreset,
+			&i.AgentProfileCliBinary,
 			&i.TriggeredByName,
 			&i.TriggeredByEmail,
 		); err != nil {
@@ -690,20 +849,46 @@ func (q *Queries) ListRemediationRuns(ctx context.Context, arg ListRemediationRu
 	return items, nil
 }
 
+const markRemediationRunLogTruncated = `-- name: MarkRemediationRunLogTruncated :exec
+UPDATE remediation_run
+SET
+    log_truncated = true,
+    updated_at = now()
+WHERE id = $1
+  AND log_truncated = false
+`
+
+func (q *Queries) MarkRemediationRunLogTruncated(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, markRemediationRunLogTruncated, id)
+	return err
+}
+
 const setRemediationRunAgentSnapshot = `-- name: SetRemediationRunAgentSnapshot :exec
 UPDATE remediation_run
-SET agent_name = $2, agent_model = $3
+SET
+    agent_name = $2,
+    agent_model = $3,
+    agent_preset = $4,
+    agent_cli_binary = $5
 WHERE id = $1
 `
 
 type SetRemediationRunAgentSnapshotParams struct {
-	ID         uuid.UUID `json:"id"`
-	AgentName  *string   `json:"agent_name"`
-	AgentModel *string   `json:"agent_model"`
+	ID             uuid.UUID    `json:"id"`
+	AgentName      *string      `json:"agent_name"`
+	AgentModel     *string      `json:"agent_model"`
+	AgentPreset    *AgentPreset `json:"agent_preset"`
+	AgentCliBinary *string      `json:"agent_cli_binary"`
 }
 
 func (q *Queries) SetRemediationRunAgentSnapshot(ctx context.Context, arg SetRemediationRunAgentSnapshotParams) error {
-	_, err := q.db.Exec(ctx, setRemediationRunAgentSnapshot, arg.ID, arg.AgentName, arg.AgentModel)
+	_, err := q.db.Exec(ctx, setRemediationRunAgentSnapshot,
+		arg.ID,
+		arg.AgentName,
+		arg.AgentModel,
+		arg.AgentPreset,
+		arg.AgentCliBinary,
+	)
 	return err
 }
 
@@ -720,7 +905,15 @@ SET
     summary = COALESCE($9, summary),
     error_message = COALESCE($10, error_message),
     log_tail = COALESCE($11, log_tail),
-    finished_at = COALESCE($12, finished_at),
+    agent_model = COALESCE(NULLIF($12::text, ''), agent_model),
+    input_tokens = COALESCE($13, input_tokens),
+    output_tokens = COALESCE($14, output_tokens),
+    cache_read_tokens = COALESCE($15, cache_read_tokens),
+    cache_write_tokens = COALESCE($16, cache_write_tokens),
+    total_tokens = COALESCE($17, total_tokens),
+    cost_usd = COALESCE($18, cost_usd),
+    report_json = COALESCE($19, report_json),
+    finished_at = COALESCE($20, finished_at),
     updated_at = now()
 WHERE id = $1
   AND status NOT IN ('succeeded', 'no_changes', 'failed', 'cancelled')
@@ -729,22 +922,32 @@ RETURNING
     scope_type, package_key, status, prompt_snapshot, base_branch, branch_name,
     open_as_draft, workspace_path, commit_sha, pr_url, pr_number,
     summary, error_message, log_tail, started_at, finished_at, created_at, updated_at,
-    agent_name, agent_model
+    agent_name, agent_model, agent_preset, agent_cli_binary,
+    input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, total_tokens,
+    cost_usd, log_truncated, report_json
 `
 
 type UpdateRemediationRunProgressParams struct {
-	ID            uuid.UUID         `json:"id"`
-	Status        RemediationStatus `json:"status"`
-	BaseBranch    string            `json:"base_branch"`
-	BranchName    string            `json:"branch_name"`
-	WorkspacePath *string           `json:"workspace_path"`
-	CommitSha     *string           `json:"commit_sha"`
-	PrUrl         *string           `json:"pr_url"`
-	PrNumber      *int32            `json:"pr_number"`
-	Summary       *string           `json:"summary"`
-	ErrorMessage  *string           `json:"error_message"`
-	LogTail       *string           `json:"log_tail"`
-	FinishedAt    *time.Time        `json:"finished_at"`
+	ID               uuid.UUID         `json:"id"`
+	Status           RemediationStatus `json:"status"`
+	BaseBranch       string            `json:"base_branch"`
+	BranchName       string            `json:"branch_name"`
+	WorkspacePath    *string           `json:"workspace_path"`
+	CommitSha        *string           `json:"commit_sha"`
+	PrUrl            *string           `json:"pr_url"`
+	PrNumber         *int32            `json:"pr_number"`
+	Summary          *string           `json:"summary"`
+	ErrorMessage     *string           `json:"error_message"`
+	LogTail          *string           `json:"log_tail"`
+	AgentModel       *string           `json:"agent_model"`
+	InputTokens      *int64            `json:"input_tokens"`
+	OutputTokens     *int64            `json:"output_tokens"`
+	CacheReadTokens  *int64            `json:"cache_read_tokens"`
+	CacheWriteTokens *int64            `json:"cache_write_tokens"`
+	TotalTokens      *int64            `json:"total_tokens"`
+	CostUsd          *float64          `json:"cost_usd"`
+	ReportJson       []byte            `json:"report_json"`
+	FinishedAt       *time.Time        `json:"finished_at"`
 }
 
 func (q *Queries) UpdateRemediationRunProgress(ctx context.Context, arg UpdateRemediationRunProgressParams) (RemediationRun, error) {
@@ -760,6 +963,14 @@ func (q *Queries) UpdateRemediationRunProgress(ctx context.Context, arg UpdateRe
 		arg.Summary,
 		arg.ErrorMessage,
 		arg.LogTail,
+		arg.AgentModel,
+		arg.InputTokens,
+		arg.OutputTokens,
+		arg.CacheReadTokens,
+		arg.CacheWriteTokens,
+		arg.TotalTokens,
+		arg.CostUsd,
+		arg.ReportJson,
 		arg.FinishedAt,
 	)
 	var i RemediationRun
@@ -789,6 +1000,16 @@ func (q *Queries) UpdateRemediationRunProgress(ctx context.Context, arg UpdateRe
 		&i.UpdatedAt,
 		&i.AgentName,
 		&i.AgentModel,
+		&i.AgentPreset,
+		&i.AgentCliBinary,
+		&i.InputTokens,
+		&i.OutputTokens,
+		&i.CacheReadTokens,
+		&i.CacheWriteTokens,
+		&i.TotalTokens,
+		&i.CostUsd,
+		&i.LogTruncated,
+		&i.ReportJson,
 	)
 	return i, err
 }

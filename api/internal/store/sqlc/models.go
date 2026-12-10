@@ -706,6 +706,16 @@ type RemediationRun struct {
 	UpdatedAt         time.Time            `json:"updated_at"`
 	AgentName         *string              `json:"agent_name"`
 	AgentModel        *string              `json:"agent_model"`
+	AgentPreset       *AgentPreset         `json:"agent_preset"`
+	AgentCliBinary    *string              `json:"agent_cli_binary"`
+	InputTokens       *int64               `json:"input_tokens"`
+	OutputTokens      *int64               `json:"output_tokens"`
+	CacheReadTokens   *int64               `json:"cache_read_tokens"`
+	CacheWriteTokens  *int64               `json:"cache_write_tokens"`
+	TotalTokens       *int64               `json:"total_tokens"`
+	CostUsd           *float64             `json:"cost_usd"`
+	LogTruncated      bool                 `json:"log_truncated"`
+	ReportJson        []byte               `json:"report_json"`
 }
 
 type RemediationRunFinding struct {

@@ -155,6 +155,7 @@ type CLIRunRequest struct {
 type CLIRunResult struct {
 	OutputTail string
 	Summary    string
+	Telemetry  RunTelemetry
 }
 
 type CLIRunner interface {
@@ -344,7 +345,8 @@ func (r *ExecCLIRunner) Run(ctx context.Context, req CLIRunRequest) (CLIRunResul
 	}
 
 	tail := newTailBuffer(maxCapturedLogBytes)
-	writers := []io.Writer{tail}
+	telemetry := NewTelemetryCollector()
+	writers := []io.Writer{tail, telemetry}
 	if req.Output != nil {
 		writers = append(writers, req.Output)
 	}
@@ -367,10 +369,12 @@ func (r *ExecCLIRunner) Run(ctx context.Context, req CLIRunRequest) (CLIRunResul
 	cmd.Stderr = writer
 
 	runErr := cmd.Run()
+	telemetry.Flush()
 	out := tail.String()
 	res := CLIRunResult{
 		OutputTail: out,
 		Summary:    extractAgentSummary(out),
+		Telemetry:  telemetry.Result(),
 	}
 	if runErr != nil {
 		return res, fmt.Errorf("agent CLI %q failed: %w", binary, runErr)
