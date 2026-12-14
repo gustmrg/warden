@@ -24,9 +24,11 @@ import (
 	"warden/api/internal/githubapp"
 	"warden/api/internal/httpapi"
 	"warden/api/internal/ingest"
+	"warden/api/internal/posture"
 	"warden/api/internal/pull"
 	"warden/api/internal/remediation"
 	"warden/api/internal/scheduler"
+	"warden/api/internal/secscan"
 	"warden/api/internal/sources"
 	"warden/api/internal/store"
 	"warden/api/internal/worker"
@@ -154,7 +156,11 @@ func run(logger *slog.Logger) error {
 		logger.Warn("AUTH_DEV_LOGIN is enabled: anyone who can reach this server can sign in by typing an email. Use it only for local development or evaluation.")
 	}
 
+	secscanSvc := secscan.NewService(st)
+	postureSvc := posture.NewService(st, secscanSvc, secrets, cfg.SecurityScanAllowPrivateTargets, logger)
+
 	apiServer := httpapi.NewServer(st, secrets, authSvc, ingestSvc, evalSvc, pullSvc, alertSvc, remediationSvc, githubApps, cfg.WorkerToken, cfg.WebDistDir, logger)
+	apiServer.SetPostureService(postureSvc)
 
 	schedulerDone := make(chan struct{})
 	if cfg.ScanIntervalHours > 0 {
@@ -165,6 +171,7 @@ func run(logger *slog.Logger) error {
 			time.Duration(cfg.ScanIntervalHours*float64(time.Hour)),
 			logger,
 		)
+		sched.SetPostureScanner(postureSvc)
 		go func() {
 			defer close(schedulerDone)
 			sched.Run(ctx)

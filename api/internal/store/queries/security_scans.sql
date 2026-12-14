@@ -1,13 +1,13 @@
 -- name: CreateSecurityScanRun :one
 INSERT INTO security_scan_run (
-    organization_id, project_id, triggered_by_user_id, source, tool_name, tool_version,
+    organization_id, project_id, target_id, triggered_by_user_id, source, tool_name, tool_version,
     status, commit_sha, summary, error_message,
     findings_total, findings_new, findings_resolved, started_at, finished_at
 )
 VALUES (
-    $1, $2, $3, $4, $5, $6,
-    $7, $8, $9, $10,
-    $11, $12, $13, $14, $15
+    $1, $2, $3, $4, $5, $6, $7,
+    $8, $9, $10, $11,
+    $12, $13, $14, $15, $16
 )
 RETURNING *;
 
@@ -27,19 +27,26 @@ RETURNING *;
 -- name: GetSecurityScanRunByID :one
 SELECT
     r.*,
-    p.name AS project_name
+    p.name AS project_name,
+    t.name AS target_name,
+    t.url AS target_url
 FROM security_scan_run r
 INNER JOIN project p ON p.id = r.project_id
+LEFT JOIN project_target t ON t.id = r.target_id
 WHERE r.id = $1
 LIMIT 1;
 
 -- name: ListSecurityScanRuns :many
 SELECT
     r.*,
-    p.name AS project_name
+    p.name AS project_name,
+    t.name AS target_name,
+    t.url AS target_url
 FROM security_scan_run r
 INNER JOIN project p ON p.id = r.project_id
+LEFT JOIN project_target t ON t.id = r.target_id
 WHERE (sqlc.narg(project_id)::uuid IS NULL OR r.project_id = sqlc.narg(project_id))
+  AND (sqlc.narg(target_id)::uuid IS NULL OR r.target_id = sqlc.narg(target_id))
   AND (sqlc.narg(source)::security_scan_source IS NULL OR r.source = sqlc.narg(source))
   AND (sqlc.narg(status)::security_scan_status IS NULL OR r.status = sqlc.narg(status))
 ORDER BY r.created_at DESC
@@ -50,7 +57,8 @@ SELECT *
 FROM security_finding
 WHERE project_id = $1
   AND source = $2
-  AND tool_name = $3;
+  AND tool_name = $3
+  AND (sqlc.narg(target_id)::uuid IS NULL OR target_id = sqlc.narg(target_id));
 
 -- name: GetSecurityFindingByProjectFingerprint :one
 SELECT *
@@ -61,35 +69,36 @@ LIMIT 1;
 
 -- name: CreateSecurityFinding :one
 INSERT INTO security_finding (
-    organization_id, project_id, last_scan_run_id, source, tool_name, category,
+    organization_id, project_id, target_id, last_scan_run_id, source, tool_name, category,
     fingerprint, rule_id, title, description, severity, cwe_id, owasp_category,
     location, method, evidence_redacted, remediation, status, first_seen_at, last_seen_at
 )
 VALUES (
-    $1, $2, $3, $4, $5, $6,
-    $7, $8, $9, $10, $11, $12, $13,
-    $14, $15, $16, $17, 'open', $18, $18
+    $1, $2, $3, $4, $5, $6, $7,
+    $8, $9, $10, $11, $12, $13, $14,
+    $15, $16, $17, $18, 'open', $19, $19
 )
 RETURNING *;
 
 -- name: UpdateSecurityFindingObservation :one
 UPDATE security_finding
 SET last_scan_run_id = $2,
-    category = $3,
-    rule_id = $4,
-    title = $5,
-    description = $6,
-    severity = $7,
-    cwe_id = $8,
-    owasp_category = $9,
-    location = $10,
-    method = $11,
-    evidence_redacted = $12,
-    remediation = $13,
-    status = $14,
-    last_seen_at = $15,
-    resolved_at = $16,
-    accepted_expires_at = $17
+    target_id = COALESCE($3, target_id),
+    category = $4,
+    rule_id = $5,
+    title = $6,
+    description = $7,
+    severity = $8,
+    cwe_id = $9,
+    owasp_category = $10,
+    location = $11,
+    method = $12,
+    evidence_redacted = $13,
+    remediation = $14,
+    status = $15,
+    last_seen_at = $16,
+    resolved_at = $17,
+    accepted_expires_at = $18
 WHERE id = $1
 RETURNING *;
 
@@ -108,19 +117,26 @@ LIMIT 1;
 -- name: GetSecurityFindingDetailByID :one
 SELECT
     f.*,
-    p.name AS project_name
+    p.name AS project_name,
+    t.name AS target_name,
+    t.url AS target_url
 FROM security_finding f
 INNER JOIN project p ON p.id = f.project_id
+LEFT JOIN project_target t ON t.id = f.target_id
 WHERE f.id = $1
 LIMIT 1;
 
 -- name: ListSecurityFindingsEnriched :many
 SELECT
     f.*,
-    p.name AS project_name
+    p.name AS project_name,
+    t.name AS target_name,
+    t.url AS target_url
 FROM security_finding f
 INNER JOIN project p ON p.id = f.project_id
+LEFT JOIN project_target t ON t.id = f.target_id
 WHERE (sqlc.narg(project_id)::uuid IS NULL OR f.project_id = sqlc.narg(project_id))
+  AND (sqlc.narg(target_id)::uuid IS NULL OR f.target_id = sqlc.narg(target_id))
   AND (sqlc.narg(status)::finding_status IS NULL OR f.status = sqlc.narg(status))
   AND (sqlc.narg(severity)::severity IS NULL OR f.severity = sqlc.narg(severity))
   AND (sqlc.narg(category)::security_finding_category IS NULL OR f.category = sqlc.narg(category))

@@ -584,6 +584,133 @@ func (ns NullSeverity) Value() (driver.Value, error) {
 	return string(ns.Severity), nil
 }
 
+type TargetEnvironment string
+
+const (
+	TargetEnvironmentStaging    TargetEnvironment = "staging"
+	TargetEnvironmentProduction TargetEnvironment = "production"
+)
+
+func (e *TargetEnvironment) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = TargetEnvironment(s)
+	case string:
+		*e = TargetEnvironment(s)
+	default:
+		return fmt.Errorf("unsupported scan type for TargetEnvironment: %T", src)
+	}
+	return nil
+}
+
+type NullTargetEnvironment struct {
+	TargetEnvironment TargetEnvironment `json:"target_environment"`
+	Valid             bool              `json:"valid"` // Valid is true if TargetEnvironment is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullTargetEnvironment) Scan(value interface{}) error {
+	if value == nil {
+		ns.TargetEnvironment, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.TargetEnvironment.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullTargetEnvironment) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.TargetEnvironment), nil
+}
+
+type TargetScanProfile string
+
+const (
+	TargetScanProfileHttpTls     TargetScanProfile = "http_tls"
+	TargetScanProfileZapBaseline TargetScanProfile = "zap_baseline"
+	TargetScanProfileZapApi      TargetScanProfile = "zap_api"
+)
+
+func (e *TargetScanProfile) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = TargetScanProfile(s)
+	case string:
+		*e = TargetScanProfile(s)
+	default:
+		return fmt.Errorf("unsupported scan type for TargetScanProfile: %T", src)
+	}
+	return nil
+}
+
+type NullTargetScanProfile struct {
+	TargetScanProfile TargetScanProfile `json:"target_scan_profile"`
+	Valid             bool              `json:"valid"` // Valid is true if TargetScanProfile is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullTargetScanProfile) Scan(value interface{}) error {
+	if value == nil {
+		ns.TargetScanProfile, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.TargetScanProfile.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullTargetScanProfile) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.TargetScanProfile), nil
+}
+
+type TargetVerificationMethod string
+
+const (
+	TargetVerificationMethodDnsTxt    TargetVerificationMethod = "dns_txt"
+	TargetVerificationMethodWellKnown TargetVerificationMethod = "well_known"
+)
+
+func (e *TargetVerificationMethod) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = TargetVerificationMethod(s)
+	case string:
+		*e = TargetVerificationMethod(s)
+	default:
+		return fmt.Errorf("unsupported scan type for TargetVerificationMethod: %T", src)
+	}
+	return nil
+}
+
+type NullTargetVerificationMethod struct {
+	TargetVerificationMethod TargetVerificationMethod `json:"target_verification_method"`
+	Valid                    bool                     `json:"valid"` // Valid is true if TargetVerificationMethod is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullTargetVerificationMethod) Scan(value interface{}) error {
+	if value == nil {
+		ns.TargetVerificationMethod, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.TargetVerificationMethod.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullTargetVerificationMethod) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.TargetVerificationMethod), nil
+}
+
 type UserRole string
 
 const (
@@ -814,6 +941,27 @@ type Project struct {
 	RemediationTimeoutSeconds  *int32         `json:"remediation_timeout_seconds"`
 }
 
+type ProjectTarget struct {
+	ID                  uuid.UUID                 `json:"id"`
+	OrganizationID      uuid.UUID                 `json:"organization_id"`
+	ProjectID           uuid.UUID                 `json:"project_id"`
+	Name                string                    `json:"name"`
+	Url                 string                    `json:"url"`
+	Environment         TargetEnvironment         `json:"environment"`
+	ScanProfile         TargetScanProfile         `json:"scan_profile"`
+	Enabled             bool                      `json:"enabled"`
+	ScheduleEnabled     bool                      `json:"schedule_enabled"`
+	OpenapiUrl          *string                   `json:"openapi_url"`
+	AuthConfigEncrypted *string                   `json:"auth_config_encrypted"`
+	AuthConfigHint      *string                   `json:"auth_config_hint"`
+	VerificationToken   string                    `json:"verification_token"`
+	VerificationMethod  *TargetVerificationMethod `json:"verification_method"`
+	VerifiedAt          *time.Time                `json:"verified_at"`
+	LastScannedAt       *time.Time                `json:"last_scanned_at"`
+	CreatedAt           time.Time                 `json:"created_at"`
+	UpdatedAt           time.Time                 `json:"updated_at"`
+}
+
 type RemediationRun struct {
 	ID                uuid.UUID            `json:"id"`
 	OrganizationID    uuid.UUID            `json:"organization_id"`
@@ -901,6 +1049,7 @@ type SecurityFinding struct {
 	DecidedBy         *string                 `json:"decided_by"`
 	Justification     *string                 `json:"justification"`
 	ExternalIssueUrl  *string                 `json:"external_issue_url"`
+	TargetID          *uuid.UUID              `json:"target_id"`
 }
 
 type SecurityFindingEvent struct {
@@ -934,6 +1083,7 @@ type SecurityScanRun struct {
 	FinishedAt        *time.Time         `json:"finished_at"`
 	CreatedAt         time.Time          `json:"created_at"`
 	UpdatedAt         time.Time          `json:"updated_at"`
+	TargetID          *uuid.UUID         `json:"target_id"`
 }
 
 type Snapshot struct {

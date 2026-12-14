@@ -26,6 +26,7 @@ func NewService(st *store.Store) *Service {
 type IngestInput struct {
 	OrganizationID    uuid.UUID
 	ProjectID         uuid.UUID
+	TargetID          *uuid.UUID
 	TriggeredByUserID *uuid.UUID
 	ExistingRunID     *uuid.UUID
 	Source            sqlc.SecurityScanSource
@@ -54,6 +55,7 @@ type IngestResult struct {
 type IngestSARIFInput struct {
 	OrganizationID    uuid.UUID
 	ProjectID         uuid.UUID
+	TargetID          *uuid.UUID
 	TriggeredByUserID *uuid.UUID
 	ExistingRunID     *uuid.UUID
 	Source            sqlc.SecurityScanSource
@@ -84,6 +86,7 @@ func (s *Service) IngestSARIF(ctx context.Context, in IngestSARIFInput) ([]Inges
 		res, err := s.IngestFindings(ctx, IngestInput{
 			OrganizationID:    in.OrganizationID,
 			ProjectID:         in.ProjectID,
+			TargetID:          in.TargetID,
 			TriggeredByUserID: in.TriggeredByUserID,
 			ExistingRunID:     existingRunID,
 			Source:            source,
@@ -124,6 +127,7 @@ func (s *Service) IngestFindings(ctx context.Context, in IngestInput) (IngestRes
 			created, err := q.CreateSecurityScanRun(ctx, sqlc.CreateSecurityScanRunParams{
 				OrganizationID:    in.OrganizationID,
 				ProjectID:         in.ProjectID,
+				TargetID:          in.TargetID,
 				TriggeredByUserID: in.TriggeredByUserID,
 				Source:            in.Source,
 				ToolName:          toolName,
@@ -144,6 +148,7 @@ func (s *Service) IngestFindings(ctx context.Context, in IngestInput) (IngestRes
 			ProjectID: in.ProjectID,
 			Source:    in.Source,
 			ToolName:  toolName,
+			TargetID:  in.TargetID,
 		})
 		if err != nil {
 			return fmt.Errorf("list existing security findings: %w", err)
@@ -180,6 +185,7 @@ func (s *Service) IngestFindings(ctx context.Context, in IngestInput) (IngestRes
 				created, err := q.CreateSecurityFinding(ctx, sqlc.CreateSecurityFindingParams{
 					OrganizationID:   in.OrganizationID,
 					ProjectID:        in.ProjectID,
+					TargetID:         in.TargetID,
 					LastScanRunID:    &runID,
 					Source:           in.Source,
 					ToolName:         toolName,
@@ -220,6 +226,7 @@ func (s *Service) IngestFindings(ctx context.Context, in IngestInput) (IngestRes
 			if _, err := q.UpdateSecurityFindingObservation(ctx, sqlc.UpdateSecurityFindingObservationParams{
 				ID:                existing.ID,
 				LastScanRunID:     &runID,
+				TargetID:          in.TargetID,
 				Category:          f.Category,
 				RuleID:            f.RuleID,
 				Title:             f.Title,

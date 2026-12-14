@@ -20,6 +20,9 @@ type securityScanRunDTO struct {
 	OrganizationID    uuid.UUID               `json:"organizationId"`
 	ProjectID         uuid.UUID               `json:"projectId"`
 	ProjectName       string                  `json:"projectName"`
+	TargetID          *uuid.UUID              `json:"targetId"`
+	TargetName        *string                 `json:"targetName"`
+	TargetURL         *string                 `json:"targetUrl"`
 	TriggeredByUserID *uuid.UUID              `json:"triggeredByUserId"`
 	Source            sqlc.SecurityScanSource `json:"source"`
 	ToolName          string                  `json:"toolName"`
@@ -52,6 +55,9 @@ type securityFindingDTO struct {
 	OrganizationID    uuid.UUID                    `json:"organizationId"`
 	ProjectID         uuid.UUID                    `json:"projectId"`
 	ProjectName       string                       `json:"projectName,omitempty"`
+	TargetID          *uuid.UUID                   `json:"targetId"`
+	TargetName        *string                      `json:"targetName,omitempty"`
+	TargetURL         *string                      `json:"targetUrl,omitempty"`
 	LastScanRunID     *uuid.UUID                   `json:"lastScanRunId"`
 	Source            sqlc.SecurityScanSource      `json:"source"`
 	ToolName          string                       `json:"toolName"`
@@ -125,6 +131,7 @@ func toSecurityFindingDTO(f sqlc.SecurityFinding, projectName string, events []s
 		OrganizationID:    f.OrganizationID,
 		ProjectID:         f.ProjectID,
 		ProjectName:       projectName,
+		TargetID:          f.TargetID,
 		LastScanRunID:     f.LastScanRunID,
 		Source:            f.Source,
 		ToolName:          f.ToolName,
@@ -223,6 +230,14 @@ func (s *Server) handleListSecurityScans(w http.ResponseWriter, r *http.Request)
 		}
 		params.ProjectID = &pid
 	}
+	if raw := strings.TrimSpace(q.Get("targetId")); raw != "" {
+		tid, err := uuid.Parse(raw)
+		if err != nil {
+			writeJSON(w, http.StatusOK, map[string]any{"total": 0, "scans": []any{}})
+			return
+		}
+		params.TargetID = &tid
+	}
 	if raw := strings.TrimSpace(q.Get("source")); raw != "" {
 		src, ok := parseSecurityScanSource(raw)
 		if !ok {
@@ -272,6 +287,9 @@ func (s *Server) handleListSecurityScans(w http.ResponseWriter, r *http.Request)
 			OrganizationID:    row.OrganizationID,
 			ProjectID:         row.ProjectID,
 			ProjectName:       row.ProjectName,
+			TargetID:          row.TargetID,
+			TargetName:        row.TargetName,
+			TargetURL:         row.TargetUrl,
 			TriggeredByUserID: row.TriggeredByUserID,
 			Source:            row.Source,
 			ToolName:          row.ToolName,
@@ -333,6 +351,9 @@ func (s *Server) handleGetSecurityScan(w http.ResponseWriter, r *http.Request) {
 			OrganizationID:    row.OrganizationID,
 			ProjectID:         row.ProjectID,
 			ProjectName:       row.ProjectName,
+			TargetID:          row.TargetID,
+			TargetName:        row.TargetName,
+			TargetURL:         row.TargetUrl,
 			TriggeredByUserID: row.TriggeredByUserID,
 			Source:            row.Source,
 			ToolName:          row.ToolName,
@@ -363,6 +384,14 @@ func (s *Server) handleListSecurityFindings(w http.ResponseWriter, r *http.Reque
 			return
 		}
 		params.ProjectID = &pid
+	}
+	if raw := strings.TrimSpace(q.Get("targetId")); raw != "" {
+		tid, err := uuid.Parse(raw)
+		if err != nil {
+			writeJSON(w, http.StatusOK, map[string]any{"total": 0, "findings": []any{}})
+			return
+		}
+		params.TargetID = &tid
 	}
 
 	statusParam := strings.TrimSpace(q.Get("status"))
@@ -445,6 +474,9 @@ func (s *Server) handleListSecurityFindings(w http.ResponseWriter, r *http.Reque
 			OrganizationID:    row.OrganizationID,
 			ProjectID:         row.ProjectID,
 			ProjectName:       row.ProjectName,
+			TargetID:          row.TargetID,
+			TargetName:        row.TargetName,
+			TargetURL:         row.TargetUrl,
 			LastScanRunID:     row.LastScanRunID,
 			Source:            row.Source,
 			ToolName:          row.ToolName,
@@ -533,6 +565,9 @@ func (s *Server) handleGetSecurityFinding(w http.ResponseWriter, r *http.Request
 			OrganizationID:    row.OrganizationID,
 			ProjectID:         row.ProjectID,
 			ProjectName:       row.ProjectName,
+			TargetID:          row.TargetID,
+			TargetName:        row.TargetName,
+			TargetURL:         row.TargetUrl,
 			LastScanRunID:     row.LastScanRunID,
 			Source:            row.Source,
 			ToolName:          row.ToolName,

@@ -12,6 +12,7 @@ import (
 	"warden/api/internal/evaluator"
 	"warden/api/internal/githubapp"
 	"warden/api/internal/ingest"
+	"warden/api/internal/posture"
 	"warden/api/internal/pull"
 	"warden/api/internal/remediation"
 	"warden/api/internal/secscan"
@@ -32,6 +33,7 @@ type Server struct {
 	alerts      *alerts.Service
 	remediation *remediation.Service
 	secscan     *secscan.Service
+	posture     *posture.Service
 	githubApps  *githubapp.Client
 	workerToken string
 	events      *eventBroker
@@ -59,6 +61,7 @@ func NewServer(
 	if remediationSvc == nil {
 		remediationSvc = remediation.NewService(st, secrets, githubApps)
 	}
+	secscanSvc := secscan.NewService(st)
 	srv := &Server{
 		store:       st,
 		secrets:     secrets,
@@ -68,7 +71,8 @@ func NewServer(
 		pull:        pullSvc,
 		alerts:      alertSvc,
 		remediation: remediationSvc,
-		secscan:     secscan.NewService(st),
+		secscan:     secscanSvc,
+		posture:     posture.NewService(st, secscanSvc, secrets, false, logger),
 		githubApps:  githubApps,
 		workerToken: workerToken,
 		events:      newEventBroker(),
@@ -80,6 +84,13 @@ func NewServer(
 		srv.NotifyUpdate(orgID, "remediation_updated", &pid)
 	})
 	return srv
+}
+
+// SetPostureService overrides the default posture auditor service (for custom SSRF/private network settings).
+func (s *Server) SetPostureService(p *posture.Service) {
+	if p != nil {
+		s.posture = p
+	}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -123,6 +134,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/projects/{id}/members", s.requireAuth(s.handleAddProjectMember))
 	mux.HandleFunc("POST /api/v1/projects/{id}/tokens", s.requireAuth(s.handleCreateProjectToken))
 	mux.HandleFunc("DELETE /api/v1/projects/{id}/tokens/{tokenId}", s.requireAuth(s.handleRevokeProjectToken))
+	mux.HandleFunc("GET /api/v1/projects/{id}/targets", s.requireAuth(s.handleListProjectTargets))
+	mux.HandleFunc("POST /api/v1/projects/{id}/targets", s.requireAuth(s.handleCreateProjectTarget))
+	mux.HandleFunc("PATCH /api/v1/projects/{id}/targets/{targetId}", s.requireAuth(s.handleUpdateProjectTarget))
+	mux.HandleFunc("DELETE /api/v1/projects/{id}/targets/{targetId}", s.requireAuth(s.handleDeleteProjectTarget))
+	mux.HandleFunc("POST /api/v1/projects/{id}/targets/{targetId}/verify", s.requireAuth(s.handleVerifyProjectTarget))
+	mux.HandleFunc("POST /api/v1/projects/{id}/targets/{targetId}/scan", s.requireAuth(s.handleScanProjectTarget))
 
 	// Findings
 	mux.HandleFunc("GET /api/v1/findings", s.requireAuth(s.handleListFindings))

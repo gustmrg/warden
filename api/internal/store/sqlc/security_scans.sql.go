@@ -14,21 +14,22 @@ import (
 
 const createSecurityFinding = `-- name: CreateSecurityFinding :one
 INSERT INTO security_finding (
-    organization_id, project_id, last_scan_run_id, source, tool_name, category,
+    organization_id, project_id, target_id, last_scan_run_id, source, tool_name, category,
     fingerprint, rule_id, title, description, severity, cwe_id, owasp_category,
     location, method, evidence_redacted, remediation, status, first_seen_at, last_seen_at
 )
 VALUES (
-    $1, $2, $3, $4, $5, $6,
-    $7, $8, $9, $10, $11, $12, $13,
-    $14, $15, $16, $17, 'open', $18, $18
+    $1, $2, $3, $4, $5, $6, $7,
+    $8, $9, $10, $11, $12, $13, $14,
+    $15, $16, $17, $18, 'open', $19, $19
 )
-RETURNING id, organization_id, project_id, last_scan_run_id, source, tool_name, category, fingerprint, rule_id, title, description, severity, cwe_id, owasp_category, location, method, evidence_redacted, remediation, status, first_seen_at, last_seen_at, resolved_at, accepted_expires_at, decided_by, justification, external_issue_url
+RETURNING id, organization_id, project_id, last_scan_run_id, source, tool_name, category, fingerprint, rule_id, title, description, severity, cwe_id, owasp_category, location, method, evidence_redacted, remediation, status, first_seen_at, last_seen_at, resolved_at, accepted_expires_at, decided_by, justification, external_issue_url, target_id
 `
 
 type CreateSecurityFindingParams struct {
 	OrganizationID   uuid.UUID               `json:"organization_id"`
 	ProjectID        uuid.UUID               `json:"project_id"`
+	TargetID         *uuid.UUID              `json:"target_id"`
 	LastScanRunID    *uuid.UUID              `json:"last_scan_run_id"`
 	Source           SecurityScanSource      `json:"source"`
 	ToolName         string                  `json:"tool_name"`
@@ -51,6 +52,7 @@ func (q *Queries) CreateSecurityFinding(ctx context.Context, arg CreateSecurityF
 	row := q.db.QueryRow(ctx, createSecurityFinding,
 		arg.OrganizationID,
 		arg.ProjectID,
+		arg.TargetID,
 		arg.LastScanRunID,
 		arg.Source,
 		arg.ToolName,
@@ -96,6 +98,7 @@ func (q *Queries) CreateSecurityFinding(ctx context.Context, arg CreateSecurityF
 		&i.DecidedBy,
 		&i.Justification,
 		&i.ExternalIssueUrl,
+		&i.TargetID,
 	)
 	return i, err
 }
@@ -132,21 +135,22 @@ func (q *Queries) CreateSecurityFindingEvent(ctx context.Context, arg CreateSecu
 
 const createSecurityScanRun = `-- name: CreateSecurityScanRun :one
 INSERT INTO security_scan_run (
-    organization_id, project_id, triggered_by_user_id, source, tool_name, tool_version,
+    organization_id, project_id, target_id, triggered_by_user_id, source, tool_name, tool_version,
     status, commit_sha, summary, error_message,
     findings_total, findings_new, findings_resolved, started_at, finished_at
 )
 VALUES (
-    $1, $2, $3, $4, $5, $6,
-    $7, $8, $9, $10,
-    $11, $12, $13, $14, $15
+    $1, $2, $3, $4, $5, $6, $7,
+    $8, $9, $10, $11,
+    $12, $13, $14, $15, $16
 )
-RETURNING id, organization_id, project_id, triggered_by_user_id, source, tool_name, tool_version, status, commit_sha, summary, error_message, findings_total, findings_new, findings_resolved, started_at, finished_at, created_at, updated_at
+RETURNING id, organization_id, project_id, triggered_by_user_id, source, tool_name, tool_version, status, commit_sha, summary, error_message, findings_total, findings_new, findings_resolved, started_at, finished_at, created_at, updated_at, target_id
 `
 
 type CreateSecurityScanRunParams struct {
 	OrganizationID    uuid.UUID          `json:"organization_id"`
 	ProjectID         uuid.UUID          `json:"project_id"`
+	TargetID          *uuid.UUID         `json:"target_id"`
 	TriggeredByUserID *uuid.UUID         `json:"triggered_by_user_id"`
 	Source            SecurityScanSource `json:"source"`
 	ToolName          string             `json:"tool_name"`
@@ -166,6 +170,7 @@ func (q *Queries) CreateSecurityScanRun(ctx context.Context, arg CreateSecurityS
 	row := q.db.QueryRow(ctx, createSecurityScanRun,
 		arg.OrganizationID,
 		arg.ProjectID,
+		arg.TargetID,
 		arg.TriggeredByUserID,
 		arg.Source,
 		arg.ToolName,
@@ -200,12 +205,13 @@ func (q *Queries) CreateSecurityScanRun(ctx context.Context, arg CreateSecurityS
 		&i.FinishedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TargetID,
 	)
 	return i, err
 }
 
 const getSecurityFindingByID = `-- name: GetSecurityFindingByID :one
-SELECT id, organization_id, project_id, last_scan_run_id, source, tool_name, category, fingerprint, rule_id, title, description, severity, cwe_id, owasp_category, location, method, evidence_redacted, remediation, status, first_seen_at, last_seen_at, resolved_at, accepted_expires_at, decided_by, justification, external_issue_url
+SELECT id, organization_id, project_id, last_scan_run_id, source, tool_name, category, fingerprint, rule_id, title, description, severity, cwe_id, owasp_category, location, method, evidence_redacted, remediation, status, first_seen_at, last_seen_at, resolved_at, accepted_expires_at, decided_by, justification, external_issue_url, target_id
 FROM security_finding
 WHERE id = $1
 LIMIT 1
@@ -241,12 +247,13 @@ func (q *Queries) GetSecurityFindingByID(ctx context.Context, id uuid.UUID) (Sec
 		&i.DecidedBy,
 		&i.Justification,
 		&i.ExternalIssueUrl,
+		&i.TargetID,
 	)
 	return i, err
 }
 
 const getSecurityFindingByProjectFingerprint = `-- name: GetSecurityFindingByProjectFingerprint :one
-SELECT id, organization_id, project_id, last_scan_run_id, source, tool_name, category, fingerprint, rule_id, title, description, severity, cwe_id, owasp_category, location, method, evidence_redacted, remediation, status, first_seen_at, last_seen_at, resolved_at, accepted_expires_at, decided_by, justification, external_issue_url
+SELECT id, organization_id, project_id, last_scan_run_id, source, tool_name, category, fingerprint, rule_id, title, description, severity, cwe_id, owasp_category, location, method, evidence_redacted, remediation, status, first_seen_at, last_seen_at, resolved_at, accepted_expires_at, decided_by, justification, external_issue_url, target_id
 FROM security_finding
 WHERE project_id = $1
   AND fingerprint = $2
@@ -288,16 +295,20 @@ func (q *Queries) GetSecurityFindingByProjectFingerprint(ctx context.Context, ar
 		&i.DecidedBy,
 		&i.Justification,
 		&i.ExternalIssueUrl,
+		&i.TargetID,
 	)
 	return i, err
 }
 
 const getSecurityFindingDetailByID = `-- name: GetSecurityFindingDetailByID :one
 SELECT
-    f.id, f.organization_id, f.project_id, f.last_scan_run_id, f.source, f.tool_name, f.category, f.fingerprint, f.rule_id, f.title, f.description, f.severity, f.cwe_id, f.owasp_category, f.location, f.method, f.evidence_redacted, f.remediation, f.status, f.first_seen_at, f.last_seen_at, f.resolved_at, f.accepted_expires_at, f.decided_by, f.justification, f.external_issue_url,
-    p.name AS project_name
+    f.id, f.organization_id, f.project_id, f.last_scan_run_id, f.source, f.tool_name, f.category, f.fingerprint, f.rule_id, f.title, f.description, f.severity, f.cwe_id, f.owasp_category, f.location, f.method, f.evidence_redacted, f.remediation, f.status, f.first_seen_at, f.last_seen_at, f.resolved_at, f.accepted_expires_at, f.decided_by, f.justification, f.external_issue_url, f.target_id,
+    p.name AS project_name,
+    t.name AS target_name,
+    t.url AS target_url
 FROM security_finding f
 INNER JOIN project p ON p.id = f.project_id
+LEFT JOIN project_target t ON t.id = f.target_id
 WHERE f.id = $1
 LIMIT 1
 `
@@ -329,7 +340,10 @@ type GetSecurityFindingDetailByIDRow struct {
 	DecidedBy         *string                 `json:"decided_by"`
 	Justification     *string                 `json:"justification"`
 	ExternalIssueUrl  *string                 `json:"external_issue_url"`
+	TargetID          *uuid.UUID              `json:"target_id"`
 	ProjectName       string                  `json:"project_name"`
+	TargetName        *string                 `json:"target_name"`
+	TargetUrl         *string                 `json:"target_url"`
 }
 
 func (q *Queries) GetSecurityFindingDetailByID(ctx context.Context, id uuid.UUID) (GetSecurityFindingDetailByIDRow, error) {
@@ -362,17 +376,23 @@ func (q *Queries) GetSecurityFindingDetailByID(ctx context.Context, id uuid.UUID
 		&i.DecidedBy,
 		&i.Justification,
 		&i.ExternalIssueUrl,
+		&i.TargetID,
 		&i.ProjectName,
+		&i.TargetName,
+		&i.TargetUrl,
 	)
 	return i, err
 }
 
 const getSecurityScanRunByID = `-- name: GetSecurityScanRunByID :one
 SELECT
-    r.id, r.organization_id, r.project_id, r.triggered_by_user_id, r.source, r.tool_name, r.tool_version, r.status, r.commit_sha, r.summary, r.error_message, r.findings_total, r.findings_new, r.findings_resolved, r.started_at, r.finished_at, r.created_at, r.updated_at,
-    p.name AS project_name
+    r.id, r.organization_id, r.project_id, r.triggered_by_user_id, r.source, r.tool_name, r.tool_version, r.status, r.commit_sha, r.summary, r.error_message, r.findings_total, r.findings_new, r.findings_resolved, r.started_at, r.finished_at, r.created_at, r.updated_at, r.target_id,
+    p.name AS project_name,
+    t.name AS target_name,
+    t.url AS target_url
 FROM security_scan_run r
 INNER JOIN project p ON p.id = r.project_id
+LEFT JOIN project_target t ON t.id = r.target_id
 WHERE r.id = $1
 LIMIT 1
 `
@@ -396,7 +416,10 @@ type GetSecurityScanRunByIDRow struct {
 	FinishedAt        *time.Time         `json:"finished_at"`
 	CreatedAt         time.Time          `json:"created_at"`
 	UpdatedAt         time.Time          `json:"updated_at"`
+	TargetID          *uuid.UUID         `json:"target_id"`
 	ProjectName       string             `json:"project_name"`
+	TargetName        *string            `json:"target_name"`
+	TargetUrl         *string            `json:"target_url"`
 }
 
 func (q *Queries) GetSecurityScanRunByID(ctx context.Context, id uuid.UUID) (GetSecurityScanRunByIDRow, error) {
@@ -421,7 +444,10 @@ func (q *Queries) GetSecurityScanRunByID(ctx context.Context, id uuid.UUID) (Get
 		&i.FinishedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TargetID,
 		&i.ProjectName,
+		&i.TargetName,
+		&i.TargetUrl,
 	)
 	return i, err
 }
@@ -501,21 +527,28 @@ func (q *Queries) ListSecurityFindingEventsByFindingIDs(ctx context.Context, fin
 }
 
 const listSecurityFindingsByProjectAndTool = `-- name: ListSecurityFindingsByProjectAndTool :many
-SELECT id, organization_id, project_id, last_scan_run_id, source, tool_name, category, fingerprint, rule_id, title, description, severity, cwe_id, owasp_category, location, method, evidence_redacted, remediation, status, first_seen_at, last_seen_at, resolved_at, accepted_expires_at, decided_by, justification, external_issue_url
+SELECT id, organization_id, project_id, last_scan_run_id, source, tool_name, category, fingerprint, rule_id, title, description, severity, cwe_id, owasp_category, location, method, evidence_redacted, remediation, status, first_seen_at, last_seen_at, resolved_at, accepted_expires_at, decided_by, justification, external_issue_url, target_id
 FROM security_finding
 WHERE project_id = $1
   AND source = $2
   AND tool_name = $3
+  AND ($4::uuid IS NULL OR target_id = $4)
 `
 
 type ListSecurityFindingsByProjectAndToolParams struct {
 	ProjectID uuid.UUID          `json:"project_id"`
 	Source    SecurityScanSource `json:"source"`
 	ToolName  string             `json:"tool_name"`
+	TargetID  *uuid.UUID         `json:"target_id"`
 }
 
 func (q *Queries) ListSecurityFindingsByProjectAndTool(ctx context.Context, arg ListSecurityFindingsByProjectAndToolParams) ([]SecurityFinding, error) {
-	rows, err := q.db.Query(ctx, listSecurityFindingsByProjectAndTool, arg.ProjectID, arg.Source, arg.ToolName)
+	rows, err := q.db.Query(ctx, listSecurityFindingsByProjectAndTool,
+		arg.ProjectID,
+		arg.Source,
+		arg.ToolName,
+		arg.TargetID,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -550,6 +583,7 @@ func (q *Queries) ListSecurityFindingsByProjectAndTool(ctx context.Context, arg 
 			&i.DecidedBy,
 			&i.Justification,
 			&i.ExternalIssueUrl,
+			&i.TargetID,
 		); err != nil {
 			return nil, err
 		}
@@ -563,19 +597,23 @@ func (q *Queries) ListSecurityFindingsByProjectAndTool(ctx context.Context, arg 
 
 const listSecurityFindingsEnriched = `-- name: ListSecurityFindingsEnriched :many
 SELECT
-    f.id, f.organization_id, f.project_id, f.last_scan_run_id, f.source, f.tool_name, f.category, f.fingerprint, f.rule_id, f.title, f.description, f.severity, f.cwe_id, f.owasp_category, f.location, f.method, f.evidence_redacted, f.remediation, f.status, f.first_seen_at, f.last_seen_at, f.resolved_at, f.accepted_expires_at, f.decided_by, f.justification, f.external_issue_url,
-    p.name AS project_name
+    f.id, f.organization_id, f.project_id, f.last_scan_run_id, f.source, f.tool_name, f.category, f.fingerprint, f.rule_id, f.title, f.description, f.severity, f.cwe_id, f.owasp_category, f.location, f.method, f.evidence_redacted, f.remediation, f.status, f.first_seen_at, f.last_seen_at, f.resolved_at, f.accepted_expires_at, f.decided_by, f.justification, f.external_issue_url, f.target_id,
+    p.name AS project_name,
+    t.name AS target_name,
+    t.url AS target_url
 FROM security_finding f
 INNER JOIN project p ON p.id = f.project_id
+LEFT JOIN project_target t ON t.id = f.target_id
 WHERE ($1::uuid IS NULL OR f.project_id = $1)
-  AND ($2::finding_status IS NULL OR f.status = $2)
-  AND ($3::severity IS NULL OR f.severity = $3)
-  AND ($4::security_finding_category IS NULL OR f.category = $4)
-  AND ($5::security_scan_source IS NULL OR f.source = $5)
+  AND ($2::uuid IS NULL OR f.target_id = $2)
+  AND ($3::finding_status IS NULL OR f.status = $3)
+  AND ($4::severity IS NULL OR f.severity = $4)
+  AND ($5::security_finding_category IS NULL OR f.category = $5)
+  AND ($6::security_scan_source IS NULL OR f.source = $6)
   AND (
-      $6::text IS NULL
+      $7::text IS NULL
       OR lower(f.rule_id || ' ' || f.title || ' ' || f.location || ' ' || f.tool_name || ' ' || p.name || ' ' || COALESCE(f.cwe_id, ''))
-         LIKE '%' || lower($6) || '%'
+         LIKE '%' || lower($7) || '%'
   )
 ORDER BY
     CASE f.severity
@@ -591,6 +629,7 @@ LIMIT 500
 
 type ListSecurityFindingsEnrichedParams struct {
 	ProjectID *uuid.UUID               `json:"project_id"`
+	TargetID  *uuid.UUID               `json:"target_id"`
 	Status    *FindingStatus           `json:"status"`
 	Severity  *Severity                `json:"severity"`
 	Category  *SecurityFindingCategory `json:"category"`
@@ -625,12 +664,16 @@ type ListSecurityFindingsEnrichedRow struct {
 	DecidedBy         *string                 `json:"decided_by"`
 	Justification     *string                 `json:"justification"`
 	ExternalIssueUrl  *string                 `json:"external_issue_url"`
+	TargetID          *uuid.UUID              `json:"target_id"`
 	ProjectName       string                  `json:"project_name"`
+	TargetName        *string                 `json:"target_name"`
+	TargetUrl         *string                 `json:"target_url"`
 }
 
 func (q *Queries) ListSecurityFindingsEnriched(ctx context.Context, arg ListSecurityFindingsEnrichedParams) ([]ListSecurityFindingsEnrichedRow, error) {
 	rows, err := q.db.Query(ctx, listSecurityFindingsEnriched,
 		arg.ProjectID,
+		arg.TargetID,
 		arg.Status,
 		arg.Severity,
 		arg.Category,
@@ -671,7 +714,10 @@ func (q *Queries) ListSecurityFindingsEnriched(ctx context.Context, arg ListSecu
 			&i.DecidedBy,
 			&i.Justification,
 			&i.ExternalIssueUrl,
+			&i.TargetID,
 			&i.ProjectName,
+			&i.TargetName,
+			&i.TargetUrl,
 		); err != nil {
 			return nil, err
 		}
@@ -685,19 +731,24 @@ func (q *Queries) ListSecurityFindingsEnriched(ctx context.Context, arg ListSecu
 
 const listSecurityScanRuns = `-- name: ListSecurityScanRuns :many
 SELECT
-    r.id, r.organization_id, r.project_id, r.triggered_by_user_id, r.source, r.tool_name, r.tool_version, r.status, r.commit_sha, r.summary, r.error_message, r.findings_total, r.findings_new, r.findings_resolved, r.started_at, r.finished_at, r.created_at, r.updated_at,
-    p.name AS project_name
+    r.id, r.organization_id, r.project_id, r.triggered_by_user_id, r.source, r.tool_name, r.tool_version, r.status, r.commit_sha, r.summary, r.error_message, r.findings_total, r.findings_new, r.findings_resolved, r.started_at, r.finished_at, r.created_at, r.updated_at, r.target_id,
+    p.name AS project_name,
+    t.name AS target_name,
+    t.url AS target_url
 FROM security_scan_run r
 INNER JOIN project p ON p.id = r.project_id
+LEFT JOIN project_target t ON t.id = r.target_id
 WHERE ($1::uuid IS NULL OR r.project_id = $1)
-  AND ($2::security_scan_source IS NULL OR r.source = $2)
-  AND ($3::security_scan_status IS NULL OR r.status = $3)
+  AND ($2::uuid IS NULL OR r.target_id = $2)
+  AND ($3::security_scan_source IS NULL OR r.source = $3)
+  AND ($4::security_scan_status IS NULL OR r.status = $4)
 ORDER BY r.created_at DESC
 LIMIT 200
 `
 
 type ListSecurityScanRunsParams struct {
 	ProjectID *uuid.UUID          `json:"project_id"`
+	TargetID  *uuid.UUID          `json:"target_id"`
 	Source    *SecurityScanSource `json:"source"`
 	Status    *SecurityScanStatus `json:"status"`
 }
@@ -721,11 +772,19 @@ type ListSecurityScanRunsRow struct {
 	FinishedAt        *time.Time         `json:"finished_at"`
 	CreatedAt         time.Time          `json:"created_at"`
 	UpdatedAt         time.Time          `json:"updated_at"`
+	TargetID          *uuid.UUID         `json:"target_id"`
 	ProjectName       string             `json:"project_name"`
+	TargetName        *string            `json:"target_name"`
+	TargetUrl         *string            `json:"target_url"`
 }
 
 func (q *Queries) ListSecurityScanRuns(ctx context.Context, arg ListSecurityScanRunsParams) ([]ListSecurityScanRunsRow, error) {
-	rows, err := q.db.Query(ctx, listSecurityScanRuns, arg.ProjectID, arg.Source, arg.Status)
+	rows, err := q.db.Query(ctx, listSecurityScanRuns,
+		arg.ProjectID,
+		arg.TargetID,
+		arg.Source,
+		arg.Status,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -752,7 +811,10 @@ func (q *Queries) ListSecurityScanRuns(ctx context.Context, arg ListSecurityScan
 			&i.FinishedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.TargetID,
 			&i.ProjectName,
+			&i.TargetName,
+			&i.TargetUrl,
 		); err != nil {
 			return nil, err
 		}
@@ -785,7 +847,7 @@ const updateSecurityFindingExternalIssue = `-- name: UpdateSecurityFindingExtern
 UPDATE security_finding
 SET external_issue_url = $2
 WHERE id = $1
-RETURNING id, organization_id, project_id, last_scan_run_id, source, tool_name, category, fingerprint, rule_id, title, description, severity, cwe_id, owasp_category, location, method, evidence_redacted, remediation, status, first_seen_at, last_seen_at, resolved_at, accepted_expires_at, decided_by, justification, external_issue_url
+RETURNING id, organization_id, project_id, last_scan_run_id, source, tool_name, category, fingerprint, rule_id, title, description, severity, cwe_id, owasp_category, location, method, evidence_redacted, remediation, status, first_seen_at, last_seen_at, resolved_at, accepted_expires_at, decided_by, justification, external_issue_url, target_id
 `
 
 type UpdateSecurityFindingExternalIssueParams struct {
@@ -823,6 +885,7 @@ func (q *Queries) UpdateSecurityFindingExternalIssue(ctx context.Context, arg Up
 		&i.DecidedBy,
 		&i.Justification,
 		&i.ExternalIssueUrl,
+		&i.TargetID,
 	)
 	return i, err
 }
@@ -830,28 +893,30 @@ func (q *Queries) UpdateSecurityFindingExternalIssue(ctx context.Context, arg Up
 const updateSecurityFindingObservation = `-- name: UpdateSecurityFindingObservation :one
 UPDATE security_finding
 SET last_scan_run_id = $2,
-    category = $3,
-    rule_id = $4,
-    title = $5,
-    description = $6,
-    severity = $7,
-    cwe_id = $8,
-    owasp_category = $9,
-    location = $10,
-    method = $11,
-    evidence_redacted = $12,
-    remediation = $13,
-    status = $14,
-    last_seen_at = $15,
-    resolved_at = $16,
-    accepted_expires_at = $17
+    target_id = COALESCE($3, target_id),
+    category = $4,
+    rule_id = $5,
+    title = $6,
+    description = $7,
+    severity = $8,
+    cwe_id = $9,
+    owasp_category = $10,
+    location = $11,
+    method = $12,
+    evidence_redacted = $13,
+    remediation = $14,
+    status = $15,
+    last_seen_at = $16,
+    resolved_at = $17,
+    accepted_expires_at = $18
 WHERE id = $1
-RETURNING id, organization_id, project_id, last_scan_run_id, source, tool_name, category, fingerprint, rule_id, title, description, severity, cwe_id, owasp_category, location, method, evidence_redacted, remediation, status, first_seen_at, last_seen_at, resolved_at, accepted_expires_at, decided_by, justification, external_issue_url
+RETURNING id, organization_id, project_id, last_scan_run_id, source, tool_name, category, fingerprint, rule_id, title, description, severity, cwe_id, owasp_category, location, method, evidence_redacted, remediation, status, first_seen_at, last_seen_at, resolved_at, accepted_expires_at, decided_by, justification, external_issue_url, target_id
 `
 
 type UpdateSecurityFindingObservationParams struct {
 	ID                uuid.UUID               `json:"id"`
 	LastScanRunID     *uuid.UUID              `json:"last_scan_run_id"`
+	TargetID          *uuid.UUID              `json:"target_id"`
 	Category          SecurityFindingCategory `json:"category"`
 	RuleID            string                  `json:"rule_id"`
 	Title             string                  `json:"title"`
@@ -873,6 +938,7 @@ func (q *Queries) UpdateSecurityFindingObservation(ctx context.Context, arg Upda
 	row := q.db.QueryRow(ctx, updateSecurityFindingObservation,
 		arg.ID,
 		arg.LastScanRunID,
+		arg.TargetID,
 		arg.Category,
 		arg.RuleID,
 		arg.Title,
@@ -917,6 +983,7 @@ func (q *Queries) UpdateSecurityFindingObservation(ctx context.Context, arg Upda
 		&i.DecidedBy,
 		&i.Justification,
 		&i.ExternalIssueUrl,
+		&i.TargetID,
 	)
 	return i, err
 }
@@ -929,7 +996,7 @@ SET status = $2,
     decided_by = $5,
     resolved_at = CASE WHEN $2::finding_status = 'open' THEN NULL ELSE resolved_at END
 WHERE id = $1
-RETURNING id, organization_id, project_id, last_scan_run_id, source, tool_name, category, fingerprint, rule_id, title, description, severity, cwe_id, owasp_category, location, method, evidence_redacted, remediation, status, first_seen_at, last_seen_at, resolved_at, accepted_expires_at, decided_by, justification, external_issue_url
+RETURNING id, organization_id, project_id, last_scan_run_id, source, tool_name, category, fingerprint, rule_id, title, description, severity, cwe_id, owasp_category, location, method, evidence_redacted, remediation, status, first_seen_at, last_seen_at, resolved_at, accepted_expires_at, decided_by, justification, external_issue_url, target_id
 `
 
 type UpdateSecurityFindingTriageParams struct {
@@ -976,6 +1043,7 @@ func (q *Queries) UpdateSecurityFindingTriage(ctx context.Context, arg UpdateSec
 		&i.DecidedBy,
 		&i.Justification,
 		&i.ExternalIssueUrl,
+		&i.TargetID,
 	)
 	return i, err
 }
@@ -991,7 +1059,7 @@ SET status = $2,
     finished_at = $8,
     updated_at = now()
 WHERE id = $1
-RETURNING id, organization_id, project_id, triggered_by_user_id, source, tool_name, tool_version, status, commit_sha, summary, error_message, findings_total, findings_new, findings_resolved, started_at, finished_at, created_at, updated_at
+RETURNING id, organization_id, project_id, triggered_by_user_id, source, tool_name, tool_version, status, commit_sha, summary, error_message, findings_total, findings_new, findings_resolved, started_at, finished_at, created_at, updated_at, target_id
 `
 
 type UpdateSecurityScanRunSummaryParams struct {
@@ -1036,6 +1104,7 @@ func (q *Queries) UpdateSecurityScanRunSummary(ctx context.Context, arg UpdateSe
 		&i.FinishedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TargetID,
 	)
 	return i, err
 }
