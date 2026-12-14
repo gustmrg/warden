@@ -13,6 +13,7 @@ import type {
   Project,
   ProjectDependency,
   ProjectMember,
+  ProjectTarget,
   ProjectToken,
   RemediationRun,
   RemediationRunLogs,
@@ -21,8 +22,17 @@ import type {
   ReportSummary,
   Role,
   RoleAssignment,
+  SecurityFinding,
+  SecurityFindingCategory,
+  SecurityFindingEvent,
+  SecurityScanRun,
+  SecurityScanSource,
+  SecurityScanStatus,
   Severity,
   Source,
+  TargetEnvironment,
+  TargetScanProfile,
+  TargetVerificationMethod,
   User,
   UserAPIToken,
 } from '@/types/domain'
@@ -754,4 +764,171 @@ export async function downloadReportApi(format: 'csv' | 'pdf', groupId?: string)
   if (!res.ok) throw await apiError(res)
   const filename = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? `warden-report.${format}`
   return { blob: await res.blob(), filename }
+}
+
+// --- Security targets, scan runs & security findings ---
+
+type RawSecurityFinding = Omit<SecurityFinding, 'status' | 'events'> & {
+  status: ApiFinding['status']
+  events?: Array<
+    Omit<SecurityFindingEvent, 'fromStatus' | 'toStatus'> & {
+      fromStatus: ApiFinding['status'] | null
+      toStatus: ApiFinding['status'] | null
+    }
+  >
+}
+
+function mapSecurityFinding(raw: RawSecurityFinding): SecurityFinding {
+  return {
+    ...raw,
+    status: mapStatus(raw.status),
+    events: raw.events?.map((ev) => ({
+      ...ev,
+      fromStatus: ev.fromStatus ? mapStatus(ev.fromStatus) : null,
+      toStatus: ev.toStatus ? mapStatus(ev.toStatus) : null,
+    })),
+  }
+}
+
+export async function fetchProjectTargetsApi(projectId: string): Promise<ProjectTarget[]> {
+  const res = await request<{ targets: ProjectTarget[] }>(`/api/v1/projects/${projectId}/targets`)
+  return res.targets
+}
+
+export async function createProjectTargetApi(
+  projectId: string,
+  payload: {
+    name: string
+    url: string
+    environment: TargetEnvironment
+    scanProfile: TargetScanProfile
+    enabled?: boolean
+    scheduleEnabled?: boolean
+    openapiUrl?: string | null
+    authConfig?: { headerName: string; headerValue: string } | null
+  },
+): Promise<ProjectTarget> {
+  const res = await request<{ target: ProjectTarget }>(`/api/v1/projects/${projectId}/targets`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+  return res.target
+}
+
+export async function updateProjectTargetApi(
+  projectId: string,
+  targetId: string,
+  payload: {
+    name?: string
+    url?: string
+    environment?: TargetEnvironment
+    scanProfile?: TargetScanProfile
+    enabled?: boolean
+    scheduleEnabled?: boolean
+    openapiUrl?: string | null
+    authConfig?: { headerName: string; headerValue: string } | null
+    clearAuthConfig?: boolean
+  },
+): Promise<ProjectTarget> {
+  const res = await request<{ target: ProjectTarget }>(`/api/v1/projects/${projectId}/targets/${targetId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+  return res.target
+}
+
+export async function deleteProjectTargetApi(projectId: string, targetId: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/v1/projects/${projectId}/targets/${targetId}`, {
+    method: 'DELETE',
+    credentials: 'include',
+  })
+  if (!res.ok) throw await apiError(res)
+}
+
+export async function verifyProjectTargetApi(
+  projectId: string,
+  targetId: string,
+  method: TargetVerificationMethod,
+): Promise<ProjectTarget> {
+  const res = await request<{ target: ProjectTarget }>(`/api/v1/projects/${projectId}/targets/${targetId}/verify`, {
+    method: 'POST',
+    body: JSON.stringify({ method }),
+  })
+  return res.target
+}
+
+export async function scanProjectTargetApi(
+  projectId: string,
+  targetId: string,
+  profile?: TargetScanProfile,
+): Promise<{ scan: { runId?: string; id?: string; findingsTotal?: number; findingsNew?: number; findingsResolved?: number; status?: SecurityScanStatus } }> {
+  return request(`/api/v1/projects/${projectId}/targets/${targetId}/scan`, {
+    method: 'POST',
+    body: JSON.stringify(profile ? { profile } : {}),
+  })
+}
+
+export async function fetchSecurityScansApi(params?: {
+  projectId?: string
+  targetId?: string
+  source?: SecurityScanSource
+  status?: SecurityScanStatus
+}): Promise<SecurityScanRun[]> {
+  const q = new URLSearchParams()
+  if (params?.projectId) q.set('projectId', params.projectId)
+  if (params?.targetId) q.set('targetId', params.targetId)
+  if (params?.source) q.set('source', params.source)
+  if (params?.status) q.set('status', params.status)
+  const suffix = q.toString() ? `?${q.toString()}` : ''
+  const res = await request<{ scans: SecurityScanRun[] }>(`/api/v1/security-scans${suffix}`)
+  return res.scans
+}
+
+export async function fetchSecurityFindingsApi(params?: {
+  projectId?: string
+  targetId?: string
+  status?: 'open' | 'resolved' | 'accepted' | 'not_applicable' | 'all'
+  severity?: Severity
+  category?: SecurityFindingCategory
+  source?: SecurityScanSource
+  search?: string
+}): Promise<SecurityFinding[]> {
+  const q = new URLSearchParams()
+  if (params?.projectId) q.set('projectId', params.projectId)
+  if (params?.targetId) q.set('targetId', params.targetId)
+  if (params?.status) q.set('status', params.status)
+  if (params?.severity) q.set('severity', params.severity)
+  if (params?.category) q.set('category', params.category)
+  if (params?.source) q.set('source', params.source)
+  if (params?.search) q.set('search', params.search)
+  const suffix = q.toString() ? `?${q.toString()}` : ''
+  const res = await request<{ findings: RawSecurityFinding[] }>(`/api/v1/security-findings${suffix}`)
+  return res.findings.map(mapSecurityFinding)
+}
+
+export async function fetchSecurityFindingDetailApi(id: string): Promise<SecurityFinding> {
+  const res = await request<{ finding: RawSecurityFinding }>(`/api/v1/security-findings/${id}`)
+  return mapSecurityFinding(res.finding)
+}
+
+export async function triageSecurityFindingApi(
+  id: string,
+  payload:
+    | { status: 'accepted'; justification: string; acceptedExpiresAt: string }
+    | { status: 'not_applicable'; justification: string }
+    | { status: 'open'; note?: string },
+): Promise<SecurityFinding> {
+  const res = await request<{ finding: RawSecurityFinding }>(`/api/v1/security-findings/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+  return mapSecurityFinding(res.finding)
+}
+
+export async function linkSecurityFindingTicketApi(id: string, externalIssueUrl: string | null): Promise<SecurityFinding> {
+  const res = await request<{ finding: RawSecurityFinding }>(`/api/v1/security-findings/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ externalIssueUrl }),
+  })
+  return mapSecurityFinding(res.finding)
 }

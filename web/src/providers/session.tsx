@@ -42,6 +42,8 @@ interface SessionContextValue {
   activeRemediationCount: number
   remediationTick: number
   notifyRemediationChange: () => void
+  securityScanTick: number
+  notifySecurityScanChange: () => void
   refresh: () => Promise<void>
   decide: (findingId: string, decision: Decision) => Promise<void>
   reopen: (findingId: string) => Promise<void>
@@ -63,6 +65,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [activeRemediationCount, setActiveRemediationCount] = useState(0)
   const [remediationTick, setRemediationTick] = useState(0)
   const notifyRemediationChange = useCallback(() => setRemediationTick((n) => n + 1), [])
+  const [securityScanTick, setSecurityScanTick] = useState(0)
+  const notifySecurityScanChange = useCallback(() => setSecurityScanTick((n) => n + 1), [])
 
   useEffect(() => {
     let active = true
@@ -158,6 +162,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         const parsed = JSON.parse(String(ev.data)) as { type?: string }
         if (parsed.type === 'remediation_updated') {
           setRemediationTick((n) => n + 1)
+        }
+        if (
+          parsed.type === 'security_scan_ingested' ||
+          parsed.type === 'security_scan_completed' ||
+          parsed.type === 'security_scan_updated' ||
+          parsed.type === 'security_finding_updated' ||
+          parsed.type === 'project_target_updated'
+        ) {
+          setSecurityScanTick((n) => n + 1)
         }
       } catch {
         // ignore non-JSON payloads
@@ -277,6 +290,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         activeRemediationCount,
         remediationTick,
         notifyRemediationChange,
+        securityScanTick,
+        notifySecurityScanChange,
         refresh,
         decide,
         reopen,
@@ -319,6 +334,8 @@ export function useSession(): Omit<SessionContextValue, 'user' | 'authLoading' |
     activeRemediationCount,
     remediationTick,
     notifyRemediationChange,
+    securityScanTick,
+    notifySecurityScanChange,
     refresh,
     decide,
     reopen,
@@ -344,6 +361,8 @@ export function useSession(): Omit<SessionContextValue, 'user' | 'authLoading' |
     activeRemediationCount,
     remediationTick,
     notifyRemediationChange,
+    securityScanTick,
+    notifySecurityScanChange,
     refresh,
     myProjects,
     myFindings,

@@ -390,3 +390,102 @@ export interface ReportSummary {
   acceptedRisks: ReportAcceptedRisk[]
   trend: ReportTrendWeek[]
 }
+
+export type SecurityScanSource = 'sarif' | 'http_tls' | 'zap_baseline' | 'zap_api'
+export type SecurityScanStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
+export type SecurityFindingCategory = 'dast' | 'sast' | 'secret' | 'misconfig' | 'posture'
+export type TargetEnvironment = 'staging' | 'production'
+export type TargetScanProfile = 'http_tls' | 'zap_baseline' | 'zap_api'
+export type TargetVerificationMethod = 'dns_txt' | 'well_known'
+
+export interface ProjectTarget {
+  id: string
+  organizationId: string
+  projectId: string
+  name: string
+  url: string
+  environment: TargetEnvironment
+  scanProfile: TargetScanProfile
+  enabled: boolean
+  scheduleEnabled: boolean
+  openapiUrl: string | null
+  authConfigHint: string | null
+  hasAuthConfig: boolean
+  verificationToken: string
+  verificationRecord: string
+  verificationMethod: TargetVerificationMethod | null
+  verifiedAt: string | null
+  lastScannedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface SecurityScanRun {
+  id: string
+  organizationId: string
+  projectId: string
+  projectName: string
+  targetId: string | null
+  targetName: string | null
+  targetUrl: string | null
+  triggeredByUserId: string | null
+  source: SecurityScanSource
+  toolName: string
+  toolVersion: string
+  status: SecurityScanStatus
+  commitSha: string | null
+  summary: string | null
+  errorMessage: string | null
+  logTail?: string | null
+  findingsTotal: number
+  findingsNew: number
+  findingsResolved: number
+  startedAt: string | null
+  finishedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface SecurityFindingEvent {
+  id: string
+  actorUserId: string | null
+  eventType: string
+  fromStatus: FindingStatus | null
+  toStatus: FindingStatus | null
+  note: string | null
+  createdAt: string
+}
+
+export interface SecurityFinding {
+  id: string
+  organizationId: string
+  projectId: string
+  projectName?: string
+  targetId: string | null
+  targetName?: string | null
+  targetUrl?: string | null
+  lastScanRunId: string | null
+  source: SecurityScanSource
+  toolName: string
+  category: SecurityFindingCategory
+  fingerprint: string
+  ruleId: string
+  title: string
+  description: string
+  severity: Severity
+  cweId: string | null
+  owaspCategory: string | null
+  location: string
+  method: string | null
+  evidenceRedacted: string | null
+  remediation: string | null
+  status: FindingStatus
+  firstSeenAt: string
+  lastSeenAt: string
+  resolvedAt: string | null
+  acceptedExpiresAt: string | null
+  decidedBy: string | null
+  justification: string | null
+  externalIssueUrl: string | null
+  events?: SecurityFindingEvent[]
+}

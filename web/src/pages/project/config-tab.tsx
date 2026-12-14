@@ -24,6 +24,7 @@ import { copyToClipboard } from '@/lib/remediation'
 import { useSession } from '@/providers/session'
 import { ProjectAlertsSection } from '@/pages/project/alerts-section'
 import { ProjectRemediationSection } from '@/pages/project/remediation-section'
+import { ProjectTargetsSection } from '@/pages/project/targets-section'
 import type { CollectMode, GitCredential, Project, ProjectToken } from '@/types/domain'
 
 interface ConfigForm {
@@ -327,6 +328,8 @@ export function ConfigTab({ project: p }: { project: Project }) {
       </PaddedCard>
 
       <ProjectRemediationSection key={p.id} project={p} gitCredentials={gitCredentials} />
+
+      <ProjectTargetsSection project={p} />
 
       <ProjectAlertsSection project={p} />
 

@@ -5,6 +5,7 @@ import { InventoryAge } from '@/components/inventory-age'
 import { AccessTab } from '@/pages/project/access-tab'
 import { ConfigTab } from '@/pages/project/config-tab'
 import { DependenciesTab } from '@/pages/project/dependencies-tab'
+import { SecurityTab } from '@/pages/project/security-tab'
 import { VulnerabilitiesTab } from '@/pages/project/vulnerabilities-tab'
 import { daysAgo, formatDate, formatDateTime } from '@/lib/dates'
 import { LOCKFILES_DOCS_URL, hasEmptyInventory, hasRole, isStale } from '@/lib/domain'
@@ -13,6 +14,7 @@ import { useSession } from '@/providers/session'
 const TABS = [
   { slug: 'vulnerabilities', label: 'Vulnerabilities', maintainerOnly: false },
   { slug: 'dependencies', label: 'Dependencies', maintainerOnly: false },
+  { slug: 'security', label: 'Security', maintainerOnly: false },
   { slug: 'settings', label: 'Settings', maintainerOnly: true },
   { slug: 'access', label: 'Access', maintainerOnly: true },
 ] as const
@@ -100,6 +102,9 @@ export function ProjectPage() {
         </TabsContent>
         <TabsContent value="dependencies">
           <DependenciesTab project={p} />
+        </TabsContent>
+        <TabsContent value="security">
+          <SecurityTab project={p} />
         </TabsContent>
         <TabsContent value="settings">
           <ConfigTab key={p.id} project={p} />
