@@ -149,6 +149,7 @@ func (s *Server) Handler() http.Handler {
 	// Security scans & findings (SARIF / posture / DAST)
 	mux.HandleFunc("GET /api/v1/security-scans", s.requireAuth(s.handleListSecurityScans))
 	mux.HandleFunc("GET /api/v1/security-scans/{id}", s.requireAuth(s.handleGetSecurityScan))
+	mux.HandleFunc("POST /api/v1/security-scans/{id}/cancel", s.requireAuth(s.handleCancelSecurityScan))
 	mux.HandleFunc("GET /api/v1/security-findings", s.requireAuth(s.handleListSecurityFindings))
 	mux.HandleFunc("GET /api/v1/security-findings/{id}", s.requireAuth(s.handleGetSecurityFinding))
 	mux.HandleFunc("PATCH /api/v1/security-findings/{id}", s.requireAuth(s.handlePatchSecurityFinding))
@@ -180,12 +181,16 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/remediations/{id}/logs", s.requireAuth(s.handleGetRemediationLogs))
 	mux.HandleFunc("POST /api/v1/remediations/{id}/cancel", s.requireAuth(s.handleCancelRemediation))
 
-	// Remediation worker endpoints
+	// Remediation & security scan worker endpoints
 	mux.HandleFunc("POST /api/v1/worker/remediations/claim", s.requireWorkerAuth(s.handleWorkerClaimRemediation))
 	mux.HandleFunc("PATCH /api/v1/worker/remediations/{id}", s.requireWorkerAuth(s.handleWorkerUpdateRemediation))
 	mux.HandleFunc("POST /api/v1/worker/remediations/{id}/logs", s.requireWorkerAuth(s.handleWorkerAppendRemediationLog))
 	mux.HandleFunc("GET /api/v1/worker/remediations/{id}/status", s.requireWorkerAuth(s.handleWorkerRemediationStatus))
 	mux.HandleFunc("POST /api/v1/worker/remediations/{id}/github-token", s.requireWorkerAuth(s.handleWorkerRefreshGitHubToken))
+	mux.HandleFunc("POST /api/v1/worker/scans/claim", s.requireWorkerAuth(s.handleWorkerClaimSecurityScan))
+	mux.HandleFunc("PATCH /api/v1/worker/scans/{id}", s.requireWorkerAuth(s.handleWorkerUpdateSecurityScan))
+	mux.HandleFunc("GET /api/v1/worker/scans/{id}/status", s.requireWorkerAuth(s.handleWorkerSecurityScanStatus))
+	mux.HandleFunc("POST /api/v1/worker/scans/{id}/report", s.requireWorkerAuth(s.handleWorkerSubmitSecurityScanReport))
 
 	// Alerts
 	mux.HandleFunc("GET /api/v1/alert-channels", s.requireAuth(s.handleListAlertChannels))

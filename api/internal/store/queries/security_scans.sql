@@ -190,3 +190,48 @@ SELECT id, organization_id, finding_id, actor_user_id, event_type, from_status, 
 FROM security_finding_event
 WHERE finding_id = $1
 ORDER BY created_at DESC;
+
+-- name: ClaimNextQueuedSecurityScanRun :one
+WITH next_run AS (
+    SELECT id
+    FROM security_scan_run
+    WHERE status = 'queued'
+      AND source IN ('zap_baseline', 'zap_api')
+    ORDER BY created_at ASC
+    FOR UPDATE SKIP LOCKED
+    LIMIT 1
+)
+UPDATE security_scan_run r
+SET status = 'running',
+    started_at = now(),
+    updated_at = now()
+FROM next_run
+WHERE r.id = next_run.id
+RETURNING r.*;
+
+-- name: UpdateSecurityScanRunProgress :one
+UPDATE security_scan_run
+SET status = $2,
+    summary = COALESCE($3, summary),
+    error_message = COALESCE($4, error_message),
+    log_tail = COALESCE($5, log_tail),
+    finished_at = COALESCE($6, finished_at),
+    updated_at = now()
+WHERE id = $1
+RETURNING *;
+
+-- name: CancelSecurityScanRun :one
+UPDATE security_scan_run
+SET status = 'cancelled',
+    summary = COALESCE(summary, 'Cancelled by user'),
+    finished_at = now(),
+    updated_at = now()
+WHERE id = $1
+  AND status IN ('queued', 'running')
+RETURNING *;
+
+-- name: GetSecurityScanRunStatus :one
+SELECT id, status
+FROM security_scan_run
+WHERE id = $1
+LIMIT 1;

@@ -34,6 +34,7 @@ type Runner struct {
 	CancelPollInterval   time.Duration
 	KeepFailedWorkspaces bool
 	VerifyWithTrivy      bool
+	Scans                *ScanRunner
 	Logger               *slog.Logger
 }
 
@@ -86,6 +87,10 @@ func (r *Runner) Run(ctx context.Context) error {
 				continue
 			}
 			if job == nil {
+				if r.Scans != nil && r.Scans.PollOnce(ctx) {
+					timer.Reset(0)
+					continue
+				}
 				timer.Reset(r.pollInterval())
 				continue
 			}

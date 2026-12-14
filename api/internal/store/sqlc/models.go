@@ -1084,6 +1084,7 @@ type SecurityScanRun struct {
 	CreatedAt         time.Time          `json:"created_at"`
 	UpdatedAt         time.Time          `json:"updated_at"`
 	TargetID          *uuid.UUID         `json:"target_id"`
+	LogTail           *string            `json:"log_tail"`
 }
 
 type Snapshot struct {

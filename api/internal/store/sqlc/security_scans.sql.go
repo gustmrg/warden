@@ -12,6 +12,92 @@ import (
 	"github.com/google/uuid"
 )
 
+const cancelSecurityScanRun = `-- name: CancelSecurityScanRun :one
+UPDATE security_scan_run
+SET status = 'cancelled',
+    summary = COALESCE(summary, 'Cancelled by user'),
+    finished_at = now(),
+    updated_at = now()
+WHERE id = $1
+  AND status IN ('queued', 'running')
+RETURNING id, organization_id, project_id, triggered_by_user_id, source, tool_name, tool_version, status, commit_sha, summary, error_message, findings_total, findings_new, findings_resolved, started_at, finished_at, created_at, updated_at, target_id, log_tail
+`
+
+func (q *Queries) CancelSecurityScanRun(ctx context.Context, id uuid.UUID) (SecurityScanRun, error) {
+	row := q.db.QueryRow(ctx, cancelSecurityScanRun, id)
+	var i SecurityScanRun
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProjectID,
+		&i.TriggeredByUserID,
+		&i.Source,
+		&i.ToolName,
+		&i.ToolVersion,
+		&i.Status,
+		&i.CommitSha,
+		&i.Summary,
+		&i.ErrorMessage,
+		&i.FindingsTotal,
+		&i.FindingsNew,
+		&i.FindingsResolved,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.TargetID,
+		&i.LogTail,
+	)
+	return i, err
+}
+
+const claimNextQueuedSecurityScanRun = `-- name: ClaimNextQueuedSecurityScanRun :one
+WITH next_run AS (
+    SELECT id
+    FROM security_scan_run
+    WHERE status = 'queued'
+      AND source IN ('zap_baseline', 'zap_api')
+    ORDER BY created_at ASC
+    FOR UPDATE SKIP LOCKED
+    LIMIT 1
+)
+UPDATE security_scan_run r
+SET status = 'running',
+    started_at = now(),
+    updated_at = now()
+FROM next_run
+WHERE r.id = next_run.id
+RETURNING r.id, r.organization_id, r.project_id, r.triggered_by_user_id, r.source, r.tool_name, r.tool_version, r.status, r.commit_sha, r.summary, r.error_message, r.findings_total, r.findings_new, r.findings_resolved, r.started_at, r.finished_at, r.created_at, r.updated_at, r.target_id, r.log_tail
+`
+
+func (q *Queries) ClaimNextQueuedSecurityScanRun(ctx context.Context) (SecurityScanRun, error) {
+	row := q.db.QueryRow(ctx, claimNextQueuedSecurityScanRun)
+	var i SecurityScanRun
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProjectID,
+		&i.TriggeredByUserID,
+		&i.Source,
+		&i.ToolName,
+		&i.ToolVersion,
+		&i.Status,
+		&i.CommitSha,
+		&i.Summary,
+		&i.ErrorMessage,
+		&i.FindingsTotal,
+		&i.FindingsNew,
+		&i.FindingsResolved,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.TargetID,
+		&i.LogTail,
+	)
+	return i, err
+}
+
 const createSecurityFinding = `-- name: CreateSecurityFinding :one
 INSERT INTO security_finding (
     organization_id, project_id, target_id, last_scan_run_id, source, tool_name, category,
@@ -144,7 +230,7 @@ VALUES (
     $8, $9, $10, $11,
     $12, $13, $14, $15, $16
 )
-RETURNING id, organization_id, project_id, triggered_by_user_id, source, tool_name, tool_version, status, commit_sha, summary, error_message, findings_total, findings_new, findings_resolved, started_at, finished_at, created_at, updated_at, target_id
+RETURNING id, organization_id, project_id, triggered_by_user_id, source, tool_name, tool_version, status, commit_sha, summary, error_message, findings_total, findings_new, findings_resolved, started_at, finished_at, created_at, updated_at, target_id, log_tail
 `
 
 type CreateSecurityScanRunParams struct {
@@ -206,6 +292,7 @@ func (q *Queries) CreateSecurityScanRun(ctx context.Context, arg CreateSecurityS
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.TargetID,
+		&i.LogTail,
 	)
 	return i, err
 }
@@ -386,7 +473,7 @@ func (q *Queries) GetSecurityFindingDetailByID(ctx context.Context, id uuid.UUID
 
 const getSecurityScanRunByID = `-- name: GetSecurityScanRunByID :one
 SELECT
-    r.id, r.organization_id, r.project_id, r.triggered_by_user_id, r.source, r.tool_name, r.tool_version, r.status, r.commit_sha, r.summary, r.error_message, r.findings_total, r.findings_new, r.findings_resolved, r.started_at, r.finished_at, r.created_at, r.updated_at, r.target_id,
+    r.id, r.organization_id, r.project_id, r.triggered_by_user_id, r.source, r.tool_name, r.tool_version, r.status, r.commit_sha, r.summary, r.error_message, r.findings_total, r.findings_new, r.findings_resolved, r.started_at, r.finished_at, r.created_at, r.updated_at, r.target_id, r.log_tail,
     p.name AS project_name,
     t.name AS target_name,
     t.url AS target_url
@@ -417,6 +504,7 @@ type GetSecurityScanRunByIDRow struct {
 	CreatedAt         time.Time          `json:"created_at"`
 	UpdatedAt         time.Time          `json:"updated_at"`
 	TargetID          *uuid.UUID         `json:"target_id"`
+	LogTail           *string            `json:"log_tail"`
 	ProjectName       string             `json:"project_name"`
 	TargetName        *string            `json:"target_name"`
 	TargetUrl         *string            `json:"target_url"`
@@ -445,10 +533,30 @@ func (q *Queries) GetSecurityScanRunByID(ctx context.Context, id uuid.UUID) (Get
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.TargetID,
+		&i.LogTail,
 		&i.ProjectName,
 		&i.TargetName,
 		&i.TargetUrl,
 	)
+	return i, err
+}
+
+const getSecurityScanRunStatus = `-- name: GetSecurityScanRunStatus :one
+SELECT id, status
+FROM security_scan_run
+WHERE id = $1
+LIMIT 1
+`
+
+type GetSecurityScanRunStatusRow struct {
+	ID     uuid.UUID          `json:"id"`
+	Status SecurityScanStatus `json:"status"`
+}
+
+func (q *Queries) GetSecurityScanRunStatus(ctx context.Context, id uuid.UUID) (GetSecurityScanRunStatusRow, error) {
+	row := q.db.QueryRow(ctx, getSecurityScanRunStatus, id)
+	var i GetSecurityScanRunStatusRow
+	err := row.Scan(&i.ID, &i.Status)
 	return i, err
 }
 
@@ -731,7 +839,7 @@ func (q *Queries) ListSecurityFindingsEnriched(ctx context.Context, arg ListSecu
 
 const listSecurityScanRuns = `-- name: ListSecurityScanRuns :many
 SELECT
-    r.id, r.organization_id, r.project_id, r.triggered_by_user_id, r.source, r.tool_name, r.tool_version, r.status, r.commit_sha, r.summary, r.error_message, r.findings_total, r.findings_new, r.findings_resolved, r.started_at, r.finished_at, r.created_at, r.updated_at, r.target_id,
+    r.id, r.organization_id, r.project_id, r.triggered_by_user_id, r.source, r.tool_name, r.tool_version, r.status, r.commit_sha, r.summary, r.error_message, r.findings_total, r.findings_new, r.findings_resolved, r.started_at, r.finished_at, r.created_at, r.updated_at, r.target_id, r.log_tail,
     p.name AS project_name,
     t.name AS target_name,
     t.url AS target_url
@@ -773,6 +881,7 @@ type ListSecurityScanRunsRow struct {
 	CreatedAt         time.Time          `json:"created_at"`
 	UpdatedAt         time.Time          `json:"updated_at"`
 	TargetID          *uuid.UUID         `json:"target_id"`
+	LogTail           *string            `json:"log_tail"`
 	ProjectName       string             `json:"project_name"`
 	TargetName        *string            `json:"target_name"`
 	TargetUrl         *string            `json:"target_url"`
@@ -812,6 +921,7 @@ func (q *Queries) ListSecurityScanRuns(ctx context.Context, arg ListSecurityScan
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.TargetID,
+			&i.LogTail,
 			&i.ProjectName,
 			&i.TargetName,
 			&i.TargetUrl,
@@ -1048,6 +1158,62 @@ func (q *Queries) UpdateSecurityFindingTriage(ctx context.Context, arg UpdateSec
 	return i, err
 }
 
+const updateSecurityScanRunProgress = `-- name: UpdateSecurityScanRunProgress :one
+UPDATE security_scan_run
+SET status = $2,
+    summary = COALESCE($3, summary),
+    error_message = COALESCE($4, error_message),
+    log_tail = COALESCE($5, log_tail),
+    finished_at = COALESCE($6, finished_at),
+    updated_at = now()
+WHERE id = $1
+RETURNING id, organization_id, project_id, triggered_by_user_id, source, tool_name, tool_version, status, commit_sha, summary, error_message, findings_total, findings_new, findings_resolved, started_at, finished_at, created_at, updated_at, target_id, log_tail
+`
+
+type UpdateSecurityScanRunProgressParams struct {
+	ID           uuid.UUID          `json:"id"`
+	Status       SecurityScanStatus `json:"status"`
+	Summary      *string            `json:"summary"`
+	ErrorMessage *string            `json:"error_message"`
+	LogTail      *string            `json:"log_tail"`
+	FinishedAt   *time.Time         `json:"finished_at"`
+}
+
+func (q *Queries) UpdateSecurityScanRunProgress(ctx context.Context, arg UpdateSecurityScanRunProgressParams) (SecurityScanRun, error) {
+	row := q.db.QueryRow(ctx, updateSecurityScanRunProgress,
+		arg.ID,
+		arg.Status,
+		arg.Summary,
+		arg.ErrorMessage,
+		arg.LogTail,
+		arg.FinishedAt,
+	)
+	var i SecurityScanRun
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProjectID,
+		&i.TriggeredByUserID,
+		&i.Source,
+		&i.ToolName,
+		&i.ToolVersion,
+		&i.Status,
+		&i.CommitSha,
+		&i.Summary,
+		&i.ErrorMessage,
+		&i.FindingsTotal,
+		&i.FindingsNew,
+		&i.FindingsResolved,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.TargetID,
+		&i.LogTail,
+	)
+	return i, err
+}
+
 const updateSecurityScanRunSummary = `-- name: UpdateSecurityScanRunSummary :one
 UPDATE security_scan_run
 SET status = $2,
@@ -1059,7 +1225,7 @@ SET status = $2,
     finished_at = $8,
     updated_at = now()
 WHERE id = $1
-RETURNING id, organization_id, project_id, triggered_by_user_id, source, tool_name, tool_version, status, commit_sha, summary, error_message, findings_total, findings_new, findings_resolved, started_at, finished_at, created_at, updated_at, target_id
+RETURNING id, organization_id, project_id, triggered_by_user_id, source, tool_name, tool_version, status, commit_sha, summary, error_message, findings_total, findings_new, findings_resolved, started_at, finished_at, created_at, updated_at, target_id, log_tail
 `
 
 type UpdateSecurityScanRunSummaryParams struct {
@@ -1105,6 +1271,7 @@ func (q *Queries) UpdateSecurityScanRunSummary(ctx context.Context, arg UpdateSe
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.TargetID,
+		&i.LogTail,
 	)
 	return i, err
 }

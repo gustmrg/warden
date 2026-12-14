@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { ExternalLinkIcon, RefreshCwIcon, SearchIcon } from 'lucide-react'
+import { toast } from 'sonner'
+import { ExternalLinkIcon, RefreshCwIcon, SearchIcon, XCircleIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
@@ -8,8 +9,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Empty, ListCard, Mono, Muted, Note, PageHeader, Row, RowSide, RowTitle } from '@/components/page'
 import { FilterSelect } from '@/components/filter-select'
 import { SeverityTag, StatusTag, Tag } from '@/components/tags'
-import { fetchSecurityFindingsApi, fetchSecurityScansApi } from '@/lib/api'
+import { cancelSecurityScanApi, fetchSecurityFindingsApi, fetchSecurityScansApi } from '@/lib/api'
 import { formatDateTime, relativeDay } from '@/lib/dates'
+import { hasRole } from '@/lib/domain'
 import {
   CATEGORY_LABEL,
   SCAN_SOURCE_LABEL,
@@ -27,8 +29,9 @@ import type {
 const ALL = '__all__'
 
 export function SecurityScansPage() {
-  const { myProjects, securityScanTick } = useSession()
+  const { me, myProjects, securityScanTick, notifySecurityScanChange } = useSession()
   const [tab, setTab] = useState<'findings' | 'runs'>('findings')
+  const [cancellingId, setCancellingId] = useState<string | null>(null)
   const [projectId, setProjectId] = useState<string>(ALL)
   const [category, setCategory] = useState<string>(ALL)
   const [severity, setSeverity] = useState<string>(ALL)
@@ -75,6 +78,20 @@ export function SecurityScansPage() {
     ],
     [myProjects],
   )
+
+  const handleCancelScan = async (run: SecurityScanRun) => {
+    setCancellingId(run.id)
+    try {
+      await cancelSecurityScanApi(run.id)
+      toast.success('Security scan cancelled')
+      notifySecurityScanChange()
+      await load()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to cancel security scan')
+    } finally {
+      setCancellingId(null)
+    }
+  }
 
   return (
     <>
@@ -278,6 +295,27 @@ export function SecurityScansPage() {
                       )}
                     </div>
                     <div>{formatDateTime(run.finishedAt ?? run.createdAt)}</div>
+                    {(run.status === 'queued' || run.status === 'running') &&
+                      (() => {
+                        const proj = myProjects.find((p) => p.id === run.projectId)
+                        return proj && hasRole(me, proj, 'maintainer') ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="mt-1 h-6 px-2 text-[11px]"
+                            disabled={cancellingId === run.id}
+                            onClick={() => void handleCancelScan(run)}
+                          >
+                            {cancellingId === run.id ? (
+                              <Spinner data-icon="inline-start" />
+                            ) : (
+                              <XCircleIcon data-icon="inline-start" />
+                            )}
+                            Cancel
+                          </Button>
+                        ) : null
+                      })()}
                     <Link
                       to={`/projects/${run.projectId}/security`}
                       className="mt-0.5 inline-flex items-center gap-1 text-xs text-primary hover:underline"

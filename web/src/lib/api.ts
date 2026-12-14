@@ -932,3 +932,10 @@ export async function linkSecurityFindingTicketApi(id: string, externalIssueUrl:
   })
   return mapSecurityFinding(res.finding)
 }
+
+export async function cancelSecurityScanApi(scanId: string): Promise<SecurityScanRun> {
+  const res = await request<{ scan: SecurityScanRun }>(`/api/v1/security-scans/${scanId}/cancel`, {
+    method: 'POST',
+  })
+  return res.scan
+}

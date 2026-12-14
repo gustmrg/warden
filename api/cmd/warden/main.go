@@ -69,6 +69,8 @@ func runWorker(logger *slog.Logger, args []string) error {
 	pollInterval := fs.Duration("poll-interval", 5*time.Second, "Polling interval when queue is empty")
 	keepFailed := fs.Bool("keep-failed-workspaces", false, "Retain worktree directory when a remediation run fails")
 	verifyTrivy := fs.Bool("verify-trivy", true, "Run trivy fs after agent edits when trivy is installed")
+	enableZAP := fs.Bool("enable-zap-scans", true, "Claim and run queued OWASP ZAP Baseline/API scans using Docker")
+	zapImage := fs.String("zap-image", worker.DefaultZAPImage, "Docker image used for OWASP ZAP Baseline and API scans")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -87,8 +89,17 @@ func runWorker(logger *slog.Logger, args []string) error {
 	defer stop()
 
 	httpClient := &http.Client{Timeout: 30 * time.Second}
+	apiClient := worker.NewHTTPClient(*apiURL, *token, httpClient)
+	var scanRunner *worker.ScanRunner
+	if *enableZAP {
+		scanRunner = &worker.ScanRunner{
+			Client:   apiClient,
+			Executor: &worker.DockerZAPExecutor{Image: *zapImage},
+			Logger:   logger,
+		}
+	}
 	runner := &worker.Runner{
-		Client:               worker.NewHTTPClient(*apiURL, *token, httpClient),
+		Client:               apiClient,
 		Git:                  &worker.ExecGitOps{},
 		CLI:                  &worker.ExecCLIRunner{},
 		PRs:                  worker.NewGitHubPRCreator(httpClient),
@@ -96,6 +107,7 @@ func runWorker(logger *slog.Logger, args []string) error {
 		PollInterval:         *pollInterval,
 		KeepFailedWorkspaces: *keepFailed,
 		VerifyWithTrivy:      *verifyTrivy,
+		Scans:                scanRunner,
 		Logger:               logger,
 	}
 	return runner.Run(ctx)

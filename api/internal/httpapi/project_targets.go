@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"warden/api/internal/posture"
+	"warden/api/internal/secscan"
 	"warden/api/internal/store/sqlc"
 )
 
@@ -650,7 +651,41 @@ func (s *Server) handleScanProjectTarget(w http.ResponseWriter, r *http.Request)
 
 	actorID := p.User.ID
 	if profile != sqlc.TargetScanProfileHttpTls {
-		writeError(w, http.StatusNotImplemented, "OWASP ZAP worker scanning is not enabled in this release; select profile http_tls for passive HTTP/TLS checks")
+		queued, err := s.secscan.QueueZAPScan(ctx, target, profile, &actorID)
+		if err != nil {
+			switch {
+			case errors.Is(err, secscan.ErrTargetUnverified), errors.Is(err, secscan.ErrProductionDisallowed):
+				writeError(w, http.StatusUnprocessableEntity, err.Error())
+			case errors.Is(err, secscan.ErrMissingOpenAPIURL):
+				writeError(w, http.StatusBadRequest, err.Error())
+			case errors.Is(err, secscan.ErrScanConflict):
+				writeError(w, http.StatusConflict, err.Error())
+			default:
+				s.logger.Error("queue ZAP scan", "targetId", targetID, "error", err)
+				writeError(w, http.StatusInternalServerError, "Failed to queue security scan")
+			}
+			return
+		}
+		s.NotifyUpdate(proj.OrganizationID, "security_scan_updated", &proj.ID)
+		writeJSON(w, http.StatusAccepted, map[string]any{
+			"scan": securityScanRunDTO{
+				ID:                queued.ID,
+				OrganizationID:    queued.OrganizationID,
+				ProjectID:         queued.ProjectID,
+				ProjectName:       proj.Name,
+				TargetID:          queued.TargetID,
+				TargetName:        &target.Name,
+				TargetURL:         &target.Url,
+				TriggeredByUserID: queued.TriggeredByUserID,
+				Source:            queued.Source,
+				ToolName:          queued.ToolName,
+				ToolVersion:       queued.ToolVersion,
+				Status:            queued.Status,
+				Summary:           queued.Summary,
+				CreatedAt:         queued.CreatedAt,
+				UpdatedAt:         queued.UpdatedAt,
+			},
+		})
 		return
 	}
 

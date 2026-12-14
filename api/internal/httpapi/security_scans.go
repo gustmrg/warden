@@ -31,6 +31,7 @@ type securityScanRunDTO struct {
 	CommitSHA         *string                 `json:"commitSha"`
 	Summary           *string                 `json:"summary"`
 	ErrorMessage      *string                 `json:"errorMessage"`
+	LogTail           *string                 `json:"logTail,omitempty"`
 	FindingsTotal     int32                   `json:"findingsTotal"`
 	FindingsNew       int32                   `json:"findingsNew"`
 	FindingsResolved  int32                   `json:"findingsResolved"`
@@ -298,6 +299,7 @@ func (s *Server) handleListSecurityScans(w http.ResponseWriter, r *http.Request)
 			CommitSHA:         row.CommitSha,
 			Summary:           row.Summary,
 			ErrorMessage:      row.ErrorMessage,
+			LogTail:           row.LogTail,
 			FindingsTotal:     row.FindingsTotal,
 			FindingsNew:       row.FindingsNew,
 			FindingsResolved:  row.FindingsResolved,
@@ -362,6 +364,7 @@ func (s *Server) handleGetSecurityScan(w http.ResponseWriter, r *http.Request) {
 			CommitSHA:         row.CommitSha,
 			Summary:           row.Summary,
 			ErrorMessage:      row.ErrorMessage,
+			LogTail:           row.LogTail,
 			FindingsTotal:     row.FindingsTotal,
 			FindingsNew:       row.FindingsNew,
 			FindingsResolved:  row.FindingsResolved,
@@ -762,4 +765,200 @@ func (s *Server) handlePatchSecurityFinding(w http.ResponseWriter, r *http.Reque
 
 	s.NotifyUpdate(existing.OrganizationID, "security_finding_updated", &existing.ProjectID)
 	writeJSON(w, http.StatusOK, map[string]any{"finding": toSecurityFindingDTO(updated, proj.Name, nil)})
+}
+
+func (s *Server) handleCancelSecurityScan(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusNotFound, "Security scan not found")
+		return
+	}
+
+	ctx := r.Context()
+	row, err := s.store.Queries.GetSecurityScanRunByID(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "Security scan not found")
+		return
+	}
+	if err != nil {
+		s.logger.Error("get security scan for cancel", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to cancel security scan")
+		return
+	}
+
+	p, _ := principalFromContext(ctx)
+	proj, err := s.store.Queries.GetProjectByID(ctx, row.ProjectID)
+	if err != nil {
+		s.logger.Error("get project for scan cancel", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to cancel security scan")
+		return
+	}
+	if !p.CanMaintainProject(proj.OrganizationID, proj.GroupID, proj.ID) {
+		writeError(w, http.StatusForbidden, "No permission to cancel security scans in this project")
+		return
+	}
+
+	updated, err := s.secscan.CancelScan(ctx, id)
+	if errors.Is(err, secscan.ErrScanNotFound) {
+		writeError(w, http.StatusNotFound, "Security scan not found")
+		return
+	}
+	if errors.Is(err, secscan.ErrScanNotCancellable) {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	if err != nil {
+		s.logger.Error("cancel security scan", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to cancel security scan")
+		return
+	}
+
+	s.NotifyUpdate(updated.OrganizationID, "security_scan_updated", &updated.ProjectID)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"scan": securityScanRunDTO{
+			ID:                updated.ID,
+			OrganizationID:    updated.OrganizationID,
+			ProjectID:         updated.ProjectID,
+			ProjectName:       proj.Name,
+			TargetID:          updated.TargetID,
+			TargetName:        row.TargetName,
+			TargetURL:         row.TargetUrl,
+			TriggeredByUserID: updated.TriggeredByUserID,
+			Source:            updated.Source,
+			ToolName:          updated.ToolName,
+			ToolVersion:       updated.ToolVersion,
+			Status:            updated.Status,
+			CommitSHA:         updated.CommitSha,
+			Summary:           updated.Summary,
+			ErrorMessage:      updated.ErrorMessage,
+			LogTail:           updated.LogTail,
+			FindingsTotal:     updated.FindingsTotal,
+			FindingsNew:       updated.FindingsNew,
+			FindingsResolved:  updated.FindingsResolved,
+			StartedAt:         updated.StartedAt,
+			FinishedAt:        updated.FinishedAt,
+			CreatedAt:         updated.CreatedAt,
+			UpdatedAt:         updated.UpdatedAt,
+		},
+	})
+}
+
+func (s *Server) handleWorkerClaimSecurityScan(w http.ResponseWriter, r *http.Request) {
+	job, err := s.secscan.ClaimNextScan(r.Context(), s.secrets)
+	if err != nil {
+		s.logger.Error("worker claim security scan", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to claim security scan")
+		return
+	}
+	if job == nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	s.NotifyUpdate(job.OrganizationID, "security_scan_updated", &job.ProjectID)
+	writeJSON(w, http.StatusOK, map[string]any{"job": job})
+}
+
+func (s *Server) handleWorkerUpdateSecurityScan(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusNotFound, "Security scan not found")
+		return
+	}
+
+	var body struct {
+		Status       string  `json:"status"`
+		Summary      *string `json:"summary"`
+		ErrorMessage *string `json:"errorMessage"`
+		LogTail      *string `json:"logTail"`
+	}
+	if err := decodeJSON(r, &body, false); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid payload")
+		return
+	}
+	status, ok := parseSecurityScanStatus(body.Status)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "Invalid security scan status")
+		return
+	}
+
+	updated, err := s.secscan.UpdateScanProgress(r.Context(), id, status, body.Summary, body.ErrorMessage, body.LogTail)
+	if errors.Is(err, secscan.ErrScanNotFound) {
+		writeError(w, http.StatusNotFound, "Security scan not found")
+		return
+	}
+	if err != nil {
+		s.logger.Error("worker update security scan", "scanId", id, "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to update security scan")
+		return
+	}
+	s.NotifyUpdate(updated.OrganizationID, "security_scan_updated", &updated.ProjectID)
+	writeJSON(w, http.StatusOK, map[string]any{"id": updated.ID, "status": updated.Status})
+}
+
+func (s *Server) handleWorkerSecurityScanStatus(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusNotFound, "Security scan not found")
+		return
+	}
+	row, err := s.store.Queries.GetSecurityScanRunStatus(r.Context(), id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "Security scan not found")
+		return
+	}
+	if err != nil {
+		s.logger.Error("worker security scan status", "scanId", id, "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to get security scan status")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"id": row.ID, "status": row.Status})
+}
+
+func (s *Server) handleWorkerSubmitSecurityScanReport(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusNotFound, "Security scan not found")
+		return
+	}
+
+	defer r.Body.Close()
+	limited := http.MaxBytesReader(w, r.Body, maxIngestBodyBytes)
+	body, err := io.ReadAll(limited)
+	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeError(w, http.StatusRequestEntityTooLarge, "Payload exceeds the 25 MiB limit")
+			return
+		}
+		writeError(w, http.StatusBadRequest, "Failed to read request body")
+		return
+	}
+
+	var logTail *string
+	if h := r.Header.Get("X-Warden-Log-Tail"); h != "" {
+		logTail = &h
+	}
+
+	result, err := s.secscan.CompleteScanWithSARIF(r.Context(), id, body, logTail)
+	if errors.Is(err, secscan.ErrScanNotFound) {
+		writeError(w, http.StatusNotFound, "Security scan not found")
+		return
+	}
+	if errors.Is(err, secscan.ErrScanNotActive) {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	if err != nil {
+		if strings.Contains(err.Error(), "SARIF") {
+			writeError(w, http.StatusUnprocessableEntity, err.Error())
+			return
+		}
+		s.logger.Error("worker submit security scan report", "scanId", id, "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to ingest security scan report")
+		return
+	}
+
+	row, _ := s.store.Queries.GetSecurityScanRunByID(r.Context(), id)
+	s.NotifyUpdate(row.OrganizationID, "security_scan_completed", &row.ProjectID)
+	writeJSON(w, http.StatusOK, map[string]any{"scan": result})
 }
