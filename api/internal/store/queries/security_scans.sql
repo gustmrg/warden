@@ -1,0 +1,176 @@
+-- name: CreateSecurityScanRun :one
+INSERT INTO security_scan_run (
+    organization_id, project_id, triggered_by_user_id, source, tool_name, tool_version,
+    status, commit_sha, summary, error_message,
+    findings_total, findings_new, findings_resolved, started_at, finished_at
+)
+VALUES (
+    $1, $2, $3, $4, $5, $6,
+    $7, $8, $9, $10,
+    $11, $12, $13, $14, $15
+)
+RETURNING *;
+
+-- name: UpdateSecurityScanRunSummary :one
+UPDATE security_scan_run
+SET status = $2,
+    summary = $3,
+    error_message = $4,
+    findings_total = $5,
+    findings_new = $6,
+    findings_resolved = $7,
+    finished_at = $8,
+    updated_at = now()
+WHERE id = $1
+RETURNING *;
+
+-- name: GetSecurityScanRunByID :one
+SELECT
+    r.*,
+    p.name AS project_name
+FROM security_scan_run r
+INNER JOIN project p ON p.id = r.project_id
+WHERE r.id = $1
+LIMIT 1;
+
+-- name: ListSecurityScanRuns :many
+SELECT
+    r.*,
+    p.name AS project_name
+FROM security_scan_run r
+INNER JOIN project p ON p.id = r.project_id
+WHERE (sqlc.narg(project_id)::uuid IS NULL OR r.project_id = sqlc.narg(project_id))
+  AND (sqlc.narg(source)::security_scan_source IS NULL OR r.source = sqlc.narg(source))
+  AND (sqlc.narg(status)::security_scan_status IS NULL OR r.status = sqlc.narg(status))
+ORDER BY r.created_at DESC
+LIMIT 200;
+
+-- name: ListSecurityFindingsByProjectAndTool :many
+SELECT *
+FROM security_finding
+WHERE project_id = $1
+  AND source = $2
+  AND tool_name = $3;
+
+-- name: GetSecurityFindingByProjectFingerprint :one
+SELECT *
+FROM security_finding
+WHERE project_id = $1
+  AND fingerprint = $2
+LIMIT 1;
+
+-- name: CreateSecurityFinding :one
+INSERT INTO security_finding (
+    organization_id, project_id, last_scan_run_id, source, tool_name, category,
+    fingerprint, rule_id, title, description, severity, cwe_id, owasp_category,
+    location, method, evidence_redacted, remediation, status, first_seen_at, last_seen_at
+)
+VALUES (
+    $1, $2, $3, $4, $5, $6,
+    $7, $8, $9, $10, $11, $12, $13,
+    $14, $15, $16, $17, 'open', $18, $18
+)
+RETURNING *;
+
+-- name: UpdateSecurityFindingObservation :one
+UPDATE security_finding
+SET last_scan_run_id = $2,
+    category = $3,
+    rule_id = $4,
+    title = $5,
+    description = $6,
+    severity = $7,
+    cwe_id = $8,
+    owasp_category = $9,
+    location = $10,
+    method = $11,
+    evidence_redacted = $12,
+    remediation = $13,
+    status = $14,
+    last_seen_at = $15,
+    resolved_at = $16,
+    accepted_expires_at = $17
+WHERE id = $1
+RETURNING *;
+
+-- name: ResolveSecurityFinding :exec
+UPDATE security_finding
+SET status = 'resolved',
+    resolved_at = $2
+WHERE id = $1;
+
+-- name: GetSecurityFindingByID :one
+SELECT *
+FROM security_finding
+WHERE id = $1
+LIMIT 1;
+
+-- name: GetSecurityFindingDetailByID :one
+SELECT
+    f.*,
+    p.name AS project_name
+FROM security_finding f
+INNER JOIN project p ON p.id = f.project_id
+WHERE f.id = $1
+LIMIT 1;
+
+-- name: ListSecurityFindingsEnriched :many
+SELECT
+    f.*,
+    p.name AS project_name
+FROM security_finding f
+INNER JOIN project p ON p.id = f.project_id
+WHERE (sqlc.narg(project_id)::uuid IS NULL OR f.project_id = sqlc.narg(project_id))
+  AND (sqlc.narg(status)::finding_status IS NULL OR f.status = sqlc.narg(status))
+  AND (sqlc.narg(severity)::severity IS NULL OR f.severity = sqlc.narg(severity))
+  AND (sqlc.narg(category)::security_finding_category IS NULL OR f.category = sqlc.narg(category))
+  AND (sqlc.narg(source)::security_scan_source IS NULL OR f.source = sqlc.narg(source))
+  AND (
+      sqlc.narg(search)::text IS NULL
+      OR lower(f.rule_id || ' ' || f.title || ' ' || f.location || ' ' || f.tool_name || ' ' || p.name || ' ' || COALESCE(f.cwe_id, ''))
+         LIKE '%' || lower(sqlc.narg(search)) || '%'
+  )
+ORDER BY
+    CASE f.severity
+        WHEN 'critical' THEN 1
+        WHEN 'high' THEN 2
+        WHEN 'medium' THEN 3
+        WHEN 'low' THEN 4
+        ELSE 5
+    END ASC,
+    f.last_seen_at DESC
+LIMIT 500;
+
+-- name: UpdateSecurityFindingTriage :one
+UPDATE security_finding
+SET status = $2,
+    justification = $3,
+    accepted_expires_at = $4,
+    decided_by = $5,
+    resolved_at = CASE WHEN $2 = 'open' THEN NULL ELSE resolved_at END
+WHERE id = $1
+RETURNING *;
+
+-- name: UpdateSecurityFindingExternalIssue :one
+UPDATE security_finding
+SET external_issue_url = $2
+WHERE id = $1
+RETURNING *;
+
+-- name: CreateSecurityFindingEvent :exec
+INSERT INTO security_finding_event (
+    organization_id, finding_id, actor_user_id, event_type, from_status, to_status, note
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7);
+
+-- name: ListSecurityFindingEventsByFindingIDs :many
+SELECT id, organization_id, finding_id, actor_user_id, event_type, from_status, to_status, note, created_at
+FROM security_finding_event
+WHERE finding_id = ANY(sqlc.arg(finding_ids)::uuid[])
+ORDER BY created_at ASC;
+
+-- name: ListSecurityFindingEventsByFindingIDDesc :many
+SELECT id, organization_id, finding_id, actor_user_id, event_type, from_status, to_status, note, created_at
+FROM security_finding_event
+WHERE finding_id = $1
+ORDER BY created_at DESC;

@@ -405,6 +405,140 @@ func (ns NullRoleScopeType) Value() (driver.Value, error) {
 	return string(ns.RoleScopeType), nil
 }
 
+type SecurityFindingCategory string
+
+const (
+	SecurityFindingCategoryDast      SecurityFindingCategory = "dast"
+	SecurityFindingCategorySast      SecurityFindingCategory = "sast"
+	SecurityFindingCategorySecret    SecurityFindingCategory = "secret"
+	SecurityFindingCategoryMisconfig SecurityFindingCategory = "misconfig"
+	SecurityFindingCategoryPosture   SecurityFindingCategory = "posture"
+)
+
+func (e *SecurityFindingCategory) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = SecurityFindingCategory(s)
+	case string:
+		*e = SecurityFindingCategory(s)
+	default:
+		return fmt.Errorf("unsupported scan type for SecurityFindingCategory: %T", src)
+	}
+	return nil
+}
+
+type NullSecurityFindingCategory struct {
+	SecurityFindingCategory SecurityFindingCategory `json:"security_finding_category"`
+	Valid                   bool                    `json:"valid"` // Valid is true if SecurityFindingCategory is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullSecurityFindingCategory) Scan(value interface{}) error {
+	if value == nil {
+		ns.SecurityFindingCategory, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.SecurityFindingCategory.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullSecurityFindingCategory) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.SecurityFindingCategory), nil
+}
+
+type SecurityScanSource string
+
+const (
+	SecurityScanSourceSarif       SecurityScanSource = "sarif"
+	SecurityScanSourceHttpTls     SecurityScanSource = "http_tls"
+	SecurityScanSourceZapBaseline SecurityScanSource = "zap_baseline"
+	SecurityScanSourceZapApi      SecurityScanSource = "zap_api"
+)
+
+func (e *SecurityScanSource) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = SecurityScanSource(s)
+	case string:
+		*e = SecurityScanSource(s)
+	default:
+		return fmt.Errorf("unsupported scan type for SecurityScanSource: %T", src)
+	}
+	return nil
+}
+
+type NullSecurityScanSource struct {
+	SecurityScanSource SecurityScanSource `json:"security_scan_source"`
+	Valid              bool               `json:"valid"` // Valid is true if SecurityScanSource is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullSecurityScanSource) Scan(value interface{}) error {
+	if value == nil {
+		ns.SecurityScanSource, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.SecurityScanSource.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullSecurityScanSource) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.SecurityScanSource), nil
+}
+
+type SecurityScanStatus string
+
+const (
+	SecurityScanStatusQueued    SecurityScanStatus = "queued"
+	SecurityScanStatusRunning   SecurityScanStatus = "running"
+	SecurityScanStatusSucceeded SecurityScanStatus = "succeeded"
+	SecurityScanStatusFailed    SecurityScanStatus = "failed"
+	SecurityScanStatusCancelled SecurityScanStatus = "cancelled"
+)
+
+func (e *SecurityScanStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = SecurityScanStatus(s)
+	case string:
+		*e = SecurityScanStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for SecurityScanStatus: %T", src)
+	}
+	return nil
+}
+
+type NullSecurityScanStatus struct {
+	SecurityScanStatus SecurityScanStatus `json:"security_scan_status"`
+	Valid              bool               `json:"valid"` // Valid is true if SecurityScanStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullSecurityScanStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.SecurityScanStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.SecurityScanStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullSecurityScanStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.SecurityScanStatus), nil
+}
+
 type Severity string
 
 const (
@@ -738,6 +872,68 @@ type RoleAssignment struct {
 	ScopeType      RoleScopeType `json:"scope_type"`
 	ScopeID        uuid.UUID     `json:"scope_id"`
 	CreatedAt      time.Time     `json:"created_at"`
+}
+
+type SecurityFinding struct {
+	ID                uuid.UUID               `json:"id"`
+	OrganizationID    uuid.UUID               `json:"organization_id"`
+	ProjectID         uuid.UUID               `json:"project_id"`
+	LastScanRunID     *uuid.UUID              `json:"last_scan_run_id"`
+	Source            SecurityScanSource      `json:"source"`
+	ToolName          string                  `json:"tool_name"`
+	Category          SecurityFindingCategory `json:"category"`
+	Fingerprint       string                  `json:"fingerprint"`
+	RuleID            string                  `json:"rule_id"`
+	Title             string                  `json:"title"`
+	Description       string                  `json:"description"`
+	Severity          Severity                `json:"severity"`
+	CweID             *string                 `json:"cwe_id"`
+	OwaspCategory     *string                 `json:"owasp_category"`
+	Location          string                  `json:"location"`
+	Method            *string                 `json:"method"`
+	EvidenceRedacted  *string                 `json:"evidence_redacted"`
+	Remediation       *string                 `json:"remediation"`
+	Status            FindingStatus           `json:"status"`
+	FirstSeenAt       time.Time               `json:"first_seen_at"`
+	LastSeenAt        time.Time               `json:"last_seen_at"`
+	ResolvedAt        *time.Time              `json:"resolved_at"`
+	AcceptedExpiresAt *time.Time              `json:"accepted_expires_at"`
+	DecidedBy         *string                 `json:"decided_by"`
+	Justification     *string                 `json:"justification"`
+	ExternalIssueUrl  *string                 `json:"external_issue_url"`
+}
+
+type SecurityFindingEvent struct {
+	ID             uuid.UUID      `json:"id"`
+	OrganizationID uuid.UUID      `json:"organization_id"`
+	FindingID      uuid.UUID      `json:"finding_id"`
+	ActorUserID    *uuid.UUID     `json:"actor_user_id"`
+	EventType      string         `json:"event_type"`
+	FromStatus     *FindingStatus `json:"from_status"`
+	ToStatus       *FindingStatus `json:"to_status"`
+	Note           *string        `json:"note"`
+	CreatedAt      time.Time      `json:"created_at"`
+}
+
+type SecurityScanRun struct {
+	ID                uuid.UUID          `json:"id"`
+	OrganizationID    uuid.UUID          `json:"organization_id"`
+	ProjectID         uuid.UUID          `json:"project_id"`
+	TriggeredByUserID *uuid.UUID         `json:"triggered_by_user_id"`
+	Source            SecurityScanSource `json:"source"`
+	ToolName          string             `json:"tool_name"`
+	ToolVersion       string             `json:"tool_version"`
+	Status            SecurityScanStatus `json:"status"`
+	CommitSha         *string            `json:"commit_sha"`
+	Summary           *string            `json:"summary"`
+	ErrorMessage      *string            `json:"error_message"`
+	FindingsTotal     int32              `json:"findings_total"`
+	FindingsNew       int32              `json:"findings_new"`
+	FindingsResolved  int32              `json:"findings_resolved"`
+	StartedAt         *time.Time         `json:"started_at"`
+	FinishedAt        *time.Time         `json:"finished_at"`
+	CreatedAt         time.Time          `json:"created_at"`
+	UpdatedAt         time.Time          `json:"updated_at"`
 }
 
 type Snapshot struct {

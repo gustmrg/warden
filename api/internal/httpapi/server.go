@@ -14,6 +14,7 @@ import (
 	"warden/api/internal/ingest"
 	"warden/api/internal/pull"
 	"warden/api/internal/remediation"
+	"warden/api/internal/secscan"
 	"warden/api/internal/store"
 )
 
@@ -30,6 +31,7 @@ type Server struct {
 	pull        *pull.Service
 	alerts      *alerts.Service
 	remediation *remediation.Service
+	secscan     *secscan.Service
 	githubApps  *githubapp.Client
 	workerToken string
 	events      *eventBroker
@@ -66,6 +68,7 @@ func NewServer(
 		pull:        pullSvc,
 		alerts:      alertSvc,
 		remediation: remediationSvc,
+		secscan:     secscan.NewService(st),
 		githubApps:  githubApps,
 		workerToken: workerToken,
 		events:      newEventBroker(),
@@ -92,6 +95,7 @@ func (s *Server) Handler() http.Handler {
 
 	// CI ingest (authenticated with a project ingest_token)
 	mux.HandleFunc("POST /api/v1/ingest", s.handleIngest)
+	mux.HandleFunc("POST /api/v1/ingest/sarif", s.handleIngestSARIF)
 
 	// Session / personal tokens
 	mux.HandleFunc("GET /api/v1/auth/me", s.requireAuth(s.handleAuthMe))
@@ -124,6 +128,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/findings", s.requireAuth(s.handleListFindings))
 	mux.HandleFunc("GET /api/v1/findings/{id}", s.requireAuth(s.handleGetFinding))
 	mux.HandleFunc("PATCH /api/v1/findings/{id}", s.requireAuth(s.handlePatchFinding))
+
+	// Security scans & findings (SARIF / posture / DAST)
+	mux.HandleFunc("GET /api/v1/security-scans", s.requireAuth(s.handleListSecurityScans))
+	mux.HandleFunc("GET /api/v1/security-scans/{id}", s.requireAuth(s.handleGetSecurityScan))
+	mux.HandleFunc("GET /api/v1/security-findings", s.requireAuth(s.handleListSecurityFindings))
+	mux.HandleFunc("GET /api/v1/security-findings/{id}", s.requireAuth(s.handleGetSecurityFinding))
+	mux.HandleFunc("PATCH /api/v1/security-findings/{id}", s.requireAuth(s.handlePatchSecurityFinding))
 
 	// Sync / Sources / Live events
 	mux.HandleFunc("GET /api/v1/reports/summary", s.requireAuth(s.handleReportSummary))
