@@ -18,7 +18,7 @@ During local development, Vite proxies `/api` requests to `http://localhost:3001
 
 The dashboard connects to the local Warden API ([src/lib/api.ts](src/lib/api.ts)) for core pilot workflows:
 
-- **Live API data**: projects, dependency inventories, ingest token management, prioritized vulnerability queue, finding triage (`accepted`, `not_applicable`, reopen) with audit history, and vulnerability source sync status.
+- **Live API data**: projects, dependency inventories, ingest token management, prioritized vulnerability queue, finding triage (`accepted`, `not_applicable`, reopen) with audit history, vulnerability source sync status, and opt-in **Security scans** (SARIF findings, HTTP/TLS posture audits, OWASP ZAP scan runs, and **Project → Settings → Security targets (optional)**).
 - **Authentication**: `/login` offers Google SSO and, when the API runs with `AUTH_DEV_LOGIN=true` (the default in `api/.env.example`), an email-only **Dev login**. The session lives in an HttpOnly cookie; [src/providers/session.tsx](src/providers/session.tsx) loads the user from `/api/v1/auth/me`. Role checks in [src/lib/domain.ts](src/lib/domain.ts) only shape the UI; the API enforces RBAC.
 - **Reports**: **Reports** (maintainers and admins) reads `/api/v1/reports/summary` and downloads CSV/PDF from `/api/v1/reports/export`. The API computes every metric, so the page and the exports always match.
 - **Unrouted pages**: the secrets page has no backend yet. It stays in `src/pages/` with mock data from `src/mocks/data.ts` and `simulateAction()` from [src/lib/simulate.ts](src/lib/simulate.ts), but is not routed.

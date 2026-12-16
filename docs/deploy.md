@@ -57,7 +57,8 @@ Edit `.env`:
 | `WARDEN_PORT` | No | Loopback port the API is published on (default `3001`). Change it if another service already uses `3001` on the host. |
 | `SCAN_INTERVAL_HOURS` | No | Interval of the scheduled cycle (default `12`). The first cycle runs at startup. Each cycle collects every pull-mode project and then re-evaluates all projects against the vulnerability sources, even if pull collection or a single project fails. `0` disables the scheduler. |
 | `GITHUB_TOKEN` | No | Default read-only token for pull mode on private GitHub repositories when a project has no reusable Git credential assigned. See [connecting-repositories.md](connecting-repositories.md#pull-mode). |
-| `WARDEN_WORKER_TOKEN` | For remediation worker | Bearer token used by a host-side `warden worker` process to claim and report automated agent PR jobs (optional if using an admin personal API token with `write` scope). |
+| `WARDEN_WORKER_TOKEN` | For remediation & ZAP worker | Bearer token used by a host-side `warden worker` process to claim and report automated agent PR jobs and OWASP ZAP scans (optional if using an admin personal API token with `write` scope). |
+| `SECURITY_SCAN_ALLOW_PRIVATE_TARGETS` | No | Set to `true` only if passive HTTP/TLS audits need to reach private network or tailnet targets. Defaults to `false` to block private, loopback, and cloud metadata IPs. |
 | `ENCRYPTION_KEY` | For alerts and Git credentials | AES-256 key (32 bytes, base64) that encrypts alert channel webhooks and reusable Git credentials in the database. Required before adding channels on **Alerts** or credentials on **Integrations → Git credentials**. Generate with `openssl rand -base64 32` and back it up: changing or losing it makes saved secrets unreadable. |
 | `NVD_API_KEY` | No | Raises the NVD rate limit used when OSV has no CVSS score. |
 | `AUTH_DEV_LOGIN` | Never here | Email-only sign-in for local development. Leave it unset on a server. Warden refuses to start with it when `PUBLIC_WEB_URL` is not a localhost address. |
@@ -143,6 +144,14 @@ The prompt asks the agent to write a `.warden-report.json` file at the repositor
 Sometimes the right outcome is no change, for example when the vulnerable code path is not reachable. When the agent leaves the repository unchanged and its report lists every package without marking any as `fixed`, the run ends as **No changes needed** and opens no pull request. The run's **Agent summary** keeps the report summary and each package's note. A run with no changes and no valid report, or with a report that claims a fix, still fails.
 
 A project-wide run (**Projects → Fix**, or **Project → Vulnerabilities → Fix all with agent**) fixes every open finding of the project in one pull request. While it is active, Warden rejects new finding or package runs for that project, and the other way around. The Trivy lockfile check runs only for finding and package runs.
+
+### OWASP ZAP Baseline & API scans on the worker
+
+The same `warden worker` process also polls `/api/v1/worker/scans/claim` and runs queued **OWASP ZAP Baseline** and **OWASP ZAP API** scans inside ephemeral, resource-limited Docker containers (`ghcr.io/zaproxy/zaproxy:stable`, override with `--zap-image`, or disable with `--enable-zap-scans=false`).
+
+- Domain ownership must be verified under **Project → Settings → Security targets (optional)** via DNS TXT or `/.well-known/warden-verify.txt` before queueing any ZAP scan.
+- **OWASP ZAP API** scans require an OpenAPI spec URL and are restricted to `staging` targets.
+- Reports are converted to SARIF 2.1.0 and reconciled through the same security findings pipeline as CI SARIF uploads (`POST /api/v1/ingest/sarif`).
 
 ## Backups
 

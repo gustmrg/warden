@@ -43,6 +43,7 @@ Instead of flooding teams with unranked alerts, Warden separates inventory colle
 - **Authentication & RBAC**: Google SSO (OIDC) with organization, group, and project roles (`admin`, `maintainer`, `reader`), email invites, and personal API tokens. An optional email-only dev login covers local development and evaluation.
 - **Private package protection**: configure per-project prefix patterns (e.g., `@company/*`) so internal package names are never sent to external vulnerability APIs.
 - **Scheduled re-evaluation & Discord alerts**: periodic background re-evaluation of saved inventories and **Discord** webhook alerts routed per channel and per project (organization default rules, overridden by project rules; onboarding summary + new findings filtered by severity, KEV, and dev/prod), with persisted delivery history and retries. Webhook URLs and reusable Git credentials are encrypted at rest (AES-256-GCM).
+- **Opt-in application security scans (SARIF, HTTP/TLS posture & OWASP ZAP)**: projects stay dependency-only by default. Opt in per project by pushing SARIF 2.1.0 reports (`POST /api/v1/ingest/sarif`) from CI, or by adding HTTP/API targets under **Project → Settings → Security targets (optional)** to run SSRF-protected passive HTTP/TLS audits or worker-executed OWASP ZAP Baseline and OpenAPI scans (domain ownership verification required for ZAP; API scans restricted to staging targets). Inspect and triage findings under **Security scans** or **Project → Security**.
 
 ---
 
@@ -160,6 +161,7 @@ The dashboard runs at `http://localhost:5173` (sign in with any email under **De
 | `BOOTSTRAP_ADMIN_EMAIL` | No | — | Email promoted to admin on first sign-in. When unset, the first account to sign in on an empty database becomes admin |
 | `AUTH_ALLOWED_DOMAINS` | No | — | Comma-separated email domains that may sign in without an invite, as readers |
 | `SESSION_TTL_HOURS` | No | `168` | Web session lifetime in hours |
+| `SECURITY_SCAN_ALLOW_PRIVATE_TARGETS` | No | `false` | Allow passive HTTP/TLS audits and target verification to connect to private/loopback IPs (disabled by default for SSRF protection) |
 | `WEB_DIST_DIR` | No | — | Path to the dashboard build (`web/dist`); when set, the API also serves the SPA (set automatically in the Docker image) |
 
 ---
@@ -287,6 +289,13 @@ Except for `/health`, `/api/v1/auth/*` and `/api/v1/ingest`, every endpoint requ
 | `DELETE` | `/api/v1/projects/:id/tokens/:tokenId` | Revoke an ingest token |
 | `POST` | `/api/v1/projects/:id/collect` | Collect a `pull` project immediately (clone + Trivy + ingest) |
 | `POST` | `/api/v1/ingest` | Upload a CycloneDX or Trivy JSON inventory (project token as Bearer) |
+| `POST` | `/api/v1/ingest/sarif` | Upload a SARIF 2.1.0 security report (project token as Bearer; optional `?category=`) |
+| `GET` `POST` `PATCH` `DELETE` | `/api/v1/projects/:id/targets` | Manage optional HTTP/API security targets per project |
+| `POST` | `/api/v1/projects/:id/targets/:targetId/verify` | Verify domain ownership via DNS TXT (`_warden-verify.<host>`) or `/.well-known/warden-verify.txt` |
+| `POST` | `/api/v1/projects/:id/targets/:targetId/scan` | Run a passive HTTP/TLS audit or queue an OWASP ZAP Baseline/API scan |
+| `GET` | `/api/v1/security-scans` | List security scan runs (plus `GET /:id` and `POST /:id/cancel`) |
+| `GET` `PATCH` | `/api/v1/security-findings` | List, inspect (`GET /:id`), and triage (`PATCH /:id`) security findings |
+| `POST` `PATCH` `GET` | `/api/v1/worker/scans/*` | Worker queue endpoints for OWASP ZAP scans (`claim`, `/:id`, `/:id/status`, `/:id/report`) |
 | `GET` | `/api/v1/findings` | List prioritized findings (filter by `projectId`, `status`, `severity`, `isDev`, `inKev`, `search`) |
 | `GET` | `/api/v1/findings/:id` | Get finding details and audit trail |
 | `PATCH` | `/api/v1/findings/:id` | Triage a finding (`accepted`, `not_applicable`, or reopen to `open`) |

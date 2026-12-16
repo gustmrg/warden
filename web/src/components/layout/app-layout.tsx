@@ -8,6 +8,7 @@ import {
   FolderIcon,
   KeyRoundIcon,
   ListOrderedIcon,
+  ShieldAlertIcon,
   UsersIcon,
   type LucideIcon,
 } from 'lucide-react'
@@ -53,6 +54,7 @@ export function AppLayout() {
   const monitoring: NavItem[] = [
     { to: '/projects', label: 'Projects', icon: FolderIcon },
     { to: '/vulnerabilities', label: 'Vulnerabilities', icon: ListOrderedIcon, badge: openCount ? <NavCount value={openCount} /> : null, alsoActiveOn: '/vulnerabilities' },
+    { to: '/security-scans', label: 'Security scans', icon: ShieldAlertIcon, alsoActiveOn: '/security-scans' },
     { to: '/agent-runs', label: 'Agent runs', icon: BotIcon, badge: activeRemediationCount ? <NavCount value={activeRemediationCount} /> : null, alsoActiveOn: '/agent-runs' },
     ...(isMaintainerSomewhere(me) ? [{ to: '/reports', label: 'Reports', icon: ChartColumnIcon }] : []),
   ]

@@ -24,9 +24,11 @@ import (
 	"warden/api/internal/githubapp"
 	"warden/api/internal/httpapi"
 	"warden/api/internal/ingest"
+	"warden/api/internal/posture"
 	"warden/api/internal/pull"
 	"warden/api/internal/remediation"
 	"warden/api/internal/scheduler"
+	"warden/api/internal/secscan"
 	"warden/api/internal/sources"
 	"warden/api/internal/store"
 	"warden/api/internal/worker"
@@ -67,6 +69,8 @@ func runWorker(logger *slog.Logger, args []string) error {
 	pollInterval := fs.Duration("poll-interval", 5*time.Second, "Polling interval when queue is empty")
 	keepFailed := fs.Bool("keep-failed-workspaces", false, "Retain worktree directory when a remediation run fails")
 	verifyTrivy := fs.Bool("verify-trivy", true, "Run trivy fs after agent edits when trivy is installed")
+	enableZAP := fs.Bool("enable-zap-scans", true, "Claim and run queued OWASP ZAP Baseline/API scans using Docker")
+	zapImage := fs.String("zap-image", worker.DefaultZAPImage, "Docker image used for OWASP ZAP Baseline and API scans")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -85,8 +89,17 @@ func runWorker(logger *slog.Logger, args []string) error {
 	defer stop()
 
 	httpClient := &http.Client{Timeout: 30 * time.Second}
+	apiClient := worker.NewHTTPClient(*apiURL, *token, httpClient)
+	var scanRunner *worker.ScanRunner
+	if *enableZAP {
+		scanRunner = &worker.ScanRunner{
+			Client:   apiClient,
+			Executor: &worker.DockerZAPExecutor{Image: *zapImage},
+			Logger:   logger,
+		}
+	}
 	runner := &worker.Runner{
-		Client:               worker.NewHTTPClient(*apiURL, *token, httpClient),
+		Client:               apiClient,
 		Git:                  &worker.ExecGitOps{},
 		CLI:                  &worker.ExecCLIRunner{},
 		PRs:                  worker.NewGitHubPRCreator(httpClient),
@@ -94,6 +107,7 @@ func runWorker(logger *slog.Logger, args []string) error {
 		PollInterval:         *pollInterval,
 		KeepFailedWorkspaces: *keepFailed,
 		VerifyWithTrivy:      *verifyTrivy,
+		Scans:                scanRunner,
 		Logger:               logger,
 	}
 	return runner.Run(ctx)
@@ -154,7 +168,11 @@ func run(logger *slog.Logger) error {
 		logger.Warn("AUTH_DEV_LOGIN is enabled: anyone who can reach this server can sign in by typing an email. Use it only for local development or evaluation.")
 	}
 
+	secscanSvc := secscan.NewService(st)
+	postureSvc := posture.NewService(st, secscanSvc, secrets, cfg.SecurityScanAllowPrivateTargets, logger)
+
 	apiServer := httpapi.NewServer(st, secrets, authSvc, ingestSvc, evalSvc, pullSvc, alertSvc, remediationSvc, githubApps, cfg.WorkerToken, cfg.WebDistDir, logger)
+	apiServer.SetPostureService(postureSvc)
 
 	schedulerDone := make(chan struct{})
 	if cfg.ScanIntervalHours > 0 {
@@ -165,6 +183,7 @@ func run(logger *slog.Logger) error {
 			time.Duration(cfg.ScanIntervalHours*float64(time.Hour)),
 			logger,
 		)
+		sched.SetPostureScanner(postureSvc)
 		go func() {
 			defer close(schedulerDone)
 			sched.Run(ctx)

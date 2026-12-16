@@ -13,23 +13,24 @@ import (
 )
 
 type Config struct {
-	Port                int
-	Host                string
-	DatabaseURL         string
-	ScanIntervalHours   float64
-	NVDAPIKey           string
-	EncryptionKey       []byte
-	PublicWebURL        string
-	GitHubToken         string
-	WorkerToken         string
-	WebDistDir          string
-	GoogleClientID      string
-	GoogleClientSecret  string
-	AuthCallbackURL     string
-	BootstrapAdminEmail string
-	AuthAllowedDomains  []string
-	SessionTTLHours     int
-	AuthDevLogin        bool
+	Port                            int
+	Host                            string
+	DatabaseURL                     string
+	ScanIntervalHours               float64
+	NVDAPIKey                       string
+	EncryptionKey                   []byte
+	PublicWebURL                    string
+	GitHubToken                     string
+	WorkerToken                     string
+	WebDistDir                      string
+	GoogleClientID                  string
+	GoogleClientSecret              string
+	AuthCallbackURL                 string
+	BootstrapAdminEmail             string
+	AuthAllowedDomains              []string
+	SessionTTLHours                 int
+	AuthDevLogin                    bool
+	SecurityScanAllowPrivateTargets bool
 }
 
 func Load() (Config, error) {
@@ -163,6 +164,14 @@ func Load() (Config, error) {
 	}
 	if cfg.AuthDevLogin && cfg.PublicWebURL != "" && !isLoopbackURL(cfg.PublicWebURL) {
 		return Config{}, fmt.Errorf("AUTH_DEV_LOGIN only works when PUBLIC_WEB_URL is a localhost address (got %q); use Google SSO for shared deployments", cfg.PublicWebURL)
+	}
+
+	if v, ok := os.LookupEnv("SECURITY_SCAN_ALLOW_PRIVATE_TARGETS"); ok && strings.TrimSpace(v) != "" {
+		enabled, err := strconv.ParseBool(strings.TrimSpace(v))
+		if err != nil {
+			return Config{}, fmt.Errorf("invalid SECURITY_SCAN_ALLOW_PRIVATE_TARGETS: %q (use true or false)", v)
+		}
+		cfg.SecurityScanAllowPrivateTargets = enabled
 	}
 
 	return cfg, nil

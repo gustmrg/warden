@@ -10,6 +10,8 @@ import { MembersPage } from '@/pages/members-page'
 import { ProjectPage } from '@/pages/project/project-page'
 import { ProjectsPage } from '@/pages/projects-page'
 import { ReportsPage } from '@/pages/reports-page'
+import { SecurityFindingDetailPage } from '@/pages/security-finding-detail-page'
+import { SecurityScansPage } from '@/pages/security-scans-page'
 import { VulnerabilitiesPage } from '@/pages/vulnerabilities-page'
 import { SettingsPage } from '@/pages/settings-page'
 import { IntegrationsPage } from '@/pages/integrations-page'
@@ -44,6 +46,8 @@ export default function App() {
           <Route path="projects/:id/:tab?" element={<ProjectPage />} />
           <Route path="vulnerabilities" element={<VulnerabilitiesPage />} />
           <Route path="vulnerabilities/:id" element={<FindingPage />} />
+          <Route path="security-scans" element={<SecurityScansPage />} />
+          <Route path="security-scans/findings/:id" element={<SecurityFindingDetailPage />} />
           <Route path="agent-runs" element={<AgentRunsPage />} />
           <Route path="agent-runs/:id" element={<AgentRunDetailPage />} />
           <Route path="reports" element={<ReportsPage />} />
