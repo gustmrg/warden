@@ -147,7 +147,7 @@ SET status = $2,
     justification = $3,
     accepted_expires_at = $4,
     decided_by = $5,
-    resolved_at = CASE WHEN $2 = 'open' THEN NULL ELSE resolved_at END
+    resolved_at = CASE WHEN $2::finding_status = 'open' THEN NULL ELSE resolved_at END
 WHERE id = $1
 RETURNING *;
 

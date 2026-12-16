@@ -927,7 +927,7 @@ SET status = $2,
     justification = $3,
     accepted_expires_at = $4,
     decided_by = $5,
-    resolved_at = CASE WHEN $2 = 'open' THEN NULL ELSE resolved_at END
+    resolved_at = CASE WHEN $2::finding_status = 'open' THEN NULL ELSE resolved_at END
 WHERE id = $1
 RETURNING id, organization_id, project_id, last_scan_run_id, source, tool_name, category, fingerprint, rule_id, title, description, severity, cwe_id, owasp_category, location, method, evidence_redacted, remediation, status, first_seen_at, last_seen_at, resolved_at, accepted_expires_at, decided_by, justification, external_issue_url
 `
