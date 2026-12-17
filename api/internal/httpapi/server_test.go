@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -531,6 +532,46 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 	if me.User.ID != adminUser.ID.String() || len(me.User.Roles) != 1 || me.User.Roles[0].Role != "admin" {
 		t.Fatalf("unexpected dev session user: %+v", me.User)
 	}
+
+	// An active session close to expiry slides forward and the cookie is reissued; an expired one is refused
+	devSessionHash := crypto.HashToken(devSession.Value)
+	if _, err := st.Pool.Exec(ctx, `UPDATE user_session SET expires_at = now() + interval '10 minutes' WHERE token_hash = $1`, devSessionHash); err != nil {
+		t.Fatal(err)
+	}
+	meReq, _ = http.NewRequest(http.MethodGet, devTS.URL+"/api/v1/auth/me", nil)
+	meReq.AddCookie(devSession)
+	resp, err = http.DefaultClient.Do(meReq)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("me near session expiry failed: %v %v", resp, err)
+	}
+	resp.Body.Close()
+	var renewedCookie *http.Cookie
+	for _, c := range resp.Cookies() {
+		if c.Name == sessionCookieName {
+			renewedCookie = c
+		}
+	}
+	if renewedCookie == nil || renewedCookie.Value != devSession.Value || time.Until(renewedCookie.Expires) < auth.DefaultSessionTTL-time.Hour {
+		t.Fatalf("expected the session cookie to be reissued with a renewed expiry, got %+v", renewedCookie)
+	}
+	var storedExpiry time.Time
+	if err := st.Pool.QueryRow(ctx, `SELECT expires_at FROM user_session WHERE token_hash = $1`, devSessionHash).Scan(&storedExpiry); err != nil {
+		t.Fatal(err)
+	}
+	if time.Until(storedExpiry) < auth.DefaultSessionTTL-time.Hour {
+		t.Fatalf("expected the stored session expiry to slide forward, got %v", storedExpiry)
+	}
+
+	if _, err := st.Pool.Exec(ctx, `UPDATE user_session SET expires_at = now() - interval '1 second' WHERE token_hash = $1`, devSessionHash); err != nil {
+		t.Fatal(err)
+	}
+	meReq, _ = http.NewRequest(http.MethodGet, devTS.URL+"/api/v1/auth/me", nil)
+	meReq.AddCookie(devSession)
+	resp, err = http.DefaultClient.Do(meReq)
+	if err != nil || resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for an expired session, got %v %v", resp, err)
+	}
+	resp.Body.Close()
 
 	// 8. Reusable Git credentials CRUD, project linking, rotation, and delete guard
 	rawGitToken := "github_pat_11ABCDEFG_initialsecret1234"

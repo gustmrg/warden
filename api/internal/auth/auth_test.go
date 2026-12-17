@@ -2,6 +2,7 @@ package auth
 
 import (
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -64,5 +65,30 @@ func TestTokenScopes(t *testing.T) {
 	session := Principal{AuthMethod: "session"}
 	if !session.CanWriteToken() {
 		t.Fatal("session auth should allow write")
+	}
+}
+
+func TestRenewedExpiry(t *testing.T) {
+	ttl := 7 * 24 * time.Hour
+	svc := NewService(nil, Options{SessionTTL: ttl})
+	now := time.Date(2026, 12, 17, 2, 0, 0, 0, time.UTC)
+
+	cases := []struct {
+		name      string
+		createdAt time.Time
+		expiresAt time.Time
+		want      time.Time
+		renew     bool
+	}{
+		{"near expiry slides a full TTL", now.Add(-7 * 24 * time.Hour), now.Add(10 * time.Minute), now.Add(ttl), true},
+		{"renewed within the last hour is left alone", now.Add(-time.Hour), now.Add(ttl - 30*time.Minute), time.Time{}, false},
+		{"capped at the max lifetime", now.Add(-28 * 24 * time.Hour), now.Add(time.Hour), now.Add(-28 * 24 * time.Hour).Add(MaxSessionLifetime), true},
+		{"at the max lifetime it is not extended", now.Add(-MaxSessionLifetime + time.Hour), now.Add(time.Hour), time.Time{}, false},
+	}
+	for _, tc := range cases {
+		got, ok := svc.renewedExpiry(tc.createdAt, tc.expiresAt, now)
+		if ok != tc.renew || !got.Equal(tc.want) {
+			t.Errorf("%s: got (%v, %v), want (%v, %v)", tc.name, got, ok, tc.want, tc.renew)
+		}
 	}
 }

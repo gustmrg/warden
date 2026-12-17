@@ -95,7 +95,7 @@ VALUES ($1, $2, $3, $4)
 RETURNING id, user_id, token_hash, expires_at, created_at, last_seen_at, user_agent;
 
 -- name: GetValidUserSessionByHash :one
-SELECT s.id AS session_id, s.user_id, s.expires_at,
+SELECT s.id AS session_id, s.user_id, s.expires_at, s.created_at AS session_created_at,
        u.organization_id, u.email, u.name, u.avatar_url, u.created_at, u.last_login_at
 FROM user_session s
 INNER JOIN app_user u ON u.id = s.user_id
@@ -106,6 +106,11 @@ LIMIT 1;
 -- name: TouchUserSession :exec
 UPDATE user_session
 SET last_seen_at = now()
+WHERE id = $1;
+
+-- name: RenewUserSession :exec
+UPDATE user_session
+SET last_seen_at = now(), expires_at = $2
 WHERE id = $1;
 
 -- name: DeleteUserSessionByHash :exec
