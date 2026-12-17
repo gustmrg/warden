@@ -301,6 +301,8 @@ Except for `/health`, `/api/v1/auth/*` and `/api/v1/ingest`, every endpoint requ
 | `PATCH` | `/api/v1/findings/:id` | Triage a finding (`accepted`, `not_applicable`, or reopen to `open`) |
 | `GET` | `/api/v1/reports/summary` | Executive report for the projects you maintain (optional `groupId` for one client); requires `maintainer` or `admin` |
 | `GET` | `/api/v1/reports/export` | Download the executive report (`format=csv` or `pdf`, optional `groupId`) |
+| `GET` | `/api/v1/activity` | Changes to findings in projects you can read: new, reopened, KEV, EPSS spike, fix available, resolved (filter by `type`, `projectId`; paged with `cursor`, `limit`). Includes `unseenCount` since your last visit |
+| `POST` | `/api/v1/activity/seen` | Mark activity as seen (optional `until` timestamp) |
 | `GET` | `/api/v1/events` | Server-Sent Events stream for live dashboard updates |
 | `GET` | `/api/v1/sources` | View last sync timestamp for each vulnerability source |
 | `POST` | `/api/v1/sync` | Trigger an immediate re-evaluation across all projects |
