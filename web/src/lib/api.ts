@@ -40,6 +40,13 @@ import { formatDateTime } from '@/lib/dates'
 
 const API_BASE = ''
 
+let unauthorizedHandler: (() => void) | null = null
+
+/** Called when an authenticated request gets a 401, so the app can send the user back to sign in. */
+export function setUnauthorizedHandler(handler: (() => void) | null) {
+  unauthorizedHandler = handler
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     credentials: 'include',
@@ -54,6 +61,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 async function apiError(res: Response): Promise<Error> {
+  if (res.status === 401) unauthorizedHandler?.()
   const text = await res.text().catch(() => '')
   let detail = text || res.statusText
   try {

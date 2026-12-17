@@ -18,6 +18,7 @@ import {
   fetchRemediationsApi,
   linkFindingTicketApi,
   logoutApi,
+  setUnauthorizedHandler,
   triageFindingApi,
 } from '@/lib/api'
 import { isMaintainerSomewhere, setRuntimeCatalog, visibleProjects } from '@/lib/domain'
@@ -84,6 +85,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       active = false
     }
   }, [])
+
+  useEffect(() => {
+    if (!user) return
+    setUnauthorizedHandler(() => {
+      toast.info('Your session expired. Sign in again.', { id: 'session-expired' })
+      setUser(null)
+    })
+    return () => setUnauthorizedHandler(null)
+  }, [user])
 
   const refreshInFlight = useRef(false)
   const refreshQueued = useRef(false)
