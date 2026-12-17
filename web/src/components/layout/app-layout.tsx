@@ -11,6 +11,7 @@ import {
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
   ShieldAlertIcon,
+  SparklesIcon,
   UsersIcon,
   type LucideIcon,
 } from 'lucide-react'
@@ -43,7 +44,7 @@ interface NavItem {
 }
 
 export function AppLayout() {
-  const { me, myFindings, activeRemediationCount } = useSession()
+  const { me, myFindings, activeRemediationCount, unseenActivityCount } = useSession()
   const { pathname } = useLocation()
   const scrollRef = useRef<HTMLDivElement>(null)
   const [devLogin, setDevLogin] = useState(false)
@@ -79,6 +80,7 @@ export function AppLayout() {
   const monitoring: NavItem[] = [
     { to: '/projects', label: 'Projects', icon: FolderIcon },
     { to: '/vulnerabilities', label: 'Vulnerabilities', icon: ListOrderedIcon, count: openCount, alsoActiveOn: '/vulnerabilities' },
+    { to: '/whats-new', label: "What's new", icon: SparklesIcon, count: unseenActivityCount },
     { to: '/security-scans', label: 'Security scans', icon: ShieldAlertIcon, alsoActiveOn: '/security-scans' },
     { to: '/agent-runs', label: 'Agent runs', icon: BotIcon, count: activeRemediationCount, alsoActiveOn: '/agent-runs' },
     ...(isMaintainerSomewhere(me) ? [{ to: '/reports', label: 'Reports', icon: ChartColumnIcon }] : []),
