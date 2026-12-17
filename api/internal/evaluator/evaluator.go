@@ -595,6 +595,9 @@ func (s *Service) EvaluateProject(ctx context.Context, projectID uuid.UUID, opts
 					AdvisoryID:          match.adv.ID,
 					FirstSeenAt:         now,
 					DueAt:               dueAt,
+					KevSeen:             match.adv.InKev,
+					EpssBaseline:        match.adv.Epss,
+					FixedVersionSeen:    normalizeFixedVersion(match.fixedVersion),
 				})
 				if err != nil {
 					return err
@@ -642,6 +645,10 @@ func (s *Service) EvaluateProject(ctx context.Context, projectID uuid.UUID, opts
 					continue
 				}
 
+				status := existing.Status
+				// A finding that just came back gets a fresh baseline: its reopened event already
+				// tells the story, and stale baselines would replay old changes on top of it.
+				resetBaseline := false
 				switch {
 				case existing.Status == sqlc.FindingStatusResolved:
 					if err := q.UpdateFindingReopened(ctx, sqlc.UpdateFindingReopenedParams{
@@ -661,6 +668,7 @@ func (s *Service) EvaluateProject(ctx context.Context, projectID uuid.UUID, opts
 						return err
 					}
 					reopened++
+					status, resetBaseline = sqlc.FindingStatusOpen, true
 
 				case existing.Status == sqlc.FindingStatusAccepted &&
 					existing.AcceptedExpiresAt != nil &&
@@ -683,6 +691,7 @@ func (s *Service) EvaluateProject(ctx context.Context, projectID uuid.UUID, opts
 						return err
 					}
 					reopened++
+					status, resetBaseline = sqlc.FindingStatusOpen, true
 
 				case existing.PackageVersionID != match.packageVersionID:
 					if err := q.UpdateFindingPackageVersion(ctx, sqlc.UpdateFindingPackageVersionParams{
@@ -691,6 +700,11 @@ func (s *Service) EvaluateProject(ctx context.Context, projectID uuid.UUID, opts
 					}); err != nil {
 						return err
 					}
+				}
+
+				current := enrichmentBaseline{InKEV: match.adv.InKev, EPSS: match.adv.Epss, FixedVersion: match.fixedVersion}
+				if err := recordEnrichmentChanges(ctx, q, existing, status, resetBaseline, current); err != nil {
+					return err
 				}
 			}
 

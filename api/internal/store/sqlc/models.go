@@ -844,6 +844,9 @@ type Finding struct {
 	DecidedBy           *string       `json:"decided_by"`
 	Justification       *string       `json:"justification"`
 	ExternalIssueUrl    *string       `json:"external_issue_url"`
+	KevSeen             bool          `json:"kev_seen"`
+	EpssBaseline        *float32      `json:"epss_baseline"`
+	FixedVersionSeen    *string       `json:"fixed_version_seen"`
 }
 
 type FindingEvent struct {
@@ -856,6 +859,7 @@ type FindingEvent struct {
 	Note           *string        `json:"note"`
 	CreatedAt      time.Time      `json:"created_at"`
 	ActorUserID    *uuid.UUID     `json:"actor_user_id"`
+	Details        []byte         `json:"details"`
 }
 
 type GitCredential struct {

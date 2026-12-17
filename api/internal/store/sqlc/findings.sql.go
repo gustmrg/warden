@@ -46,9 +46,10 @@ func (q *Queries) CountFindingsByProject(ctx context.Context) ([]CountFindingsBy
 const createFinding = `-- name: CreateFinding :one
 INSERT INTO finding (
     organization_id, project_id, package_key, package_version_id,
-    canonical_advisory_id, advisory_id, status, first_seen_at, due_at
+    canonical_advisory_id, advisory_id, status, first_seen_at, due_at,
+    kev_seen, epss_baseline, fixed_version_seen
 )
-VALUES ($1, $2, $3, $4, $5, $6, 'open', $7, $8)
+VALUES ($1, $2, $3, $4, $5, $6, 'open', $7, $8, $9, $10, $11)
 RETURNING id
 `
 
@@ -61,6 +62,9 @@ type CreateFindingParams struct {
 	AdvisoryID          uuid.UUID  `json:"advisory_id"`
 	FirstSeenAt         time.Time  `json:"first_seen_at"`
 	DueAt               *time.Time `json:"due_at"`
+	KevSeen             bool       `json:"kev_seen"`
+	EpssBaseline        *float32   `json:"epss_baseline"`
+	FixedVersionSeen    *string    `json:"fixed_version_seen"`
 }
 
 func (q *Queries) CreateFinding(ctx context.Context, arg CreateFindingParams) (uuid.UUID, error) {
@@ -73,6 +77,9 @@ func (q *Queries) CreateFinding(ctx context.Context, arg CreateFindingParams) (u
 		arg.AdvisoryID,
 		arg.FirstSeenAt,
 		arg.DueAt,
+		arg.KevSeen,
+		arg.EpssBaseline,
+		arg.FixedVersionSeen,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -80,8 +87,8 @@ func (q *Queries) CreateFinding(ctx context.Context, arg CreateFindingParams) (u
 }
 
 const createFindingEvent = `-- name: CreateFindingEvent :exec
-INSERT INTO finding_event (organization_id, finding_id, actor_user_id, event_type, from_status, to_status, note)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO finding_event (organization_id, finding_id, actor_user_id, event_type, from_status, to_status, note, details)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 `
 
 type CreateFindingEventParams struct {
@@ -92,6 +99,7 @@ type CreateFindingEventParams struct {
 	FromStatus     *FindingStatus `json:"from_status"`
 	ToStatus       *FindingStatus `json:"to_status"`
 	Note           *string        `json:"note"`
+	Details        []byte         `json:"details"`
 }
 
 func (q *Queries) CreateFindingEvent(ctx context.Context, arg CreateFindingEventParams) error {
@@ -103,6 +111,7 @@ func (q *Queries) CreateFindingEvent(ctx context.Context, arg CreateFindingEvent
 		arg.FromStatus,
 		arg.ToStatus,
 		arg.Note,
+		arg.Details,
 	)
 	return err
 }
@@ -112,7 +121,8 @@ SELECT
     id, organization_id, project_id, package_key, package_version_id,
     canonical_advisory_id, advisory_id, status, first_seen_at,
     resolved_at, due_at, accepted_expires_at, decided_by,
-    justification, external_issue_url
+    justification, external_issue_url,
+    kev_seen, epss_baseline, fixed_version_seen
 FROM finding
 WHERE id = $1
 LIMIT 1
@@ -137,6 +147,9 @@ func (q *Queries) GetFindingByID(ctx context.Context, id uuid.UUID) (Finding, er
 		&i.DecidedBy,
 		&i.Justification,
 		&i.ExternalIssueUrl,
+		&i.KevSeen,
+		&i.EpssBaseline,
+		&i.FixedVersionSeen,
 	)
 	return i, err
 }
@@ -378,7 +391,8 @@ SELECT
     id, organization_id, project_id, package_key, package_version_id,
     canonical_advisory_id, advisory_id, status, first_seen_at,
     resolved_at, due_at, accepted_expires_at, decided_by,
-    justification, external_issue_url
+    justification, external_issue_url,
+    kev_seen, epss_baseline, fixed_version_seen
 FROM finding
 WHERE project_id = $1
 `
@@ -408,6 +422,9 @@ func (q *Queries) ListFindingsByProject(ctx context.Context, projectID uuid.UUID
 			&i.DecidedBy,
 			&i.Justification,
 			&i.ExternalIssueUrl,
+			&i.KevSeen,
+			&i.EpssBaseline,
+			&i.FixedVersionSeen,
 		); err != nil {
 			return nil, err
 		}
@@ -569,6 +586,29 @@ func (q *Queries) ListFindingsEnriched(ctx context.Context, arg ListFindingsEnri
 	return items, nil
 }
 
+const updateFindingChangeBaseline = `-- name: UpdateFindingChangeBaseline :exec
+UPDATE finding
+SET kev_seen = $2, epss_baseline = $3, fixed_version_seen = $4
+WHERE id = $1
+`
+
+type UpdateFindingChangeBaselineParams struct {
+	ID               uuid.UUID `json:"id"`
+	KevSeen          bool      `json:"kev_seen"`
+	EpssBaseline     *float32  `json:"epss_baseline"`
+	FixedVersionSeen *string   `json:"fixed_version_seen"`
+}
+
+func (q *Queries) UpdateFindingChangeBaseline(ctx context.Context, arg UpdateFindingChangeBaselineParams) error {
+	_, err := q.db.Exec(ctx, updateFindingChangeBaseline,
+		arg.ID,
+		arg.KevSeen,
+		arg.EpssBaseline,
+		arg.FixedVersionSeen,
+	)
+	return err
+}
+
 const updateFindingExternalIssue = `-- name: UpdateFindingExternalIssue :one
 UPDATE finding
 SET external_issue_url = $2
@@ -577,7 +617,8 @@ RETURNING
     id, organization_id, project_id, package_key, package_version_id,
     canonical_advisory_id, advisory_id, status, first_seen_at,
     resolved_at, due_at, accepted_expires_at, decided_by,
-    justification, external_issue_url
+    justification, external_issue_url,
+    kev_seen, epss_baseline, fixed_version_seen
 `
 
 type UpdateFindingExternalIssueParams struct {
@@ -604,6 +645,9 @@ func (q *Queries) UpdateFindingExternalIssue(ctx context.Context, arg UpdateFind
 		&i.DecidedBy,
 		&i.Justification,
 		&i.ExternalIssueUrl,
+		&i.KevSeen,
+		&i.EpssBaseline,
+		&i.FixedVersionSeen,
 	)
 	return i, err
 }
@@ -685,7 +729,8 @@ RETURNING
     id, organization_id, project_id, package_key, package_version_id,
     canonical_advisory_id, advisory_id, status, first_seen_at,
     resolved_at, due_at, accepted_expires_at, decided_by,
-    justification, external_issue_url
+    justification, external_issue_url,
+    kev_seen, epss_baseline, fixed_version_seen
 `
 
 type UpdateFindingTriageParams struct {
@@ -721,6 +766,9 @@ func (q *Queries) UpdateFindingTriage(ctx context.Context, arg UpdateFindingTria
 		&i.DecidedBy,
 		&i.Justification,
 		&i.ExternalIssueUrl,
+		&i.KevSeen,
+		&i.EpssBaseline,
+		&i.FixedVersionSeen,
 	)
 	return i, err
 }
