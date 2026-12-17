@@ -341,7 +341,6 @@ export function ProjectsPage() {
                 <Th>Client</Th>
                 <Th>Ecosystem</Th>
                 <Th>Collection</Th>
-                <Th numeric>Components</Th>
                 <Th>Vulnerabilities</Th>
                 <Th>Inventory</Th>
                 {hasQuickActions && <Th className="w-px" />}
@@ -380,14 +379,21 @@ export function ProjectsPage() {
   )
 }
 
-function Th({ children, numeric, className }: { children?: ReactNode; numeric?: boolean; className?: string }) {
+function Th({ children, className }: { children?: ReactNode; className?: string }) {
   return (
     <TableHead
-      className={`h-auto px-3.5 py-2.5 text-[11.5px] font-semibold tracking-wide text-muted-foreground uppercase ${numeric ? 'text-right' : ''} ${className ?? ''}`}
+      className={`h-auto px-3.5 py-2.5 text-[11.5px] font-semibold tracking-wide text-muted-foreground uppercase ${className ?? ''}`}
     >
       {children}
     </TableHead>
   )
+}
+
+function shortRepoRef(repoRef: string): string {
+  return repoRef
+    .replace(/^https?:\/\//, '')
+    .replace(/^github\.com\//, '')
+    .replace(/\.git$/, '')
 }
 
 const VISIBLE_ECOSYSTEMS = 2
@@ -447,25 +453,38 @@ function ProjectTableRow({
       className="cursor-pointer transition-colors hover:bg-hover"
     >
       <TableCell className="px-3.5 py-3">
-        <Link
-          to={`/projects/${p.id}`}
-          onClick={(e) => e.stopPropagation()}
-          className="font-semibold text-foreground hover:text-primary hover:underline"
-        >
-          {p.name}
-        </Link>
-        {p.repoRef && <div className="mt-0.5 font-mono text-[11.5px] text-muted-foreground">{p.repoRef}</div>}
+        <div className="max-w-60">
+          <Link
+            to={`/projects/${p.id}`}
+            onClick={(e) => e.stopPropagation()}
+            title={p.name}
+            className="block truncate font-semibold text-foreground hover:text-primary hover:underline"
+          >
+            {p.name}
+          </Link>
+          {p.repoRef && (
+            <div className="mt-0.5 truncate font-mono text-[11.5px] text-muted-foreground" title={p.repoRef}>
+              {shortRepoRef(p.repoRef)}
+            </div>
+          )}
+        </div>
       </TableCell>
-      <TableCell className="px-3.5 py-3 text-muted-foreground">{getGroup(p.group).name}</TableCell>
+      <TableCell className="px-3.5 py-3 text-muted-foreground">
+        <div className="max-w-40 truncate" title={getGroup(p.group).name}>
+          {getGroup(p.group).name}
+        </div>
+      </TableCell>
       <TableCell className="px-3.5 py-3">
         <EcosystemTags ecosystems={p.ecosystems ?? []} />
+        {p.componentsCount ? (
+          <div className="mt-1 text-[11.5px] text-muted-foreground tabular-nums">
+            {p.componentsCount} {p.componentsCount === 1 ? 'component' : 'components'}
+          </div>
+        ) : null}
       </TableCell>
       <TableCell className="px-3.5 py-3">
         <div className="font-medium">{p.mode === 'push' ? 'Push (CI)' : 'Pull'}</div>
         <div className="text-[11.5px] text-muted-foreground">every {p.interval}h</div>
-      </TableCell>
-      <TableCell className="px-3.5 py-3 text-right font-mono tabular-nums text-muted-foreground">
-        {p.componentsCount ? p.componentsCount : '—'}
       </TableCell>
       <TableCell className="px-3.5 py-3">
         <Chips>
