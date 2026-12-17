@@ -9,11 +9,12 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { UserAvatar } from '@/components/layout/user-avatar'
+import { cn } from '@/lib/utils'
 import { userScopeSummary } from '@/lib/domain'
 import { useAuth, useSession } from '@/providers/session'
 import { useTheme } from '@/providers/theme'
 
-export function UserMenu() {
+export function UserMenu({ collapsed = false }: { collapsed?: boolean }) {
   const { me } = useSession()
   const { logout } = useAuth()
   const { theme, toggleTheme } = useTheme()
@@ -22,16 +23,27 @@ export function UserMenu() {
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className="flex w-full items-center gap-2.5 rounded-md p-2 text-left transition-colors outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-hover">
+      <DropdownMenuTrigger
+        aria-label={collapsed ? `Account menu for ${me.name}` : undefined}
+        className={cn(
+          'flex w-full items-center gap-2.5 rounded-md p-2 text-left transition-colors outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-hover',
+          collapsed && 'md:justify-center md:px-0',
+        )}
+      >
         <UserAvatar initials={me.initials} role={meta.role} />
-        <div className="min-w-0 flex-1">
+        <div className={cn('min-w-0 flex-1', collapsed && 'md:hidden')}>
           <div className="truncate text-[13px] font-semibold">{me.name}</div>
           <div className="truncate text-xs text-muted-foreground">{meta.short}</div>
         </div>
-        <ChevronsUpDownIcon className="size-4 shrink-0 text-muted-foreground" />
+        <ChevronsUpDownIcon className={cn('size-4 shrink-0 text-muted-foreground', collapsed && 'md:hidden')} />
       </DropdownMenuTrigger>
 
-      <DropdownMenuContent side="top" align="start" sideOffset={6} className="w-(--radix-dropdown-menu-trigger-width) min-w-56">
+      <DropdownMenuContent
+        side={collapsed ? 'right' : 'top'}
+        align={collapsed ? 'end' : 'start'}
+        sideOffset={6}
+        className="w-(--radix-dropdown-menu-trigger-width) min-w-56"
+      >
         <DropdownMenuLabel className="font-normal">
           <div className="truncate text-[13px] font-semibold text-foreground">{me.name}</div>
           <div className="truncate text-xs text-muted-foreground">{me.email}</div>
