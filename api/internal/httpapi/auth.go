@@ -134,7 +134,11 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 			rawToken := strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
 			p, err = s.auth.AuthenticateAPIToken(ctx, rawToken)
 		} else if c, cerr := r.Cookie(sessionCookieName); cerr == nil && c.Value != "" {
-			p, err = s.auth.AuthenticateSession(ctx, c.Value)
+			var renewedUntil time.Time
+			p, renewedUntil, err = s.auth.AuthenticateSession(ctx, c.Value)
+			if err == nil && !renewedUntil.IsZero() {
+				setSessionCookie(w, r, c.Value, renewedUntil)
+			}
 		} else {
 			err = auth.ErrInvalidToken
 		}
@@ -310,6 +314,11 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, userID uui
 	if err != nil {
 		return err
 	}
+	setSessionCookie(w, r, rawSession, expiresAt)
+	return nil
+}
+
+func setSessionCookie(w http.ResponseWriter, r *http.Request, rawSession string, expiresAt time.Time) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookieName,
 		Value:    rawSession,
@@ -320,7 +329,6 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, userID uui
 		SameSite: http.SameSiteLaxMode,
 		Secure:   isHTTPSRequest(r),
 	})
-	return nil
 }
 
 func (s *Server) handleDevLogin(w http.ResponseWriter, r *http.Request) {

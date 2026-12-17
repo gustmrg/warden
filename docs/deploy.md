@@ -53,7 +53,7 @@ Edit `.env`:
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Yes | Google OAuth client. See [Sign-in](#sign-in). |
 | `BOOTSTRAP_ADMIN_EMAIL` | No | Email promoted to admin on first sign-in. When unset, the first account to sign in becomes admin. |
 | `AUTH_ALLOWED_DOMAINS` | No | Comma-separated email domains that may sign in without an invite, as readers. |
-| `SESSION_TTL_HOURS` | No | Web session lifetime in hours (default `168`). |
+| `SESSION_TTL_HOURS` | No | Hours a web session stays valid without use (default `168`). Each request renews it, up to 30 days after sign-in (or `SESSION_TTL_HOURS`, if longer). |
 | `WARDEN_PORT` | No | Loopback port the API is published on (default `3001`). Change it if another service already uses `3001` on the host. |
 | `SCAN_INTERVAL_HOURS` | No | Interval of the scheduled cycle (default `12`). The first cycle runs at startup. Each cycle collects every pull-mode project and then re-evaluates all projects against the vulnerability sources, even if pull collection or a single project fails. `0` disables the scheduler. |
 | `GITHUB_TOKEN` | No | Default read-only token for pull mode on private GitHub repositories when a project has no reusable Git credential assigned. See [connecting-repositories.md](connecting-repositories.md#pull-mode). |

@@ -160,7 +160,7 @@ The dashboard runs at `http://localhost:5173` (sign in with any email under **De
 | `AUTH_CALLBACK_URL` | No | `PUBLIC_WEB_URL` + `/api/v1/auth/google/callback` | Override for the Google redirect URI |
 | `BOOTSTRAP_ADMIN_EMAIL` | No | — | Email promoted to admin on first sign-in. When unset, the first account to sign in on an empty database becomes admin |
 | `AUTH_ALLOWED_DOMAINS` | No | — | Comma-separated email domains that may sign in without an invite, as readers |
-| `SESSION_TTL_HOURS` | No | `168` | Web session lifetime in hours |
+| `SESSION_TTL_HOURS` | No | `168` | Hours a web session stays valid without use. Each request renews it, up to 30 days after sign-in. |
 | `SECURITY_SCAN_ALLOW_PRIVATE_TARGETS` | No | `false` | Allow passive HTTP/TLS audits and target verification to connect to private/loopback IPs (disabled by default for SSRF protection) |
 | `WEB_DIST_DIR` | No | — | Path to the dashboard build (`web/dist`); when set, the API also serves the SPA (set automatically in the Docker image) |
 

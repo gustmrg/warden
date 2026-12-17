@@ -27,6 +27,9 @@ const (
 	ScopeRead         = "read"
 	ScopeWrite        = "write"
 	DefaultSessionTTL = 7 * 24 * time.Hour
+	// MaxSessionLifetime caps sliding renewal so a stolen cookie that keeps
+	// being used still dies; sign-in is required again after this long.
+	MaxSessionLifetime = 30 * 24 * time.Hour
 )
 
 var (
@@ -453,22 +456,32 @@ func (s *Service) DeleteSession(ctx context.Context, rawToken string) error {
 	return s.store.Queries.DeleteUserSessionByHash(ctx, crypto.HashToken(rawToken))
 }
 
-func (s *Service) AuthenticateSession(ctx context.Context, rawToken string) (Principal, error) {
+// AuthenticateSession validates a session cookie and slides its expiry, so
+// SessionTTL acts as an idle timeout. renewedUntil is non-zero when the
+// expiry moved and the caller should reissue the cookie.
+func (s *Service) AuthenticateSession(ctx context.Context, rawToken string) (p Principal, renewedUntil time.Time, err error) {
 	if rawToken == "" {
-		return Principal{}, ErrInvalidToken
+		return Principal{}, time.Time{}, ErrInvalidToken
 	}
 	row, err := s.store.Queries.GetValidUserSessionByHash(ctx, crypto.HashToken(rawToken))
 	if errors.Is(err, pgx.ErrNoRows) {
-		return Principal{}, ErrInvalidToken
+		return Principal{}, time.Time{}, ErrInvalidToken
 	}
 	if err != nil {
-		return Principal{}, err
+		return Principal{}, time.Time{}, err
 	}
-	_ = s.store.Queries.TouchUserSession(ctx, row.SessionID)
+
+	if next, ok := s.renewedExpiry(row.SessionCreatedAt, row.ExpiresAt, time.Now().UTC()); ok {
+		if err := s.store.Queries.RenewUserSession(ctx, sqlc.RenewUserSessionParams{ID: row.SessionID, ExpiresAt: next}); err == nil {
+			renewedUntil = next
+		}
+	} else {
+		_ = s.store.Queries.TouchUserSession(ctx, row.SessionID)
+	}
 
 	roles, err := s.store.Queries.ListRoleAssignmentsByUser(ctx, row.UserID)
 	if err != nil {
-		return Principal{}, err
+		return Principal{}, time.Time{}, err
 	}
 	return Principal{
 		User: sqlc.AppUser{
@@ -482,7 +495,22 @@ func (s *Service) AuthenticateSession(ctx context.Context, rawToken string) (Pri
 		},
 		Roles:      roles,
 		AuthMethod: "session",
-	}, nil
+	}, renewedUntil, nil
+}
+
+// renewedExpiry returns the session's new expiry when it should move. Renewal
+// is throttled to at most once an hour, so active sessions don't rewrite the
+// cookie on every request.
+func (s *Service) renewedExpiry(createdAt, expiresAt, now time.Time) (time.Time, bool) {
+	ttl := s.opts.SessionTTL
+	next := now.Add(ttl)
+	if limit := createdAt.Add(max(MaxSessionLifetime, ttl)); next.After(limit) {
+		next = limit
+	}
+	if next.Sub(expiresAt) < min(time.Hour, ttl/2) {
+		return time.Time{}, false
+	}
+	return next, true
 }
 
 func (s *Service) AuthenticateAPIToken(ctx context.Context, rawToken string) (Principal, error) {

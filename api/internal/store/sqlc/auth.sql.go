@@ -341,7 +341,7 @@ func (q *Queries) GetUserByOrgAndEmail(ctx context.Context, arg GetUserByOrgAndE
 }
 
 const getValidUserSessionByHash = `-- name: GetValidUserSessionByHash :one
-SELECT s.id AS session_id, s.user_id, s.expires_at,
+SELECT s.id AS session_id, s.user_id, s.expires_at, s.created_at AS session_created_at,
        u.organization_id, u.email, u.name, u.avatar_url, u.created_at, u.last_login_at
 FROM user_session s
 INNER JOIN app_user u ON u.id = s.user_id
@@ -351,15 +351,16 @@ LIMIT 1
 `
 
 type GetValidUserSessionByHashRow struct {
-	SessionID      uuid.UUID  `json:"session_id"`
-	UserID         uuid.UUID  `json:"user_id"`
-	ExpiresAt      time.Time  `json:"expires_at"`
-	OrganizationID uuid.UUID  `json:"organization_id"`
-	Email          string     `json:"email"`
-	Name           string     `json:"name"`
-	AvatarUrl      *string    `json:"avatar_url"`
-	CreatedAt      time.Time  `json:"created_at"`
-	LastLoginAt    *time.Time `json:"last_login_at"`
+	SessionID        uuid.UUID  `json:"session_id"`
+	UserID           uuid.UUID  `json:"user_id"`
+	ExpiresAt        time.Time  `json:"expires_at"`
+	SessionCreatedAt time.Time  `json:"session_created_at"`
+	OrganizationID   uuid.UUID  `json:"organization_id"`
+	Email            string     `json:"email"`
+	Name             string     `json:"name"`
+	AvatarUrl        *string    `json:"avatar_url"`
+	CreatedAt        time.Time  `json:"created_at"`
+	LastLoginAt      *time.Time `json:"last_login_at"`
 }
 
 func (q *Queries) GetValidUserSessionByHash(ctx context.Context, tokenHash string) (GetValidUserSessionByHashRow, error) {
@@ -369,6 +370,7 @@ func (q *Queries) GetValidUserSessionByHash(ctx context.Context, tokenHash strin
 		&i.SessionID,
 		&i.UserID,
 		&i.ExpiresAt,
+		&i.SessionCreatedAt,
 		&i.OrganizationID,
 		&i.Email,
 		&i.Name,
@@ -531,6 +533,22 @@ func (q *Queries) ListUsersByOrg(ctx context.Context, organizationID uuid.UUID) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const renewUserSession = `-- name: RenewUserSession :exec
+UPDATE user_session
+SET last_seen_at = now(), expires_at = $2
+WHERE id = $1
+`
+
+type RenewUserSessionParams struct {
+	ID        uuid.UUID `json:"id"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+func (q *Queries) RenewUserSession(ctx context.Context, arg RenewUserSessionParams) error {
+	_, err := q.db.Exec(ctx, renewUserSession, arg.ID, arg.ExpiresAt)
+	return err
 }
 
 const revokeUserAPIToken = `-- name: RevokeUserAPIToken :one
