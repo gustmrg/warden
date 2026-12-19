@@ -3,7 +3,7 @@ import { AppLayout } from '@/components/layout/app-layout'
 import { AgentRunsPage } from '@/pages/agent-runs-page'
 import { AgentRunDetailPage } from '@/pages/agent-run-detail-page'
 import { Spinner } from '@/components/ui/spinner'
-import { AlertsPage } from '@/pages/alerts-page'
+import { AlertsPage } from '@/pages/alerts/alerts-page'
 import { FindingPage } from '@/pages/finding/finding-page'
 import { LoginPage, type LoginRedirectState } from '@/pages/login-page'
 import { MembersPage } from '@/pages/members-page'
@@ -53,7 +53,7 @@ export default function App() {
           <Route path="agent-runs" element={<AgentRunsPage />} />
           <Route path="agent-runs/:id" element={<AgentRunDetailPage />} />
           <Route path="reports" element={<ReportsPage />} />
-          <Route path="alerts" element={<AlertsPage />} />
+          <Route path="alerts/:tab?" element={<AlertsPage />} />
           <Route path="members" element={<MembersPage />} />
           <Route path="sources" element={<SourcesPage />} />
           <Route path="integrations" element={<IntegrationsPage />} />

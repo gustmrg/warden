@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { toast } from 'sonner'
 import { PlusIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { ListCard, Note, SectionTitle } from '@/components/page'
+import { ListCard, Note, Section } from '@/components/page'
 import { AlertRuleDialog, AlertRuleRow } from '@/components/alert-rules'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { deleteAlertRuleApi, fetchAlertConfigApi } from '@/lib/api'
@@ -47,51 +47,53 @@ export function ProjectAlertsSection({ project: p }: { project: Project }) {
 
   return (
     <>
-      <div className="mt-5.5 mb-2 flex flex-wrap items-center gap-3">
-        <SectionTitle className="m-0 flex-1">Alerts</SectionTitle>
-        {channels.length > 0 && (
-          <Button variant="outline" size="sm" onClick={() => setDialogOpen(true)}>
-            <PlusIcon data-icon="inline-start" />
-            {usingDefaults ? 'Add project rule' : 'Add rule'}
-          </Button>
-        )}
-      </div>
-
-      {channels.length === 0 ? (
-        <Note>
-          No alert channels yet. Connect a Discord channel on the{' '}
-          <Link to="/alerts" className="text-primary hover:underline">
-            Alerts
-          </Link>{' '}
-          page first.
-        </Note>
-      ) : usingDefaults ? (
-        <>
+      <Section
+        title="Alerts"
+        actions={
+          channels.length > 0 && (
+            <Button variant="outline" size="sm" onClick={() => setDialogOpen(true)}>
+              <PlusIcon data-icon="inline-start" />
+              {usingDefaults ? 'Add project rule' : 'Add rule'}
+            </Button>
+          )
+        }
+      >
+        {channels.length === 0 ? (
           <Note>
-            {defaultRules.length > 0
-              ? 'This project follows the organization default rules below. Adding a project rule replaces them for this project only.'
-              : 'There are no default rules and this project has none of its own, so it sends no alerts.'}
+            No alert channels yet. Connect a Discord channel on the{' '}
+            <Link to="/alerts/channels" className="text-primary hover:underline">
+              Alerts → Channels
+            </Link>{' '}
+            first.
           </Note>
-          {defaultRules.length > 0 && (
-            <ListCard>
-              {defaultRules.map((r) => (
-                <AlertRuleRow key={r.id} rule={r} channel={channelById(r.channelId)} />
-              ))}
-            </ListCard>
-          )}
-        </>
-      ) : (
-        <ListCard>
-          {projectRules.map((r) => (
-            <AlertRuleRow
-              key={r.id}
-              rule={r}
-              channel={channelById(r.channelId)}
-              onDelete={() => setRuleToRemove(r)}
-            />
-          ))}
-        </ListCard>
-      )}
+        ) : usingDefaults ? (
+          <>
+            <Note>
+              {defaultRules.length > 0
+                ? 'This project follows the organization default rules below. Adding a project rule replaces them for this project only.'
+                : 'There are no default rules and this project has none of its own, so it sends no alerts.'}
+            </Note>
+            {defaultRules.length > 0 && (
+              <ListCard>
+                {defaultRules.map((r) => (
+                  <AlertRuleRow key={r.id} rule={r} channel={channelById(r.channelId)} />
+                ))}
+              </ListCard>
+            )}
+          </>
+        ) : (
+          <ListCard>
+            {projectRules.map((r) => (
+              <AlertRuleRow
+                key={r.id}
+                rule={r}
+                channel={channelById(r.channelId)}
+                onRemove={() => setRuleToRemove(r)}
+              />
+            ))}
+          </ListCard>
+        )}
+      </Section>
 
       <AlertRuleDialog
         open={dialogOpen}

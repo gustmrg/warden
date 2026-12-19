@@ -1,8 +1,9 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import { Trash2Icon } from 'lucide-react'
+import { ArrowRightIcon, MoreHorizontalIcon, Trash2Icon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Spinner } from '@/components/ui/spinner'
 import { Chips, Field, Note, Row } from '@/components/page'
@@ -30,25 +31,36 @@ function RuleChips({ rule }: { rule: Omit<RuleDraft, 'channelId' | 'projectId'> 
 export function AlertRuleRow({
   rule,
   channel,
-  onDelete,
+  onRemove,
 }: {
   rule: AlertRule
   channel: AlertChannel | undefined
-  onDelete?: () => void
+  onRemove?: () => void
 }) {
   return (
-    <Row className="py-2.5">
-      <div className="flex min-w-44 items-center gap-2">
-        {channel && <ChannelIcon type={channel.type} size="sm" />}
-        <span className="truncate text-[13.5px] font-semibold">{channel ? `#${channel.name}` : 'Unknown channel'}</span>
-      </div>
-      <div className="min-w-0 flex-1">
+    <Row className="gap-x-3 gap-y-1.5 py-2.5">
+      <div className="min-w-0 flex-1 max-md:basis-full">
         <RuleChips rule={rule} />
       </div>
-      {onDelete && (
-        <Button variant="ghost" size="icon-sm" aria-label="Remove rule" onClick={onDelete}>
-          <Trash2Icon />
-        </Button>
+      <div className="flex min-w-0 items-center gap-1.5 text-[13px]">
+        <ArrowRightIcon className="size-3.5 shrink-0 text-muted-foreground" aria-label="sends to" />
+        {channel && <ChannelIcon type={channel.type} size="sm" />}
+        <span className="truncate font-medium">{channel ? `#${channel.name}` : 'Unknown channel'}</span>
+      </div>
+      {onRemove && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon-sm" aria-label="Rule actions" className="max-md:ml-auto">
+              <MoreHorizontalIcon />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem variant="destructive" onSelect={onRemove}>
+              <Trash2Icon />
+              Remove rule
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       )}
     </Row>
   )
