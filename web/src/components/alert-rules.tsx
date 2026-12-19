@@ -31,12 +31,10 @@ export function AlertRuleRow({
   rule,
   channel,
   onDelete,
-  deleting,
 }: {
   rule: AlertRule
   channel: AlertChannel | undefined
   onDelete?: () => void
-  deleting?: boolean
 }) {
   return (
     <Row className="py-2.5">
@@ -48,8 +46,8 @@ export function AlertRuleRow({
         <RuleChips rule={rule} />
       </div>
       {onDelete && (
-        <Button variant="ghost" size="icon-sm" aria-label="Remove rule" onClick={onDelete} disabled={deleting}>
-          {deleting ? <Spinner /> : <Trash2Icon />}
+        <Button variant="ghost" size="icon-sm" aria-label="Remove rule" onClick={onDelete}>
+          <Trash2Icon />
         </Button>
       )}
     </Row>
