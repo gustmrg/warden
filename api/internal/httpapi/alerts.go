@@ -158,6 +158,109 @@ func (s *Server) handleCreateAlertChannel(w http.ResponseWriter, r *http.Request
 	})
 }
 
+func (s *Server) handleUpdateAlertChannel(w http.ResponseWriter, r *http.Request) {
+	if p, ok := principalFromContext(r.Context()); ok && !p.IsAdmin() {
+		writeError(w, http.StatusForbidden, "Only admins can manage alert channels")
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusNotFound, "Channel not found")
+		return
+	}
+	var body struct {
+		Name       *string `json:"name"`
+		WebhookURL *string `json:"webhookUrl"`
+	}
+	if err := decodeJSON(r, &body, false); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid payload")
+		return
+	}
+
+	ctx := r.Context()
+	tenant, err := s.store.EnsureDefaultTenant(ctx)
+	if err != nil {
+		s.logger.Error("ensure default tenant", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to update channel")
+		return
+	}
+	ch, err := s.store.Queries.GetAlertChannelByID(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && ch.OrganizationID != tenant.Organization.ID) {
+		writeError(w, http.StatusNotFound, "Channel not found")
+		return
+	}
+	if err != nil {
+		s.logger.Error("get channel", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to update channel")
+		return
+	}
+
+	params := sqlc.UpdateAlertChannelParams{
+		ID:                  ch.ID,
+		OrganizationID:      ch.OrganizationID,
+		Name:                ch.Name,
+		WebhookUrlEncrypted: ch.WebhookUrlEncrypted,
+		TargetHint:          ch.TargetHint,
+	}
+	if body.Name != nil {
+		name := strings.TrimSpace(*body.Name)
+		if len(name) < 1 || len(name) > 80 {
+			writeError(w, http.StatusBadRequest, "Invalid payload")
+			return
+		}
+		params.Name = name
+	}
+
+	if body.WebhookURL != nil {
+		webhookURL := strings.TrimSpace(*body.WebhookURL)
+		provider, ok := s.alerts.Provider(ch.Type)
+		if !ok || webhookURL == "" {
+			writeError(w, http.StatusBadRequest, "Invalid payload")
+			return
+		}
+		if !s.secrets.Configured() {
+			writeError(w, http.StatusServiceUnavailable, "ENCRYPTION_KEY is not configured on the server")
+			return
+		}
+		target, valid := provider.ParseTarget(webhookURL)
+		if !valid {
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("Invalid webhook URL for %s", ch.Type))
+			return
+		}
+		if err := provider.VerifyTarget(ctx, target.URL); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		encrypted, err := s.secrets.Encrypt(target.URL)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "Failed to encrypt webhook")
+			return
+		}
+		params.WebhookUrlEncrypted = encrypted
+		params.TargetHint = target.Hint
+	}
+
+	updated, err := s.store.Queries.UpdateAlertChannel(ctx, params)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "Channel not found")
+		return
+	}
+	if err != nil {
+		s.logger.Error("update alert channel", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to update channel")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"channel": alertChannelDTO{
+			ID:         updated.ID,
+			Type:       updated.Type,
+			Name:       updated.Name,
+			TargetHint: updated.TargetHint,
+			CreatedAt:  updated.CreatedAt,
+		},
+	})
+}
+
 func (s *Server) handleTestAlertChannel(w http.ResponseWriter, r *http.Request) {
 	if p, ok := principalFromContext(r.Context()); ok && !p.IsAdmin() {
 		writeError(w, http.StatusForbidden, "Only admins can test alert channels")
@@ -285,13 +388,12 @@ func (s *Server) handleCreateAlertRule(w http.ResponseWriter, r *http.Request) {
 
 	minSev := sqlc.SeverityCritical
 	if body.MinSeverity != nil {
-		switch sqlc.Severity(*body.MinSeverity) {
-		case sqlc.SeverityCritical, sqlc.SeverityHigh, sqlc.SeverityMedium, sqlc.SeverityLow:
-			minSev = sqlc.Severity(*body.MinSeverity)
-		default:
+		sev, ok := parseAlertMinSeverity(*body.MinSeverity)
+		if !ok {
 			writeError(w, http.StatusBadRequest, "Invalid payload")
 			return
 		}
+		minSev = sev
 	}
 
 	includeKev := true
@@ -315,37 +417,11 @@ func (s *Server) handleCreateAlertRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, err := s.store.Queries.GetAlertChannelByIDAndOrg(ctx, sqlc.GetAlertChannelByIDAndOrgParams{
-		ID:             channelID,
-		OrganizationID: tenant.Organization.ID,
-	}); errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusBadRequest, "Channel not found")
-		return
-	} else if err != nil {
-		s.logger.Error("get channel", "error", err)
-		writeError(w, http.StatusInternalServerError, "Failed to create rule")
+	if !s.checkAlertRuleChannel(w, r, tenant.Organization.ID, channelID, "Failed to create rule") {
 		return
 	}
-
-	if projectID != nil {
-		proj, err := s.store.Queries.GetProjectByID(ctx, *projectID)
-		if errors.Is(err, pgx.ErrNoRows) || (err == nil && proj.OrganizationID != tenant.Organization.ID) {
-			writeError(w, http.StatusBadRequest, "Project not found")
-			return
-		} else if err != nil {
-			s.logger.Error("get project", "error", err)
-			writeError(w, http.StatusInternalServerError, "Failed to create rule")
-			return
-		}
-		if p, ok := principalFromContext(ctx); ok && !p.CanMaintainProject(proj.OrganizationID, proj.GroupID, proj.ID) {
-			writeError(w, http.StatusForbidden, "No permission to create rules in this project")
-			return
-		}
-	} else {
-		if p, ok := principalFromContext(ctx); ok && !p.IsAdmin() {
-			writeError(w, http.StatusForbidden, "Only admins can create organization default rules")
-			return
-		}
+	if !s.authorizeAlertRuleScope(w, r, tenant.Organization.ID, projectID, "create", "Failed to create rule") {
+		return
 	}
 
 	created, err := s.store.Queries.CreateAlertRule(ctx, sqlc.CreateAlertRuleParams{
@@ -364,6 +440,157 @@ func (s *Server) handleCreateAlertRule(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusCreated, map[string]any{"rule": toAlertRuleDTO(created)})
+}
+
+func parseAlertMinSeverity(raw string) (sqlc.Severity, bool) {
+	switch sev := sqlc.Severity(raw); sev {
+	case sqlc.SeverityCritical, sqlc.SeverityHigh, sqlc.SeverityMedium, sqlc.SeverityLow:
+		return sev, true
+	}
+	return "", false
+}
+
+// checkAlertRuleChannel writes the error response and returns false when the
+// channel does not belong to the organization.
+func (s *Server) checkAlertRuleChannel(w http.ResponseWriter, r *http.Request, orgID, channelID uuid.UUID, failMsg string) bool {
+	_, err := s.store.Queries.GetAlertChannelByIDAndOrg(r.Context(), sqlc.GetAlertChannelByIDAndOrgParams{
+		ID:             channelID,
+		OrganizationID: orgID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, http.StatusBadRequest, "Channel not found")
+		return false
+	}
+	if err != nil {
+		s.logger.Error("get channel", "error", err)
+		writeError(w, http.StatusInternalServerError, failMsg)
+		return false
+	}
+	return true
+}
+
+// authorizeAlertRuleScope enforces who may manage a rule: admins for
+// organization defaults (projectID nil), project maintainers for project rules.
+func (s *Server) authorizeAlertRuleScope(w http.ResponseWriter, r *http.Request, orgID uuid.UUID, projectID *uuid.UUID, verb, failMsg string) bool {
+	ctx := r.Context()
+	p, hasPrincipal := principalFromContext(ctx)
+	if projectID == nil {
+		if hasPrincipal && !p.IsAdmin() {
+			writeError(w, http.StatusForbidden, fmt.Sprintf("Only admins can %s organization default rules", verb))
+			return false
+		}
+		return true
+	}
+	proj, err := s.store.Queries.GetProjectByID(ctx, *projectID)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && proj.OrganizationID != orgID) {
+		writeError(w, http.StatusBadRequest, "Project not found")
+		return false
+	}
+	if err != nil {
+		s.logger.Error("get project", "error", err)
+		writeError(w, http.StatusInternalServerError, failMsg)
+		return false
+	}
+	if hasPrincipal && !p.CanMaintainProject(proj.OrganizationID, proj.GroupID, proj.ID) {
+		writeError(w, http.StatusForbidden, fmt.Sprintf("No permission to %s rules in this project", verb))
+		return false
+	}
+	return true
+}
+
+func (s *Server) handleUpdateAlertRule(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusNotFound, "Rule not found")
+		return
+	}
+	// The rule's scope (projectId) is immutable, so the payload does not accept it.
+	var body struct {
+		ChannelID        *string `json:"channelId"`
+		MinSeverity      *string `json:"minSeverity"`
+		IncludeKev       *bool   `json:"includeKev"`
+		IncludeDev       *bool   `json:"includeDev"`
+		NotifyOnboarding *bool   `json:"notifyOnboarding"`
+	}
+	if err := decodeJSON(r, &body, false); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid payload")
+		return
+	}
+
+	ctx := r.Context()
+	tenant, err := s.store.EnsureDefaultTenant(ctx)
+	if err != nil {
+		s.logger.Error("ensure default tenant", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to update rule")
+		return
+	}
+
+	rule, err := s.store.Queries.GetAlertRuleByIDAndOrg(ctx, sqlc.GetAlertRuleByIDAndOrgParams{
+		ID:             id,
+		OrganizationID: tenant.Organization.ID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "Rule not found")
+		return
+	}
+	if err != nil {
+		s.logger.Error("get alert rule", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to update rule")
+		return
+	}
+	if !s.authorizeAlertRuleScope(w, r, tenant.Organization.ID, rule.ProjectID, "edit", "Failed to update rule") {
+		return
+	}
+
+	params := sqlc.UpdateAlertRuleParams{
+		ID:               rule.ID,
+		OrganizationID:   rule.OrganizationID,
+		ChannelID:        rule.ChannelID,
+		MinSeverity:      rule.MinSeverity,
+		IncludeKev:       rule.IncludeKev,
+		IncludeDev:       rule.IncludeDev,
+		NotifyOnboarding: rule.NotifyOnboarding,
+	}
+	if body.ChannelID != nil {
+		channelID, err := uuid.Parse(*body.ChannelID)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "Invalid payload")
+			return
+		}
+		if !s.checkAlertRuleChannel(w, r, tenant.Organization.ID, channelID, "Failed to update rule") {
+			return
+		}
+		params.ChannelID = channelID
+	}
+	if body.MinSeverity != nil {
+		sev, ok := parseAlertMinSeverity(*body.MinSeverity)
+		if !ok {
+			writeError(w, http.StatusBadRequest, "Invalid payload")
+			return
+		}
+		params.MinSeverity = sev
+	}
+	if body.IncludeKev != nil {
+		params.IncludeKev = *body.IncludeKev
+	}
+	if body.IncludeDev != nil {
+		params.IncludeDev = *body.IncludeDev
+	}
+	if body.NotifyOnboarding != nil {
+		params.NotifyOnboarding = *body.NotifyOnboarding
+	}
+
+	updated, err := s.store.Queries.UpdateAlertRule(ctx, params)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "Rule not found")
+		return
+	}
+	if err != nil {
+		s.logger.Error("update alert rule", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to update rule")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"rule": toAlertRuleDTO(updated)})
 }
 
 func (s *Server) handleDeleteAlertRule(w http.ResponseWriter, r *http.Request) {

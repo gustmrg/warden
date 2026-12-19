@@ -23,6 +23,12 @@ INSERT INTO notification_channel (
 VALUES ($1, $2, $3, $4, $5)
 RETURNING id, type, name, target_hint, created_at;
 
+-- name: UpdateAlertChannel :one
+UPDATE notification_channel
+SET name = $3, webhook_url_encrypted = $4, target_hint = $5
+WHERE id = $1 AND organization_id = $2
+RETURNING id, type, name, target_hint, created_at;
+
 -- name: HasAlertRuleForChannel :one
 SELECT EXISTS (
     SELECT 1 FROM alert_rule WHERE channel_id = $1
@@ -67,6 +73,27 @@ INSERT INTO alert_rule (
     include_kev, include_dev, notify_onboarding
 )
 VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING
+    id, organization_id, project_id, channel_id, min_severity,
+    include_kev, include_dev, notify_onboarding, created_at;
+
+-- name: GetAlertRuleByIDAndOrg :one
+SELECT
+    id, organization_id, project_id, channel_id, min_severity,
+    include_kev, include_dev, notify_onboarding, created_at
+FROM alert_rule
+WHERE id = $1 AND organization_id = $2
+LIMIT 1;
+
+-- name: UpdateAlertRule :one
+UPDATE alert_rule
+SET
+    channel_id = $3,
+    min_severity = $4,
+    include_kev = $5,
+    include_dev = $6,
+    notify_onboarding = $7
+WHERE id = $1 AND organization_id = $2
 RETURNING
     id, organization_id, project_id, channel_id, min_severity,
     include_kev, include_dev, notify_onboarding, created_at;
