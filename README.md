@@ -314,8 +314,8 @@ Except for `/health`, `/api/v1/auth/*` and `/api/v1/ingest`, every endpoint requ
 | `GET` | `/api/v1/remediations/:id` | Inspect a remediation run, prompt snapshot, PR link, and CLI log tail |
 | `POST` | `/api/v1/remediations/:id/cancel` | Cancel an active remediation run |
 | `POST` `PATCH` `GET` | `/api/v1/worker/remediations/*` | Worker queue endpoints (`claim`, `/:id`, `/:id/status`, `/:id/github-token`) |
-| `GET` `POST` `DELETE` | `/api/v1/alert-channels` | Manage encrypted Discord alert channels (and `POST /:id/test` to send a test message) |
-| `GET` `POST` `DELETE` | `/api/v1/alert-rules` | Manage organization-default and per-project alert routing rules |
+| `GET` `POST` `PATCH` `DELETE` | `/api/v1/alert-channels` | Manage encrypted Discord alert channels: rename or rotate the webhook with `PATCH /:id`, and send a test message with `POST /:id/test` |
+| `GET` `POST` `PATCH` `DELETE` | `/api/v1/alert-rules` | Manage organization-default and per-project alert routing rules (a rule keeps its scope on `PATCH`) |
 
 ---
 

@@ -229,6 +229,37 @@ func (q *Queries) GetAlertChannelByIDAndOrg(ctx context.Context, arg GetAlertCha
 	return id, err
 }
 
+const getAlertRuleByIDAndOrg = `-- name: GetAlertRuleByIDAndOrg :one
+SELECT
+    id, organization_id, project_id, channel_id, min_severity,
+    include_kev, include_dev, notify_onboarding, created_at
+FROM alert_rule
+WHERE id = $1 AND organization_id = $2
+LIMIT 1
+`
+
+type GetAlertRuleByIDAndOrgParams struct {
+	ID             uuid.UUID `json:"id"`
+	OrganizationID uuid.UUID `json:"organization_id"`
+}
+
+func (q *Queries) GetAlertRuleByIDAndOrg(ctx context.Context, arg GetAlertRuleByIDAndOrgParams) (AlertRule, error) {
+	row := q.db.QueryRow(ctx, getAlertRuleByIDAndOrg, arg.ID, arg.OrganizationID)
+	var i AlertRule
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProjectID,
+		&i.ChannelID,
+		&i.MinSeverity,
+		&i.IncludeKev,
+		&i.IncludeDev,
+		&i.NotifyOnboarding,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const hasAlertRuleForChannel = `-- name: HasAlertRuleForChannel :one
 SELECT EXISTS (
     SELECT 1 FROM alert_rule WHERE channel_id = $1
@@ -432,6 +463,48 @@ func (q *Queries) MarkAlertDeliveryPermanentFailure(ctx context.Context, arg Mar
 	return err
 }
 
+const updateAlertChannel = `-- name: UpdateAlertChannel :one
+UPDATE notification_channel
+SET name = $3, webhook_url_encrypted = $4, target_hint = $5
+WHERE id = $1 AND organization_id = $2
+RETURNING id, type, name, target_hint, created_at
+`
+
+type UpdateAlertChannelParams struct {
+	ID                  uuid.UUID `json:"id"`
+	OrganizationID      uuid.UUID `json:"organization_id"`
+	Name                string    `json:"name"`
+	WebhookUrlEncrypted string    `json:"webhook_url_encrypted"`
+	TargetHint          string    `json:"target_hint"`
+}
+
+type UpdateAlertChannelRow struct {
+	ID         uuid.UUID   `json:"id"`
+	Type       ChannelType `json:"type"`
+	Name       string      `json:"name"`
+	TargetHint string      `json:"target_hint"`
+	CreatedAt  time.Time   `json:"created_at"`
+}
+
+func (q *Queries) UpdateAlertChannel(ctx context.Context, arg UpdateAlertChannelParams) (UpdateAlertChannelRow, error) {
+	row := q.db.QueryRow(ctx, updateAlertChannel,
+		arg.ID,
+		arg.OrganizationID,
+		arg.Name,
+		arg.WebhookUrlEncrypted,
+		arg.TargetHint,
+	)
+	var i UpdateAlertChannelRow
+	err := row.Scan(
+		&i.ID,
+		&i.Type,
+		&i.Name,
+		&i.TargetHint,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const updateAlertDeliveryRetry = `-- name: UpdateAlertDeliveryRetry :exec
 UPDATE alert_delivery
 SET
@@ -449,4 +522,53 @@ type UpdateAlertDeliveryRetryParams struct {
 func (q *Queries) UpdateAlertDeliveryRetry(ctx context.Context, arg UpdateAlertDeliveryRetryParams) error {
 	_, err := q.db.Exec(ctx, updateAlertDeliveryRetry, arg.ID, arg.Attempts, arg.Column3)
 	return err
+}
+
+const updateAlertRule = `-- name: UpdateAlertRule :one
+UPDATE alert_rule
+SET
+    channel_id = $3,
+    min_severity = $4,
+    include_kev = $5,
+    include_dev = $6,
+    notify_onboarding = $7
+WHERE id = $1 AND organization_id = $2
+RETURNING
+    id, organization_id, project_id, channel_id, min_severity,
+    include_kev, include_dev, notify_onboarding, created_at
+`
+
+type UpdateAlertRuleParams struct {
+	ID               uuid.UUID `json:"id"`
+	OrganizationID   uuid.UUID `json:"organization_id"`
+	ChannelID        uuid.UUID `json:"channel_id"`
+	MinSeverity      Severity  `json:"min_severity"`
+	IncludeKev       bool      `json:"include_kev"`
+	IncludeDev       bool      `json:"include_dev"`
+	NotifyOnboarding bool      `json:"notify_onboarding"`
+}
+
+func (q *Queries) UpdateAlertRule(ctx context.Context, arg UpdateAlertRuleParams) (AlertRule, error) {
+	row := q.db.QueryRow(ctx, updateAlertRule,
+		arg.ID,
+		arg.OrganizationID,
+		arg.ChannelID,
+		arg.MinSeverity,
+		arg.IncludeKev,
+		arg.IncludeDev,
+		arg.NotifyOnboarding,
+	)
+	var i AlertRule
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProjectID,
+		&i.ChannelID,
+		&i.MinSeverity,
+		&i.IncludeKev,
+		&i.IncludeDev,
+		&i.NotifyOnboarding,
+		&i.CreatedAt,
+	)
+	return i, err
 }
