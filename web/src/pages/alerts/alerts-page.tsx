@@ -28,7 +28,10 @@ export function AlertsPage() {
   const [addChannelOpen, setAddChannelOpen] = useState(false)
   const [ruleDialog, setRuleDialog] = useState<{ open: boolean; channelId?: string }>({ open: false })
 
+  const maintainer = isMaintainerSomewhere(me)
+
   useEffect(() => {
+    if (!maintainer) return
     fetchAlertConfigApi()
       .then((data) => {
         setAlertChannels(data.channels)
@@ -36,9 +39,9 @@ export function AlertsPage() {
       })
       .catch((err) => toast.error(err instanceof Error ? err.message : 'Failed to load alert settings'))
       .finally(() => setLoading(false))
-  }, [setAlertChannels])
+  }, [maintainer, setAlertChannels])
 
-  if (!isMaintainerSomewhere(me)) return <Navigate to="/vulnerabilities" replace />
+  if (!maintainer) return <Navigate to="/vulnerabilities" replace />
   const admin = isAdmin(me)
   const active = tab === 'channels' ? 'channels' : 'rules'
   const newRule = (channelId?: string) => setRuleDialog({ open: true, channelId })

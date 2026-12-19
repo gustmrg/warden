@@ -84,7 +84,7 @@ export function RulesTab({
         {plural(followingDefaults, 'project follows', 'projects follow')} the defaults ·{' '}
         {withOwnRules} {withOwnRules === 1 ? 'has its' : 'have their'} own rules
         {defaultRules.length === 0 && followingDefaults > 0 && (
-          <span className="font-medium text-warn-text"> · {followingDefaults} send no alerts</span>
+          <span className="font-medium text-warn-text"> · {plural(followingDefaults, 'sends', 'send')} no alerts</span>
         )}
       </TabToolbar>
 
