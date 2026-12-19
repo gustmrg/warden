@@ -67,7 +67,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [findings, setFindings] = useState<Finding[]>([])
   const [sources, setSources] = useState<Source[]>([])
   const [alertChannels, setAlertChannels] = useState<AlertChannel[] | null>(null)
-  const [loading, setLoading] = useState(false)
+  // True until the signed-in user's first dashboard load finishes, so detail pages wait instead of
+  // reading the still-empty project and finding lists as "not found" and redirecting away.
+  const [loading, setLoading] = useState(true)
   const [apiError, setApiError] = useState<string | null>(null)
   const [activeRemediationCount, setActiveRemediationCount] = useState(0)
   const [unseenActivityCount, setUnseenActivityCount] = useState(0)
@@ -132,7 +134,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           const msg = err instanceof Error ? err.message : 'Failed to load data from the API'
           setApiError(msg)
         } finally {
-          if (!isSilent) setLoading(false)
+          setLoading(false)
         }
         if (!refreshQueued.current) break
         refreshQueued.current = false
@@ -172,7 +174,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setSources([])
       setAlertChannels(null)
       setActiveRemediationCount(0)
-      setLoading(false)
+      setLoading(true)
       return
     }
     void loadDashboard(false)
