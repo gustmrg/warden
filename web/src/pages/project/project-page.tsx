@@ -1,5 +1,6 @@
 import { Navigate, useNavigate, useParams } from 'react-router'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Tabs, TabsContent } from '@/components/ui/tabs'
+import { LineTabsList } from '@/components/line-tabs'
 import { Breadcrumb, Empty, ListCard, Note, PageHeader } from '@/components/page'
 import { InventoryAge } from '@/components/inventory-age'
 import { AccessTab } from '@/pages/project/access-tab'
@@ -86,17 +87,7 @@ export function ProjectPage() {
       )}
 
       <Tabs value={active} onValueChange={(slug) => navigate(`/projects/${p.id}/${slug}`, { replace: true })} className="gap-3.5">
-        <TabsList variant="line" className="h-auto! w-full flex-wrap justify-start rounded-none border-b p-0">
-          {tabs.map((t) => (
-            <TabsTrigger
-              key={t.slug}
-              value={t.slug}
-              className="mb-[-1px] flex-none rounded-none px-3 py-2 text-muted-foreground after:bottom-0! after:bg-primary data-active:font-semibold data-active:text-primary dark:data-active:text-primary"
-            >
-              {t.label}
-            </TabsTrigger>
-          ))}
-        </TabsList>
+        <LineTabsList tabs={tabs} />
         <TabsContent value="vulnerabilities">
           <VulnerabilitiesTab project={p} />
         </TabsContent>

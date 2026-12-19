@@ -58,6 +58,43 @@ export function SectionTitle({ className, ...props }: ComponentProps<'h2'>) {
   return <h2 className={cn('mt-5.5 mb-2 text-sm font-semibold', className)} {...props} />
 }
 
+export function Section({
+  title,
+  description,
+  actions,
+  className,
+  children,
+}: {
+  title: ReactNode
+  description?: ReactNode
+  actions?: ReactNode
+  className?: string
+  children: ReactNode
+}) {
+  return (
+    <section className={cn('mt-5.5', className)}>
+      <div className="mb-2 flex flex-wrap items-end gap-x-3 gap-y-1.5">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-sm font-semibold">{title}</h2>
+          {description && <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>}
+        </div>
+        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      </div>
+      {children}
+    </section>
+  )
+}
+
+/** Top row of a tab: a one-line description or summary on the left and the tab's primary action on the right. */
+export function TabToolbar({ children, action }: { children: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="mb-3.5 flex flex-wrap items-center gap-x-3 gap-y-2">
+      <div className="min-w-0 flex-1 text-[13px] text-muted-foreground">{children}</div>
+      {action}
+    </div>
+  )
+}
+
 export function Stats({ children }: { children: ReactNode }) {
   return <div className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-2.5">{children}</div>
 }

@@ -59,7 +59,7 @@ Edit `.env`:
 | `GITHUB_TOKEN` | No | Default read-only token for pull mode on private GitHub repositories when a project has no reusable Git credential assigned. See [connecting-repositories.md](connecting-repositories.md#pull-mode). |
 | `WARDEN_WORKER_TOKEN` | For remediation & ZAP worker | Bearer token used by a host-side `warden worker` process to claim and report automated agent PR jobs and OWASP ZAP scans (optional if using an admin personal API token with `write` scope). |
 | `SECURITY_SCAN_ALLOW_PRIVATE_TARGETS` | No | Set to `true` only if passive HTTP/TLS audits need to reach private network or tailnet targets. Defaults to `false` to block private, loopback, and cloud metadata IPs. |
-| `ENCRYPTION_KEY` | For alerts and Git credentials | AES-256 key (32 bytes, base64) that encrypts alert channel webhooks and reusable Git credentials in the database. Required before adding channels on **Alerts** or credentials on **Integrations → Git credentials**. Generate with `openssl rand -base64 32` and back it up: changing or losing it makes saved secrets unreadable. |
+| `ENCRYPTION_KEY` | For alerts and Git credentials | AES-256 key (32 bytes, base64) that encrypts alert channel webhooks and reusable Git credentials in the database. Required before adding channels on **Alerts → Channels** or credentials on **Integrations → Git credentials**. Generate with `openssl rand -base64 32` and back it up: changing or losing it makes saved secrets unreadable. |
 | `NVD_API_KEY` | No | Raises the NVD rate limit used when OSV has no CVSS score. |
 | `AUTH_DEV_LOGIN` | Never here | Email-only sign-in for local development. Leave it unset on a server. Warden refuses to start with it when `PUBLIC_WEB_URL` is not a localhost address. |
 
