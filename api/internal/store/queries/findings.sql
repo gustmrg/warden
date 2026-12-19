@@ -3,7 +3,8 @@ SELECT
     id, organization_id, project_id, package_key, package_version_id,
     canonical_advisory_id, advisory_id, status, first_seen_at,
     resolved_at, due_at, accepted_expires_at, decided_by,
-    justification, external_issue_url
+    justification, external_issue_url,
+    kev_seen, epss_baseline, fixed_version_seen
 FROM finding
 WHERE project_id = $1;
 
@@ -23,7 +24,8 @@ SELECT
     id, organization_id, project_id, package_key, package_version_id,
     canonical_advisory_id, advisory_id, status, first_seen_at,
     resolved_at, due_at, accepted_expires_at, decided_by,
-    justification, external_issue_url
+    justification, external_issue_url,
+    kev_seen, epss_baseline, fixed_version_seen
 FROM finding
 WHERE id = $1
 LIMIT 1;
@@ -113,10 +115,16 @@ ORDER BY created_at DESC;
 -- name: CreateFinding :one
 INSERT INTO finding (
     organization_id, project_id, package_key, package_version_id,
-    canonical_advisory_id, advisory_id, status, first_seen_at, due_at
+    canonical_advisory_id, advisory_id, status, first_seen_at, due_at,
+    kev_seen, epss_baseline, fixed_version_seen
 )
-VALUES ($1, $2, $3, $4, $5, $6, 'open', $7, $8)
+VALUES ($1, $2, $3, $4, $5, $6, 'open', $7, $8, $9, $10, $11)
 RETURNING id;
+
+-- name: UpdateFindingChangeBaseline :exec
+UPDATE finding
+SET kev_seen = $2, epss_baseline = $3, fixed_version_seen = $4
+WHERE id = $1;
 
 -- name: UpdateFindingStatusAndPackage :exec
 UPDATE finding
@@ -146,7 +154,8 @@ RETURNING
     id, organization_id, project_id, package_key, package_version_id,
     canonical_advisory_id, advisory_id, status, first_seen_at,
     resolved_at, due_at, accepted_expires_at, decided_by,
-    justification, external_issue_url;
+    justification, external_issue_url,
+    kev_seen, epss_baseline, fixed_version_seen;
 
 -- name: UpdateFindingTriage :one
 UPDATE finding
@@ -160,8 +169,9 @@ RETURNING
     id, organization_id, project_id, package_key, package_version_id,
     canonical_advisory_id, advisory_id, status, first_seen_at,
     resolved_at, due_at, accepted_expires_at, decided_by,
-    justification, external_issue_url;
+    justification, external_issue_url,
+    kev_seen, epss_baseline, fixed_version_seen;
 
 -- name: CreateFindingEvent :exec
-INSERT INTO finding_event (organization_id, finding_id, actor_user_id, event_type, from_status, to_status, note)
-VALUES ($1, $2, $3, $4, $5, $6, $7);
+INSERT INTO finding_event (organization_id, finding_id, actor_user_id, event_type, from_status, to_status, note, details)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
