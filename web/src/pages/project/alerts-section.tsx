@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { PlusIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ListCard, Note, Section } from '@/components/page'
-import { AlertRuleDialog, AlertRuleRow } from '@/components/alert-rules'
+import { AlertRuleDialog, AlertRuleRow, EditAlertRuleDialog } from '@/components/alert-rules'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { deleteAlertRuleApi, fetchAlertConfigApi } from '@/lib/api'
 import type { AlertChannel, AlertRule, Project } from '@/types/domain'
@@ -15,6 +15,7 @@ export function ProjectAlertsSection({ project: p }: { project: Project }) {
   const [loaded, setLoaded] = useState(false)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [ruleToRemove, setRuleToRemove] = useState<AlertRule | null>(null)
+  const [ruleToEdit, setRuleToEdit] = useState<AlertRule | null>(null)
 
   useEffect(() => {
     fetchAlertConfigApi()
@@ -88,6 +89,7 @@ export function ProjectAlertsSection({ project: p }: { project: Project }) {
                 key={r.id}
                 rule={r}
                 channel={channelById(r.channelId)}
+                onEdit={() => setRuleToEdit(r)}
                 onRemove={() => setRuleToRemove(r)}
               />
             ))}
@@ -104,6 +106,17 @@ export function ProjectAlertsSection({ project: p }: { project: Project }) {
         onCreated={(rule) => {
           setRules((list) => [...list, rule])
           setDialogOpen(false)
+        }}
+      />
+      <EditAlertRuleDialog
+        rule={ruleToEdit}
+        scopeLabel={p.name}
+        channels={channels}
+        rules={rules}
+        onClose={() => setRuleToEdit(null)}
+        onSaved={(updated) => {
+          setRules((list) => list.map((r) => (r.id === updated.id ? updated : r)))
+          setRuleToEdit(null)
         }}
       />
       {ruleToRemove && (

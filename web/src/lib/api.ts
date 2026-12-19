@@ -448,6 +448,14 @@ export async function createAlertChannelApi(input: { type: ChannelType; name: st
   })
 }
 
+/** Omit `webhookUrl` to keep the current webhook; a new one is verified with the provider before saving. */
+export async function updateAlertChannelApi(id: string, input: { name: string; webhookUrl?: string }) {
+  return request<{ channel: AlertChannel }>(`/api/v1/alert-channels/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  })
+}
+
 export async function testAlertChannelApi(id: string) {
   return request<{ sent: boolean }>(`/api/v1/alert-channels/${id}/test`, { method: 'POST' })
 }
@@ -459,6 +467,17 @@ export async function deleteAlertChannelApi(id: string) {
 export async function createAlertRuleApi(input: Omit<AlertRule, 'id' | 'createdAt'>) {
   return request<{ rule: AlertRule }>('/api/v1/alert-rules', {
     method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+/** A rule's scope (`projectId`) cannot change after creation. */
+export async function updateAlertRuleApi(
+  id: string,
+  input: Pick<AlertRule, 'channelId' | 'minSeverity' | 'includeKev' | 'includeDev' | 'notifyOnboarding'>,
+) {
+  return request<{ rule: AlertRule }>(`/api/v1/alert-rules/${id}`, {
+    method: 'PATCH',
     body: JSON.stringify(input),
   })
 }

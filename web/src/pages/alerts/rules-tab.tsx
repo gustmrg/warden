@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { PlusIcon, XIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { LinkButton, ListCard, Section, TabToolbar } from '@/components/page'
-import { AlertRuleRow } from '@/components/alert-rules'
+import { AlertRuleRow, EditAlertRuleDialog } from '@/components/alert-rules'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Tag } from '@/components/tags'
 import { deleteAlertRuleApi } from '@/lib/api'
@@ -31,6 +31,7 @@ export function RulesTab({
   const admin = isAdmin(me)
   const [searchParams, setSearchParams] = useSearchParams()
   const [ruleToRemove, setRuleToRemove] = useState<AlertRule | null>(null)
+  const [ruleToEdit, setRuleToEdit] = useState<AlertRule | null>(null)
 
   const channelById = (id: string) => channels.find((c) => c.id === id)
   const filterChannel = channelById(searchParams.get('channel') ?? '')
@@ -67,6 +68,7 @@ export function RulesTab({
       key={r.id}
       rule={r}
       channel={channelById(r.channelId)}
+      onEdit={canManage(r) ? () => setRuleToEdit(r) : undefined}
       onRemove={canManage(r) ? () => setRuleToRemove(r) : undefined}
     />
   )
@@ -145,6 +147,21 @@ export function RulesTab({
         </Section>
       )}
 
+      <EditAlertRuleDialog
+        rule={ruleToEdit}
+        scopeLabel={
+          ruleToEdit?.projectId
+            ? (projects.find((p) => p.id === ruleToEdit.projectId)?.name ?? 'this project')
+            : 'all projects (organization default)'
+        }
+        channels={channels}
+        rules={rules}
+        onClose={() => setRuleToEdit(null)}
+        onSaved={(updated) => {
+          setRules((list) => list.map((r) => (r.id === updated.id ? updated : r)))
+          setRuleToEdit(null)
+        }}
+      />
       {ruleToRemove && (
         <ConfirmDialog
           open

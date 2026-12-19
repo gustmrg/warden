@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import type { AlertRule, ChannelType, RuleSeverity } from '@/types/domain'
 
 export type RuleDraft = Omit<AlertRule, 'id' | 'createdAt'>
@@ -20,6 +21,12 @@ export const CHANNEL_PLATFORMS: Record<ChannelType, { label: string; placeholder
     ],
   },
 }
+
+export const channelNameSchema = z
+  .string()
+  .trim()
+  .transform((v) => v.replace(/^#/, ''))
+  .pipe(z.string().min(1, 'Enter the channel name.').max(80, 'Maximum is 80 characters.'))
 
 export const SEVERITY_OPTIONS: [RuleSeverity, string][] = [
   ['critical', 'Critical'],

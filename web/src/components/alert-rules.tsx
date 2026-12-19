@@ -1,9 +1,15 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import { ArrowRightIcon, MoreHorizontalIcon, Trash2Icon } from 'lucide-react'
+import { ArrowRightIcon, MoreHorizontalIcon, PencilIcon, Trash2Icon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Spinner } from '@/components/ui/spinner'
 import { Chips, Field, Note, Row } from '@/components/page'
@@ -11,7 +17,7 @@ import { ChannelIcon } from '@/components/channel-icon'
 import { FilterSelect } from '@/components/filter-select'
 import { Segmented } from '@/components/segmented'
 import { Tag } from '@/components/tags'
-import { createAlertRuleApi } from '@/lib/api'
+import { createAlertRuleApi, updateAlertRuleApi } from '@/lib/api'
 import { DEFAULT_RULE, SEVERITY_OPTIONS, describeRuleSentence, severityLabel, type RuleDraft } from '@/lib/alerts'
 import type { AlertChannel, AlertRule, Project, RuleSeverity } from '@/types/domain'
 
@@ -31,10 +37,12 @@ function RuleChips({ rule }: { rule: Omit<RuleDraft, 'channelId' | 'projectId'> 
 export function AlertRuleRow({
   rule,
   channel,
+  onEdit,
   onRemove,
 }: {
   rule: AlertRule
   channel: AlertChannel | undefined
+  onEdit?: () => void
   onRemove?: () => void
 }) {
   return (
@@ -47,7 +55,7 @@ export function AlertRuleRow({
         {channel && <ChannelIcon type={channel.type} size="sm" />}
         <span className="truncate font-medium">{channel ? `#${channel.name}` : 'Unknown channel'}</span>
       </div>
-      {onRemove && (
+      {(onEdit || onRemove) && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon-sm" aria-label="Rule actions" className="max-md:ml-auto">
@@ -55,10 +63,19 @@ export function AlertRuleRow({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem variant="destructive" onSelect={onRemove}>
-              <Trash2Icon />
-              Remove rule
-            </DropdownMenuItem>
+            {onEdit && (
+              <DropdownMenuItem onSelect={onEdit}>
+                <PencilIcon />
+                Edit rule
+              </DropdownMenuItem>
+            )}
+            {onEdit && onRemove && <DropdownMenuSeparator />}
+            {onRemove && (
+              <DropdownMenuItem variant="destructive" onSelect={onRemove}>
+                <Trash2Icon />
+                Remove rule
+              </DropdownMenuItem>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       )}
@@ -89,8 +106,8 @@ function OptionCheckbox({
 }
 
 /**
- * Campos de uma regra. Sem `channels`, o canal é fixo; sem `projects`, o escopo é fixo.
- * `rules` (regras existentes) serve para avisar quando a regra vai sobrescrever os padrões da org.
+ * Rule fields. Without `channels` the channel is fixed; without `projects` the scope is fixed.
+ * `rules` (existing rules) is used to warn when the rule will replace the organization defaults.
  */
 export function AlertRuleFields({
   value,
@@ -176,7 +193,7 @@ export function AlertRuleFields({
   )
 }
 
-/** Dialog de criação de regra. `projectId` fixa o escopo (aba do projeto); senão o usuário escolhe. */
+/** Rule creation dialog. `projectId` fixes the scope (project tab); otherwise the user picks it. */
 export function AlertRuleDialog({
   open,
   onOpenChange,
@@ -199,7 +216,7 @@ export function AlertRuleDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
-        {/* Remonta ao abrir para começar sempre com os valores padrão */}
+        {/* Remount on open so the form always starts from the defaults */}
         {open && (
           <RuleDialogBody
             channels={channels}
@@ -264,6 +281,102 @@ function RuleDialogBody({
         <Button type="submit" disabled={saving || !draft.channelId}>
           {saving && <Spinner data-icon="inline-start" />}
           Create rule
+        </Button>
+      </DialogFooter>
+    </form>
+  )
+}
+
+/** Edits a rule's channel and filters; its scope is shown but cannot change. */
+export function EditAlertRuleDialog({
+  rule,
+  scopeLabel,
+  channels,
+  rules,
+  onClose,
+  onSaved,
+}: {
+  rule: AlertRule | null
+  scopeLabel: string
+  channels: AlertChannel[]
+  rules: AlertRule[]
+  onClose: () => void
+  onSaved: (rule: AlertRule) => void
+}) {
+  return (
+    <Dialog open={rule !== null} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
+        {rule && (
+          <EditRuleBody
+            key={rule.id}
+            rule={rule}
+            scopeLabel={scopeLabel}
+            channels={channels}
+            rules={rules}
+            onCancel={onClose}
+            onSaved={onSaved}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function EditRuleBody({
+  rule,
+  scopeLabel,
+  channels,
+  rules,
+  onCancel,
+  onSaved,
+}: {
+  rule: AlertRule
+  scopeLabel: string
+  channels: AlertChannel[]
+  rules: AlertRule[]
+  onCancel: () => void
+  onSaved: (rule: AlertRule) => void
+}) {
+  const [draft, setDraft] = useState<RuleDraft>(rule)
+  const [saving, setSaving] = useState(false)
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    setSaving(true)
+    try {
+      const { channelId, minSeverity, includeKev, includeDev, notifyOnboarding } = draft
+      const { rule: updated } = await updateAlertRuleApi(rule.id, {
+        channelId,
+        minSeverity,
+        includeKev,
+        includeDev,
+        notifyOnboarding,
+      })
+      toast.success('Alert rule updated')
+      onSaved(updated)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to update rule')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <form onSubmit={submit} noValidate className="grid gap-4">
+      <DialogHeader>
+        <DialogTitle>Edit alert rule</DialogTitle>
+        <DialogDescription>
+          Applies to <b className="font-medium text-foreground">{scopeLabel}</b>. To change the scope, create a new rule.
+        </DialogDescription>
+      </DialogHeader>
+      <AlertRuleFields value={draft} onChange={setDraft} channels={channels} rules={rules} />
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onCancel} disabled={saving}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={saving || !draft.channelId}>
+          {saving && <Spinner data-icon="inline-start" />}
+          Save changes
         </Button>
       </DialogFooter>
     </form>
