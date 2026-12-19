@@ -489,3 +489,40 @@ export interface SecurityFinding {
   externalIssueUrl: string | null
   events?: SecurityFindingEvent[]
 }
+
+export type ActivityType =
+  | 'opened'
+  | 'reopened'
+  | 'acceptance_expired'
+  | 'kev_added'
+  | 'epss_increased'
+  | 'fix_available'
+  | 'resolved'
+
+export interface ActivityEvent {
+  id: string
+  type: ActivityType
+  note: string | null
+  details: { from?: number | null; to?: number; fixedVersion?: string } | null
+  createdAt: string
+  finding: {
+    id: string
+    status: FindingStatus
+    canonicalId: string
+    title: string
+    severity: Severity
+    inKev: boolean
+    epss: number | null
+    packageName: string
+    packageVersion: string
+    fixedVersion: string | null
+  }
+  project: { id: string; name: string }
+}
+
+export interface ActivityPage {
+  events: ActivityEvent[]
+  nextCursor: string | null
+  seenAt: string | null
+  unseenCount: number
+}

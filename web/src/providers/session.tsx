@@ -15,6 +15,7 @@ import {
   fetchAlertChannelsApi,
   fetchAuthMeApi,
   fetchDashboardData,
+  fetchActivityApi,
   fetchRemediationsApi,
   linkFindingTicketApi,
   logoutApi,
@@ -41,6 +42,11 @@ interface SessionContextValue {
   loading: boolean
   apiError: string | null
   activeRemediationCount: number
+  /** Finding changes since the user last opened What's new. */
+  unseenActivityCount: number
+  /** Bumps when the server reports new data, so What's new can reload. */
+  activityTick: number
+  refreshUnseenActivity: () => Promise<void>
   remediationTick: number
   notifyRemediationChange: () => void
   securityScanTick: number
@@ -64,6 +70,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(false)
   const [apiError, setApiError] = useState<string | null>(null)
   const [activeRemediationCount, setActiveRemediationCount] = useState(0)
+  const [unseenActivityCount, setUnseenActivityCount] = useState(0)
+  const [activityTick, setActivityTick] = useState(0)
   const [remediationTick, setRemediationTick] = useState(0)
   const notifyRemediationChange = useCallback(() => setRemediationTick((n) => n + 1), [])
   const [securityScanTick, setSecurityScanTick] = useState(0)
@@ -146,8 +154,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
+  const refreshUnseenActivity = useCallback(async () => {
+    try {
+      const page = await fetchActivityApi({ limit: 1 })
+      setUnseenActivityCount(page.unseenCount)
+    } catch {
+      // keep the last known count on transient errors
+    }
+  }, [])
+
   useEffect(() => {
     if (!user) {
+      setUnseenActivityCount(0)
       setGroups([])
       setProjects([])
       setFindings([])
@@ -158,6 +176,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       return
     }
     void loadDashboard(false)
+    void refreshUnseenActivity()
     if (isMaintainerSomewhere(user)) {
       fetchAlertChannelsApi()
         .then(setAlertChannels)
@@ -186,6 +205,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         // ignore non-JSON payloads
       }
       void loadDashboard(true)
+      void refreshUnseenActivity()
+      setActivityTick((n) => n + 1)
     }
     events.addEventListener('update', handleUpdate)
 
@@ -193,6 +214,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (document.visibilityState === 'visible') {
         void loadDashboard(true)
         void loadActiveRemediationCount()
+        void refreshUnseenActivity()
       }
     }
     document.addEventListener('visibilitychange', handleVisibility)
@@ -202,7 +224,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       events.close()
       document.removeEventListener('visibilitychange', handleVisibility)
     }
-  }, [user, loadDashboard, loadActiveRemediationCount])
+  }, [user, loadDashboard, loadActiveRemediationCount, refreshUnseenActivity])
 
   useEffect(() => {
     if (!user) return
@@ -298,6 +320,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         loading,
         apiError,
         activeRemediationCount,
+        unseenActivityCount,
+        activityTick,
+        refreshUnseenActivity,
         remediationTick,
         notifyRemediationChange,
         securityScanTick,
@@ -342,6 +367,9 @@ export function useSession(): Omit<SessionContextValue, 'user' | 'authLoading' |
     loading,
     apiError,
     activeRemediationCount,
+    unseenActivityCount,
+    activityTick,
+    refreshUnseenActivity,
     remediationTick,
     notifyRemediationChange,
     securityScanTick,
@@ -369,6 +397,9 @@ export function useSession(): Omit<SessionContextValue, 'user' | 'authLoading' |
     loading,
     apiError,
     activeRemediationCount,
+    unseenActivityCount,
+    activityTick,
+    refreshUnseenActivity,
     remediationTick,
     notifyRemediationChange,
     securityScanTick,

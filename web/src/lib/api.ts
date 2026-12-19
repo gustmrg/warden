@@ -1,4 +1,7 @@
 import type {
+  ActivityEvent,
+  ActivityPage,
+  ActivityType,
   Advisory,
   AgentPreset,
   AgentProfile,
@@ -946,4 +949,34 @@ export async function cancelSecurityScanApi(scanId: string): Promise<SecuritySca
     method: 'POST',
   })
   return res.scan
+}
+
+// --- What's new (finding activity) ---
+
+type ApiActivityEvent = Omit<ActivityEvent, 'finding'> & {
+  finding: Omit<ActivityEvent['finding'], 'status'> & { status: ApiFinding['status'] }
+}
+
+export async function fetchActivityApi(params?: {
+  types?: ActivityType[]
+  projectId?: string
+  cursor?: string
+  limit?: number
+}): Promise<ActivityPage> {
+  const q = new URLSearchParams()
+  if (params?.types?.length) q.set('type', params.types.join(','))
+  if (params?.projectId) q.set('projectId', params.projectId)
+  if (params?.cursor) q.set('cursor', params.cursor)
+  if (params?.limit) q.set('limit', String(params.limit))
+  const qs = q.toString()
+  const res = await request<Omit<ActivityPage, 'events'> & { events: ApiActivityEvent[] }>(`/api/v1/activity${qs ? `?${qs}` : ''}`)
+  return {
+    ...res,
+    events: res.events.map((ev) => ({ ...ev, finding: { ...ev.finding, status: mapStatus(ev.finding.status) } })),
+  }
+}
+
+/** Marks activity as seen up to `until` (the newest event shown), so events that arrive meanwhile stay unseen. */
+export async function markActivitySeenApi(until?: string): Promise<{ seenAt: string }> {
+  return request('/api/v1/activity/seen', { method: 'POST', body: JSON.stringify(until ? { until } : {}) })
 }

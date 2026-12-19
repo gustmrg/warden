@@ -13,6 +13,7 @@ import { ReportsPage } from '@/pages/reports-page'
 import { SecurityFindingDetailPage } from '@/pages/security-finding-detail-page'
 import { SecurityScansPage } from '@/pages/security-scans-page'
 import { VulnerabilitiesPage } from '@/pages/vulnerabilities-page'
+import { WhatsNewPage } from '@/pages/whats-new-page'
 import { SettingsPage } from '@/pages/settings-page'
 import { IntegrationsPage } from '@/pages/integrations-page'
 import { SourcesPage } from '@/pages/sources-page'
@@ -46,6 +47,7 @@ export default function App() {
           <Route path="projects/:id/:tab?" element={<ProjectPage />} />
           <Route path="vulnerabilities" element={<VulnerabilitiesPage />} />
           <Route path="vulnerabilities/:id" element={<FindingPage />} />
+          <Route path="whats-new" element={<WhatsNewPage />} />
           <Route path="security-scans" element={<SecurityScansPage />} />
           <Route path="security-scans/findings/:id" element={<SecurityFindingDetailPage />} />
           <Route path="agent-runs" element={<AgentRunsPage />} />
