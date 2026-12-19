@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Chips, Empty, Field, ListCard, Muted, PageHeader, Row, RowTitle, SectionTitle } from '@/components/page'
 import { UserAvatar } from '@/components/layout/user-avatar'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Tag } from '@/components/tags'
 import {
   deleteMemberApi,
@@ -25,7 +26,7 @@ import {
 } from '@/lib/api'
 import { ROLE_LABEL, isAdmin, roleScopeLabel, userScopeSummary } from '@/lib/domain'
 import { useSession } from '@/providers/session'
-import type { Role, User } from '@/types/domain'
+import type { Role, RoleAssignment, User } from '@/types/domain'
 
 const ROLES_HELP: [string, string][] = [
   ['Admin', 'Organization-wide only. Manages members, alert channels, default SLA policies, and integrations.'],
@@ -39,6 +40,8 @@ export function MembersPage() {
   const [loading, setLoading] = useState(true)
   const [inviteOpen, setInviteOpen] = useState(false)
   const [roleTarget, setRoleTarget] = useState<User | null>(null)
+  const [memberToRemove, setMemberToRemove] = useState<User | null>(null)
+  const [roleToRemove, setRoleToRemove] = useState<{ member: User; role: RoleAssignment } | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -119,7 +122,7 @@ export function MembersPage() {
                         type="button"
                         className="ml-0.5 rounded hover:text-destructive"
                         title="Remove role"
-                        onClick={() => handleDeleteRole(u.id, r.assignmentId!)}
+                        onClick={() => setRoleToRemove({ member: u, role: r })}
                       >
                         <XIcon className="size-3" />
                       </button>
@@ -134,7 +137,7 @@ export function MembersPage() {
                     variant="ghost"
                     size="icon-sm"
                     title="Remove member"
-                    onClick={() => handleDeleteMember(u)}
+                    onClick={() => setMemberToRemove(u)}
                   >
                     <Trash2Icon className="size-3.5 text-muted-foreground hover:text-destructive" />
                   </Button>
@@ -174,6 +177,27 @@ export function MembersPage() {
           groups={groups}
           projects={projects}
           onSaved={load}
+        />
+      )}
+
+      {memberToRemove && (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => !open && setMemberToRemove(null)}
+          title={`Remove ${memberToRemove.name}?`}
+          description={`${memberToRemove.email} loses access to Warden right away. You can invite them again later.`}
+          confirmLabel="Remove member"
+          onConfirm={() => handleDeleteMember(memberToRemove)}
+        />
+      )}
+      {roleToRemove && (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => !open && setRoleToRemove(null)}
+          title="Remove this role?"
+          description={`${roleToRemove.member.name} loses ${ROLE_LABEL[roleToRemove.role.role]} access on ${roleScopeLabel(roleToRemove.role)}.`}
+          confirmLabel="Remove role"
+          onConfirm={() => handleDeleteRole(roleToRemove.member.id, roleToRemove.role.assignmentId!)}
         />
       )}
     </>

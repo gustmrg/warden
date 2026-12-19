@@ -13,6 +13,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { ListCard, Muted, Note, PageHeader, PaddedCard, Row, RowTitle } from '@/components/page'
 import { AlertRuleDialog, AlertRuleRow } from '@/components/alert-rules'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ChannelIcon } from '@/components/channel-icon'
 import { Tag } from '@/components/tags'
 import { AddChannelDialog } from '@/pages/alerts/add-channel-dialog'
@@ -25,11 +26,12 @@ export function AlertsPage() {
   const { me, projects, alertChannels, setAlertChannels } = useSession()
   const channels = alertChannels ?? []
   const [rules, setRules] = useState<AlertRule[]>([])
-  // Se a sessão já sabe que não há canais, mostra o onboarding na hora e só revalida em segundo plano.
+  // When the session already knows there are no channels, show onboarding right away and revalidate in the background.
   const [loading, setLoading] = useState(alertChannels?.length !== 0)
   const [addChannelOpen, setAddChannelOpen] = useState(false)
   const [ruleDialog, setRuleDialog] = useState<{ open: boolean; channelId?: string }>({ open: false })
-  const [deletingRuleId, setDeletingRuleId] = useState<string | null>(null)
+  const [ruleToRemove, setRuleToRemove] = useState<AlertRule | null>(null)
+  const [channelToRemove, setChannelToRemove] = useState<AlertChannel | null>(null)
 
   useEffect(() => {
     fetchAlertConfigApi()
@@ -77,15 +79,12 @@ export function AlertsPage() {
   }
 
   const removeRule = async (r: AlertRule) => {
-    setDeletingRuleId(r.id)
     try {
       await deleteAlertRuleApi(r.id)
       setRules((list) => list.filter((x) => x.id !== r.id))
       toast.success('Rule removed')
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to remove rule')
-    } finally {
-      setDeletingRuleId(null)
     }
   }
 
@@ -94,8 +93,7 @@ export function AlertsPage() {
       key={r.id}
       rule={r}
       channel={channelById(r.channelId)}
-      onDelete={() => removeRule(r)}
-      deleting={deletingRuleId === r.id}
+      onDelete={() => setRuleToRemove(r)}
     />
   )
 
@@ -196,7 +194,7 @@ export function AlertsPage() {
                               Send test message
                             </DropdownMenuItem>
                             <DropdownMenuSeparator />
-                            <DropdownMenuItem variant="destructive" disabled={count > 0} onSelect={() => void removeChannel(c)}>
+                            <DropdownMenuItem variant="destructive" disabled={count > 0} onSelect={() => setChannelToRemove(c)}>
                               <Trash2Icon />
                               {count > 0 ? 'Remove channel (remove its rules first)' : 'Remove channel'}
                             </DropdownMenuItem>
@@ -263,6 +261,26 @@ export function AlertsPage() {
         initialChannelId={ruleDialog.channelId}
         onCreated={addRule}
       />
+      {ruleToRemove && (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => !open && setRuleToRemove(null)}
+          title="Remove this rule?"
+          description={`#${channelById(ruleToRemove.channelId)?.name ?? 'unknown'} stops receiving the alerts this rule sends.`}
+          confirmLabel="Remove rule"
+          onConfirm={() => removeRule(ruleToRemove)}
+        />
+      )}
+      {channelToRemove && (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => !open && setChannelToRemove(null)}
+          title={`Remove #${channelToRemove.name}?`}
+          description="Warden deletes the stored webhook and stops posting to this channel. The Discord channel itself is not changed."
+          confirmLabel="Remove channel"
+          onConfirm={() => removeChannel(channelToRemove)}
+        />
+      )}
     </>
   )
 }

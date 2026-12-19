@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { FilterSelect } from '@/components/filter-select'
 import { Empty, Field, LinkButton, ListCard, Mono, Muted, Note, PageHeader, Row, RowSide, RowTitle, SectionTitle } from '@/components/page'
 import { Tag } from '@/components/tags'
@@ -96,13 +97,13 @@ export function IntegrationsPage() {
   const [loadingCreds, setLoadingCreds] = useState(true)
   const [addCredOpen, setAddCredOpen] = useState(false)
   const [editingCred, setEditingCred] = useState<GitCredential | null>(null)
-  const [deletingCredId, setDeletingCredId] = useState<string | null>(null)
+  const [credToRemove, setCredToRemove] = useState<GitCredential | null>(null)
 
   const [profiles, setProfiles] = useState<AgentProfile[]>([])
   const [loadingAgents, setLoadingAgents] = useState(true)
   const [addAgentOpen, setAddAgentOpen] = useState(false)
   const [editingAgent, setEditingAgent] = useState<AgentProfile | null>(null)
-  const [deletingAgentId, setDeletingAgentId] = useState<string | null>(null)
+  const [agentToRemove, setAgentToRemove] = useState<AgentProfile | null>(null)
 
   const loadCredentials = useCallback(async () => {
     try {
@@ -137,28 +138,22 @@ export function IntegrationsPage() {
   if (!admin) return <Navigate to="/vulnerabilities" replace />
 
   const handleDeleteCred = async (c: GitCredential) => {
-    setDeletingCredId(c.id)
     try {
       await deleteGitCredentialApi(c.id)
       toast.success(`Credential "${c.name}" removed`)
       await loadCredentials()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to remove credential')
-    } finally {
-      setDeletingCredId(null)
     }
   }
 
   const handleDeleteAgent = async (ap: AgentProfile) => {
-    setDeletingAgentId(ap.id)
     try {
       await deleteAgentProfileApi(ap.id)
       toast.success(`Agent profile "${ap.name}" removed`)
       await loadAgents()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to remove agent profile')
-    } finally {
-      setDeletingAgentId(null)
     }
   }
 
@@ -234,9 +229,9 @@ export function IntegrationsPage() {
                 <Button
                   variant="ghost"
                   size="sm"
-                  disabled={c.projectCount > 0 || deletingCredId === c.id}
+                  disabled={c.projectCount > 0}
                   title={c.projectCount > 0 ? 'Unlink this credential from all projects before removing it' : undefined}
-                  onClick={() => void handleDeleteCred(c)}
+                  onClick={() => setCredToRemove(c)}
                 >
                   <Trash2Icon className="size-3.5" />
                   Remove
@@ -311,8 +306,7 @@ export function IntegrationsPage() {
                 <Button
                   variant="ghost"
                   size="sm"
-                  disabled={deletingAgentId === ap.id}
-                  onClick={() => void handleDeleteAgent(ap)}
+                  onClick={() => setAgentToRemove(ap)}
                 >
                   <Trash2Icon className="size-3.5" />
                   Remove
@@ -339,6 +333,30 @@ export function IntegrationsPage() {
         isFirst={profiles.length === 0}
       />
       <EditAgentProfileDialog profile={editingAgent} onClose={() => setEditingAgent(null)} onSaved={loadAgents} />
+      {credToRemove && (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => !open && setCredToRemove(null)}
+          title={`Remove "${credToRemove.name}"?`}
+          description="Warden deletes the encrypted secret. This can't be undone."
+          confirmLabel="Remove credential"
+          onConfirm={() => handleDeleteCred(credToRemove)}
+        />
+      )}
+      {agentToRemove && (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => !open && setAgentToRemove(null)}
+          title={`Remove "${agentToRemove.name}"?`}
+          description={
+            agentToRemove.projectCount > 0
+              ? `${agentToRemove.projectCount} ${agentToRemove.projectCount === 1 ? 'project uses' : 'projects use'} this profile and will fall back to the organization default.`
+              : 'Users can no longer pick this profile when they trigger a fix.'
+          }
+          confirmLabel="Remove profile"
+          onConfirm={() => handleDeleteAgent(agentToRemove)}
+        />
+      )}
     </>
   )
 }

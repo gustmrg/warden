@@ -5,6 +5,7 @@ import { PlusIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ListCard, Note, SectionTitle } from '@/components/page'
 import { AlertRuleDialog, AlertRuleRow } from '@/components/alert-rules'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { deleteAlertRuleApi, fetchAlertConfigApi } from '@/lib/api'
 import type { AlertChannel, AlertRule, Project } from '@/types/domain'
 
@@ -13,7 +14,7 @@ export function ProjectAlertsSection({ project: p }: { project: Project }) {
   const [rules, setRules] = useState<AlertRule[]>([])
   const [loaded, setLoaded] = useState(false)
   const [dialogOpen, setDialogOpen] = useState(false)
-  const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [ruleToRemove, setRuleToRemove] = useState<AlertRule | null>(null)
 
   useEffect(() => {
     fetchAlertConfigApi()
@@ -35,15 +36,12 @@ export function ProjectAlertsSection({ project: p }: { project: Project }) {
   const channelById = (id: string) => channels.find((c) => c.id === id)
 
   const remove = async (r: AlertRule) => {
-    setDeletingId(r.id)
     try {
       await deleteAlertRuleApi(r.id)
       setRules((list) => list.filter((x) => x.id !== r.id))
       toast.success(projectRules.length === 1 ? 'Rule removed — project now follows the default rules' : 'Rule removed')
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to remove rule')
-    } finally {
-      setDeletingId(null)
     }
   }
 
@@ -89,8 +87,7 @@ export function ProjectAlertsSection({ project: p }: { project: Project }) {
               key={r.id}
               rule={r}
               channel={channelById(r.channelId)}
-              onDelete={() => remove(r)}
-              deleting={deletingId === r.id}
+              onDelete={() => setRuleToRemove(r)}
             />
           ))}
         </ListCard>
@@ -107,6 +104,20 @@ export function ProjectAlertsSection({ project: p }: { project: Project }) {
           setDialogOpen(false)
         }}
       />
+      {ruleToRemove && (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => !open && setRuleToRemove(null)}
+          title="Remove this rule?"
+          description={
+            projectRules.length === 1
+              ? `This is the project's last rule, so ${p.name} will follow the organization default rules again.`
+              : `#${channelById(ruleToRemove.channelId)?.name ?? 'unknown'} stops receiving the alerts this rule sends for ${p.name}.`
+          }
+          confirmLabel="Remove rule"
+          onConfirm={() => remove(ruleToRemove)}
+        />
+      )}
     </>
   )
 }
