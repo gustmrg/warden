@@ -84,6 +84,7 @@ export function AppLayout() {
     { to: '/security-scans', label: 'Security scans', icon: ShieldAlertIcon, alsoActiveOn: '/security-scans' },
     { to: '/agent-runs', label: 'Agent runs', icon: BotIcon, count: activeRemediationCount, alsoActiveOn: '/agent-runs' },
     ...(isMaintainerSomewhere(me) ? [{ to: '/reports', label: 'Reports', icon: ChartColumnIcon }] : []),
+    { to: '/sources', label: 'Sources', icon: DatabaseIcon },
   ]
   const config: NavItem[] = [
     ...(isMaintainerSomewhere(me) ? [{ to: '/alerts', label: 'Alerts', icon: BellIcon }] : []),
@@ -93,7 +94,6 @@ export function AppLayout() {
           { to: '/integrations', label: 'Integrations', icon: KeyRoundIcon },
         ]
       : []),
-    { to: '/sources', label: 'Sources', icon: DatabaseIcon },
   ]
 
   return (
@@ -125,7 +125,7 @@ export function AppLayout() {
 
           <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto max-md:flex-none max-md:flex-row max-md:overflow-x-auto">
             <NavSection title="Monitoring" items={monitoring} collapsed={collapsed} first />
-            <NavSection title="Configuration" items={config} collapsed={collapsed} />
+            {config.length > 0 && <NavSection title="Configuration" items={config} collapsed={collapsed} />}
           </nav>
 
           <div className="mt-auto border-t pt-2.5">
