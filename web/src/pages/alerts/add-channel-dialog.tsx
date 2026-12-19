@@ -10,7 +10,7 @@ import { Field, LinkButton } from '@/components/page'
 import { AlertRuleFields } from '@/components/alert-rules'
 import { ChannelIcon } from '@/components/channel-icon'
 import { createAlertChannelApi, createAlertRuleApi, testAlertChannelApi } from '@/lib/api'
-import { CHANNEL_PLATFORMS, DEFAULT_RULE, type RuleDraft } from '@/lib/alerts'
+import { CHANNEL_PLATFORMS, DEFAULT_RULE, channelNameSchema, type RuleDraft } from '@/lib/alerts'
 import type { AlertChannel, AlertRule, ChannelType, Project } from '@/types/domain'
 
 interface AddChannelDialogProps {
@@ -78,11 +78,7 @@ function StepHeader({ type, step, title, description }: { type: ChannelType; ste
 }
 
 const connectSchema = z.object({
-  name: z
-    .string()
-    .trim()
-    .transform((v) => v.replace(/^#/, ''))
-    .pipe(z.string().min(1, 'Enter the channel name.').max(80, 'Maximum is 80 characters.')),
+  name: channelNameSchema,
   webhookUrl: z.string().trim().min(1, 'Paste the webhook URL.'),
 })
 

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
-import { MoreHorizontalIcon, PlusIcon, SendIcon, Trash2Icon } from 'lucide-react'
+import { MoreHorizontalIcon, PencilIcon, PlusIcon, SendIcon, Trash2Icon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -14,6 +14,7 @@ import { ListCard, Muted, Row, RowTitle, TabToolbar } from '@/components/page'
 import { ChannelIcon } from '@/components/channel-icon'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Tag } from '@/components/tags'
+import { EditChannelDialog } from '@/pages/alerts/edit-channel-dialog'
 import { deleteAlertChannelApi, testAlertChannelApi } from '@/lib/api'
 import { isAdmin } from '@/lib/domain'
 import { useSession } from '@/providers/session'
@@ -33,6 +34,7 @@ export function ChannelsTab({
   const { me, setAlertChannels } = useSession()
   const admin = isAdmin(me)
   const [channelToRemove, setChannelToRemove] = useState<AlertChannel | null>(null)
+  const [channelToEdit, setChannelToEdit] = useState<AlertChannel | null>(null)
 
   const ruleCount = (channelId: string) => rules.filter((r) => r.channelId === channelId).length
 
@@ -103,6 +105,10 @@ export function ChannelsTab({
                   </DropdownMenuItem>
                   {admin && (
                     <>
+                      <DropdownMenuItem onSelect={() => setChannelToEdit(c)}>
+                        <PencilIcon />
+                        Edit channel
+                      </DropdownMenuItem>
                       <DropdownMenuItem onSelect={() => void sendTest(c)}>
                         <SendIcon />
                         Send test message
@@ -121,6 +127,16 @@ export function ChannelsTab({
         })}
       </ListCard>
 
+      <EditChannelDialog
+        channel={channelToEdit}
+        onClose={() => setChannelToEdit(null)}
+        onSaved={(updated) => {
+          setAlertChannels((list) =>
+            (list ?? []).map((x) => (x.id === updated.id ? updated : x)).sort((a, b) => a.name.localeCompare(b.name)),
+          )
+          setChannelToEdit(null)
+        }}
+      />
       {channelToRemove && (
         <ConfirmDialog
           open
