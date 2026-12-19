@@ -15,7 +15,7 @@ import { SecurityScansPage } from '@/pages/security-scans-page'
 import { VulnerabilitiesPage } from '@/pages/vulnerabilities-page'
 import { WhatsNewPage } from '@/pages/whats-new-page'
 import { SettingsPage } from '@/pages/settings-page'
-import { IntegrationsPage } from '@/pages/integrations-page'
+import { IntegrationsPage } from '@/pages/integrations/integrations-page'
 import { SourcesPage } from '@/pages/sources-page'
 import { useAuth } from '@/providers/session'
 
@@ -56,7 +56,7 @@ export default function App() {
           <Route path="alerts/:tab?" element={<AlertsPage />} />
           <Route path="members" element={<MembersPage />} />
           <Route path="sources" element={<SourcesPage />} />
-          <Route path="integrations" element={<IntegrationsPage />} />
+          <Route path="integrations/:tab?" element={<IntegrationsPage />} />
           <Route path="settings" element={<SettingsPage />} />
           <Route path="*" element={<Navigate to="/projects" replace />} />
         </Route>

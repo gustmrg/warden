@@ -3,9 +3,8 @@ import { Navigate, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { PlusIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent } from '@/components/ui/tabs'
-import { ListCard, Muted, PageHeader, PaddedCard, Row } from '@/components/page'
+import { Muted, PageHeader, PaddedCard, SkeletonRows } from '@/components/page'
 import { AlertRuleDialog } from '@/components/alert-rules'
 import { ChannelIcon } from '@/components/channel-icon'
 import { LineTabsList } from '@/components/line-tabs'
@@ -51,17 +50,7 @@ export function AlertsPage() {
       <PageHeader title="Alerts" sub="Choose which new vulnerabilities Warden posts to your Discord channels." />
 
       {loading ? (
-        <ListCard>
-          {[0, 1, 2].map((i) => (
-            <Row key={i}>
-              <Skeleton className="size-8 rounded-md" />
-              <div className="grid flex-1 gap-1.5">
-                <Skeleton className="h-4 w-40" />
-                <Skeleton className="h-3 w-64 max-w-full" />
-              </div>
-            </Row>
-          ))}
-        </ListCard>
+        <SkeletonRows leading />
       ) : channels.length === 0 ? (
         <PaddedCard className="flex flex-col items-center px-6 py-10 text-center">
           <ChannelIcon type="discord" size="lg" />

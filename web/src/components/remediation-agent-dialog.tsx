@@ -212,8 +212,8 @@ function RemediationAgentForm({
             Project → Settings → Automated remediation
           </Link>
           . Create or update tokens in{' '}
-          <Link to="/integrations" onClick={onClose} className="font-medium text-primary hover:underline">
-            Integrations
+          <Link to="/integrations/git-credentials" onClick={onClose} className="font-medium text-primary hover:underline">
+            Integrations → Git credentials
           </Link>
           .
         </Note>
@@ -222,8 +222,8 @@ function RemediationAgentForm({
       {!loadingProfiles && profiles.length === 0 && (
         <Note tone="warn" className="mb-0">
           No enabled coding agent profiles found. Configure one under{' '}
-          <Link to="/integrations" onClick={onClose} className="font-medium text-primary hover:underline">
-            Integrations
+          <Link to="/integrations/coding-agents" onClick={onClose} className="font-medium text-primary hover:underline">
+            Integrations → Coding agents
           </Link>
           .
         </Note>

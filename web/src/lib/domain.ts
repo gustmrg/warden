@@ -173,3 +173,9 @@ export const hasEmptyInventory = (p: Project) => Boolean(p.inventory) && !p.comp
 
 export const LOCKFILES_DOCS_URL =
   'https://github.com/gustmrg/warden/blob/main/docs/connecting-repositories.md#before-you-start-lockfiles'
+
+export const GIT_CREDENTIALS_DOCS_URL =
+  'https://github.com/gustmrg/warden/blob/main/docs/connecting-repositories.md#private-github-repositories'
+
+export const CODING_AGENTS_DOCS_URL =
+  'https://github.com/gustmrg/warden/blob/main/docs/deploy.md#automated-remediation-worker-optional'

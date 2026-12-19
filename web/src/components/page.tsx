@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { ArrowLeftIcon, ChevronRightIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Card } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
 
 export function PageHeader({ title, sub, actions, children }: { title: ReactNode; sub?: ReactNode; actions?: ReactNode; children?: ReactNode }) {
   return (
@@ -236,6 +237,23 @@ export function Muted({ className, ...props }: ComponentProps<'div'>) {
 
 export function Mono({ className, ...props }: ComponentProps<'span'>) {
   return <span className={cn('font-mono text-[12.5px]', className)} {...props} />
+}
+
+/** Loading placeholder for a `ListCard`, shaped like rows with an optional leading icon or avatar. */
+export function SkeletonRows({ count = 3, leading = false }: { count?: number; leading?: boolean }) {
+  return (
+    <ListCard>
+      {Array.from({ length: count }, (_, i) => (
+        <Row key={i}>
+          {leading && <Skeleton className="size-8 shrink-0 rounded-md" />}
+          <div className="grid flex-1 gap-1.5">
+            <Skeleton className="h-4 w-40" />
+            <Skeleton className="h-3 w-64 max-w-full" />
+          </div>
+        </Row>
+      ))}
+    </ListCard>
+  )
 }
 
 export function Empty({ children }: { children: ReactNode }) {
