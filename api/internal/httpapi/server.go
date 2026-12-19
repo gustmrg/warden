@@ -159,6 +159,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/reports/export", s.requireAuth(s.handleReportExport))
 
 	mux.HandleFunc("GET /api/v1/events", s.requireAuth(s.handleEvents))
+	mux.HandleFunc("GET /api/v1/activity", s.requireAuth(s.handleListActivity))
+	mux.HandleFunc("POST /api/v1/activity/seen", s.requireAuth(s.handleMarkActivitySeen))
 	mux.HandleFunc("GET /api/v1/sources", s.requireAuth(s.handleListSources))
 	mux.HandleFunc("POST /api/v1/sync", s.requireAuth(s.handleTriggerSync))
 

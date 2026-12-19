@@ -1116,6 +1116,11 @@ type SourceSync struct {
 	Cursor       *string   `json:"cursor"`
 }
 
+type UserActivitySeen struct {
+	UserID uuid.UUID `json:"user_id"`
+	SeenAt time.Time `json:"seen_at"`
+}
+
 type UserApiToken struct {
 	ID          uuid.UUID  `json:"id"`
 	UserID      uuid.UUID  `json:"user_id"`
