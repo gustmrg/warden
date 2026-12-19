@@ -345,4 +345,26 @@ func TestAlertUpdateHTTPAPIWithPostgres(t *testing.T) {
 			t.Fatalf("expected one verification call to the canonical webhook, got %v", discordCalls)
 		}
 	})
+
+	t.Run("delete rule authorization", func(t *testing.T) {
+		rulePath := func(id uuid.UUID) string { return "/api/v1/alert-rules/" + id.String() }
+		status, body := do(readerCookies, http.MethodDelete, rulePath(ruleA.Rule.ID), "", nil)
+		expect(http.StatusForbidden, status, body, "reader on project rule")
+		status, body = do(maintainerCookies, http.MethodDelete, rulePath(ruleB.Rule.ID), "", nil)
+		expect(http.StatusForbidden, status, body, "maintainer on another project's rule")
+		status, body = do(maintainerCookies, http.MethodDelete, rulePath(defaultRule.Rule.ID), "", nil)
+		expect(http.StatusForbidden, status, body, "maintainer on default rule")
+		for _, id := range []uuid.UUID{ruleB.Rule.ID, defaultRule.Rule.ID} {
+			if _, err := st.Queries.GetAlertRuleByIDAndOrg(ctx, sqlc.GetAlertRuleByIDAndOrgParams{ID: id, OrganizationID: tenant.Organization.ID}); err != nil {
+				t.Fatalf("rule %s was deleted by a forbidden request: %v", id, err)
+			}
+		}
+
+		status, body = do(maintainerCookies, http.MethodDelete, rulePath(ruleA.Rule.ID), "", nil)
+		expect(http.StatusOK, status, body, "maintainer on own project rule")
+		status, body = do(adminCookies, http.MethodDelete, rulePath(defaultRule.Rule.ID), "", nil)
+		expect(http.StatusOK, status, body, "admin on default rule")
+		status, body = do(adminCookies, http.MethodDelete, rulePath(uuid.New()), "", nil)
+		expect(http.StatusNotFound, status, body, "missing rule")
+	})
 }

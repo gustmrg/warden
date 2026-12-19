@@ -604,7 +604,31 @@ func (s *Server) handleDeleteAlertRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	deletedID, err := s.store.Queries.DeleteAlertRule(r.Context(), id)
+	ctx := r.Context()
+	tenant, err := s.store.EnsureDefaultTenant(ctx)
+	if err != nil {
+		s.logger.Error("ensure default tenant", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to delete rule")
+		return
+	}
+	rule, err := s.store.Queries.GetAlertRuleByIDAndOrg(ctx, sqlc.GetAlertRuleByIDAndOrgParams{
+		ID:             id,
+		OrganizationID: tenant.Organization.ID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "Rule not found")
+		return
+	}
+	if err != nil {
+		s.logger.Error("get alert rule", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to delete rule")
+		return
+	}
+	if !s.authorizeAlertRuleScope(w, r, tenant.Organization.ID, rule.ProjectID, "delete", "Failed to delete rule") {
+		return
+	}
+
+	deletedID, err := s.store.Queries.DeleteAlertRule(ctx, rule.ID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "Rule not found")
 		return
