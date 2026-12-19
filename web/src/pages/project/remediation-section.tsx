@@ -148,8 +148,8 @@ export function ProjectRemediationSection({
             />
             <p className="mt-1.25 text-[11.5px] text-muted-foreground">
               Only credentials with <b>Read &amp; write</b> permissions appear here. Manage tokens under{' '}
-              <Link to="/integrations" className="text-primary hover:underline">
-                Integrations
+              <Link to="/integrations/git-credentials" className="text-primary hover:underline">
+                Integrations → Git credentials
               </Link>
               .
             </p>
@@ -176,8 +176,8 @@ export function ProjectRemediationSection({
             />
             <p className="mt-1.25 text-[11.5px] text-muted-foreground">
               Pre-selected when triggering a fix on this project. Configure agent CLIs in{' '}
-              <Link to="/integrations" className="text-primary hover:underline">
-                Integrations
+              <Link to="/integrations/coding-agents" className="text-primary hover:underline">
+                Integrations → Coding agents
               </Link>
               .
             </p>

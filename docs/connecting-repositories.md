@@ -78,7 +78,7 @@ A GitHub App is not tied to a person. With an App credential, Warden creates a o
 7. Under **Private keys**, click **Generate a private key**. GitHub downloads a `.pem` file once; keep it out of any repository.
 8. Optionally upload a logo under **Display information**. It becomes the avatar on commits and pull requests.
 9. Click **Install App**, choose **Only select repositories**, and select the repositories Warden should use. The installation ID is the number at the end of the installation page URL (`…/settings/installations/<id>`).
-10. In Warden, make sure `ENCRYPTION_KEY` is set, open **Integrations → Add credential**, choose **GitHub App**, and enter the App ID, installation ID, and `.pem` file. Warden checks the App with GitHub before saving.
+10. In Warden, make sure `ENCRYPTION_KEY` is set, open **Integrations → Git credentials → Add credential**, choose **GitHub App**, and enter the App ID, installation ID, and `.pem` file. Warden checks the App with GitHub before saving.
 11. Select the credential under **Project → Settings → GitHub credential** (pull mode) or **Project → Settings → Automated remediation → GitHub write credential** (agent pull requests).
 
 Warden reads the access level from the installation: **Contents** and **Pull requests** with **Read and write** show the credential as **Read & write**. If you change the App's permissions later, accept the new permissions on the installation, then open the credential under **Integrations → Git credentials** and click **Save changes** so Warden checks it again.

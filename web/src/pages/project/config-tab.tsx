@@ -272,8 +272,8 @@ export function ConfigTab({ project: p }: { project: Project }) {
               />
               <p className="mt-1.25 text-[11.5px] text-muted-foreground">
                 Used only when cloning from <Mono className="text-[11.5px]">github.com</Mono>. Manage reusable tokens in{' '}
-                <Link to="/integrations" className="text-primary hover:underline">
-                  Integrations
+                <Link to="/integrations/git-credentials" className="text-primary hover:underline">
+                  Integrations → Git credentials
                 </Link>
                 .
               </p>
