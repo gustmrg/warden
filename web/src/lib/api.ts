@@ -13,6 +13,9 @@ import type {
   GitAccessScope,
   GitCredential,
   Group,
+  IntegrationConnection,
+  IntegrationProvider,
+  IntegrationTestResult,
   Project,
   ProjectDependency,
   ProjectMember,
@@ -998,4 +1001,66 @@ export async function fetchActivityApi(params?: {
 /** Marks activity as seen up to `until` (the newest event shown), so events that arrive meanwhile stay unseen. */
 export async function markActivitySeenApi(until?: string): Promise<{ seenAt: string }> {
   return request('/api/v1/activity/seen', { method: 'POST', body: JSON.stringify(until ? { until } : {}) })
+}
+
+// --- Organization integration connections (Jira, Linear, GitLab) ---
+
+export async function fetchIntegrationsApi(): Promise<{
+  connections: IntegrationConnection[]
+  encryptionConfigured: boolean
+  allowedHosts: string[]
+}> {
+  return request('/api/v1/integrations')
+}
+
+export async function createIntegrationApi(input: {
+  provider: IntegrationProvider
+  name: string
+  baseUrl?: string
+  apiKey?: string
+  email?: string
+  apiToken?: string
+}): Promise<IntegrationConnection> {
+  const res = await request<{ connection: IntegrationConnection }>('/api/v1/integrations', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+  return res.connection
+}
+
+export async function updateIntegrationApi(
+  id: string,
+  input: { name?: string; baseUrl?: string; writeEnabled?: boolean },
+): Promise<IntegrationConnection> {
+  const res = await request<{ connection: IntegrationConnection }>(`/api/v1/integrations/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  })
+  return res.connection
+}
+
+export async function testIntegrationApi(id: string): Promise<IntegrationTestResult> {
+  return request<IntegrationTestResult>(`/api/v1/integrations/${id}/test`, { method: 'POST' })
+}
+
+export async function rotateIntegrationApi(
+  id: string,
+  input: { apiKey?: string; email?: string; apiToken?: string },
+): Promise<IntegrationConnection> {
+  const res = await request<{ connection: IntegrationConnection }>(`/api/v1/integrations/${id}/rotate`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+  return res.connection
+}
+
+export async function revokeIntegrationApi(id: string): Promise<IntegrationConnection> {
+  const res = await request<{ connection: IntegrationConnection }>(`/api/v1/integrations/${id}/revoke`, {
+    method: 'POST',
+  })
+  return res.connection
+}
+
+export async function deleteIntegrationApi(id: string): Promise<void> {
+  await request<{ deleted: boolean }>(`/api/v1/integrations/${id}`, { method: 'DELETE' })
 }

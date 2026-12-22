@@ -163,6 +163,8 @@ The dashboard runs at `http://localhost:5173` (sign in with any email under **De
 | `AUTH_ALLOWED_DOMAINS` | No | — | Comma-separated email domains that may sign in without an invite, as readers |
 | `SESSION_TTL_HOURS` | No | `168` | Hours a web session stays valid without use. Each request renews it, up to 30 days after sign-in. |
 | `SECURITY_SCAN_ALLOW_PRIVATE_TARGETS` | No | `false` | Allow passive HTTP/TLS audits and target verification to connect to private/loopback IPs (disabled by default for SSRF protection) |
+| `INTEGRATION_ALLOWED_HOSTS` | No | — | Comma-separated hostnames, IPs, or `*.domain` patterns approved for integration connections on private networks |
+| `INTEGRATION_CA_CERT_FILE` | No | — | Optional PEM CA certificate file trusted when verifying TLS on internal integration hosts |
 | `WEB_DIST_DIR` | No | — | Path to the dashboard build (`web/dist`); when set, the API also serves the SPA (set automatically in the Docker image) |
 
 ---
@@ -308,6 +310,7 @@ Except for `/health`, `/api/v1/auth/*` and `/api/v1/ingest`, every endpoint requ
 | `GET` | `/api/v1/sources` | View last sync timestamp for each vulnerability source |
 | `POST` | `/api/v1/sync` | Trigger an immediate re-evaluation across all projects |
 | `GET` `POST` `PATCH` `DELETE` | `/api/v1/git-credentials` | Manage reusable encrypted GitHub credentials: personal access tokens (`read` or `read_write` scope) or GitHub Apps (`kind: github_app`, scope from the installation's permissions) |
+| `GET` `POST` `PATCH` `DELETE` | `/api/v1/integrations` | Manage organization-isolated integration connections (Jira Cloud, Linear, GitLab) with encrypted credentials, read-only connectivity testing (`POST /:id/test`), rotation (`POST /:id/rotate`), and revocation (`POST /:id/revoke`) |
 | `GET` `POST` `PATCH` `DELETE` | `/api/v1/agent-profiles` | Manage configurable coding agent CLI profiles (`claude`, `codex`, `opencode`, `gemini`, `custom`) |
 | `POST` | `/api/v1/projects/:id/remediations` | Queue an automated agent remediation run for a finding, a package, or the whole project (`scopeType`: `finding`, `package`, `project`) |
 | `GET` | `/api/v1/remediations` | List automated remediation runs (filter by `projectId`, `findingId`, `status`) |
