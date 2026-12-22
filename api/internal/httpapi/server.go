@@ -15,6 +15,7 @@ import (
 	"warden/api/internal/posture"
 	"warden/api/internal/pull"
 	"warden/api/internal/remediation"
+	"warden/api/internal/safenet"
 	"warden/api/internal/secscan"
 	"warden/api/internal/store"
 )
@@ -24,21 +25,23 @@ import (
 var Version = "dev"
 
 type Server struct {
-	store       *store.Store
-	secrets     *crypto.SecretBox
-	auth        *auth.Service
-	ingest      *ingest.Service
-	evaluator   *evaluator.Service
-	pull        *pull.Service
-	alerts      *alerts.Service
-	remediation *remediation.Service
-	secscan     *secscan.Service
-	posture     *posture.Service
-	githubApps  *githubapp.Client
-	workerToken string
-	events      *eventBroker
-	webDistDir  string
-	logger      *slog.Logger
+	store                   *store.Store
+	secrets                 *crypto.SecretBox
+	auth                    *auth.Service
+	ingest                  *ingest.Service
+	evaluator               *evaluator.Service
+	pull                    *pull.Service
+	alerts                  *alerts.Service
+	remediation             *remediation.Service
+	secscan                 *secscan.Service
+	posture                 *posture.Service
+	githubApps              *githubapp.Client
+	integrationNetOpts      safenet.TransportOptions
+	integrationAllowedHosts []string
+	workerToken             string
+	events                  *eventBroker
+	webDistDir              string
+	logger                  *slog.Logger
 }
 
 func NewServer(
@@ -91,6 +94,12 @@ func (s *Server) SetPostureService(p *posture.Service) {
 	if p != nil {
 		s.posture = p
 	}
+}
+
+// SetIntegrationNetOptions configures SSRF allowlisting and TLS settings for external integration connections.
+func (s *Server) SetIntegrationNetOptions(opts safenet.TransportOptions, allowedHosts []string) {
+	s.integrationNetOpts = opts
+	s.integrationAllowedHosts = append([]string(nil), allowedHosts...)
 }
 
 func (s *Server) Handler() http.Handler {
@@ -169,6 +178,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/git-credentials", s.requireAuth(s.handleCreateGitCredential))
 	mux.HandleFunc("PATCH /api/v1/git-credentials/{id}", s.requireAuth(s.handleUpdateGitCredential))
 	mux.HandleFunc("DELETE /api/v1/git-credentials/{id}", s.requireAuth(s.handleDeleteGitCredential))
+
+	// Integration connections (Jira, Linear, GitLab)
+	mux.HandleFunc("GET /api/v1/integrations", s.requireAuth(s.handleListIntegrations))
+	mux.HandleFunc("POST /api/v1/integrations", s.requireAuth(s.handleCreateIntegration))
+	mux.HandleFunc("PATCH /api/v1/integrations/{id}", s.requireAuth(s.handleUpdateIntegration))
+	mux.HandleFunc("POST /api/v1/integrations/{id}/test", s.requireAuth(s.handleTestIntegration))
+	mux.HandleFunc("POST /api/v1/integrations/{id}/rotate", s.requireAuth(s.handleRotateIntegration))
+	mux.HandleFunc("POST /api/v1/integrations/{id}/revoke", s.requireAuth(s.handleRevokeIntegration))
+	mux.HandleFunc("DELETE /api/v1/integrations/{id}", s.requireAuth(s.handleDeleteIntegration))
 
 	// Coding agent profiles
 	mux.HandleFunc("GET /api/v1/agent-profiles", s.requireAuth(s.handleListAgentProfiles))

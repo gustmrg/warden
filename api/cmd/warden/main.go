@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"flag"
 	"fmt"
@@ -27,6 +28,7 @@ import (
 	"warden/api/internal/posture"
 	"warden/api/internal/pull"
 	"warden/api/internal/remediation"
+	"warden/api/internal/safenet"
 	"warden/api/internal/scheduler"
 	"warden/api/internal/secscan"
 	"warden/api/internal/sources"
@@ -173,6 +175,25 @@ func run(logger *slog.Logger) error {
 
 	apiServer := httpapi.NewServer(st, secrets, authSvc, ingestSvc, evalSvc, pullSvc, alertSvc, remediationSvc, githubApps, cfg.WorkerToken, cfg.WebDistDir, logger)
 	apiServer.SetPostureService(postureSvc)
+
+	allowlist, err := safenet.ParseHostAllowlist(cfg.IntegrationAllowedHosts)
+	if err != nil {
+		logger.Error("invalid INTEGRATION_ALLOWED_HOSTS", "error", err)
+		os.Exit(1)
+	}
+	var integrationTLS *tls.Config
+	if cfg.IntegrationCACertFile != "" {
+		rootCAs, err := safenet.LoadRootCAs(cfg.IntegrationCACertFile)
+		if err != nil {
+			logger.Error("failed to load INTEGRATION_CA_CERT_FILE", "error", err)
+			os.Exit(1)
+		}
+		integrationTLS = &tls.Config{RootCAs: rootCAs, MinVersion: tls.VersionTLS12}
+	}
+	apiServer.SetIntegrationNetOptions(safenet.TransportOptions{
+		AllowedHosts: allowlist,
+		TLSConfig:    integrationTLS,
+	}, cfg.IntegrationAllowedHosts)
 
 	schedulerDone := make(chan struct{})
 	if cfg.ScanIntervalHours > 0 {
