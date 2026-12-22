@@ -1,0 +1,155 @@
+package jira
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"warden/api/internal/issuetracker"
+)
+
+func TestJiraClientReadOnly(t *testing.T) {
+	const (
+		email = "bot@acme.test"
+		token = "ATATT_secret_token"
+	)
+	wantAuth := "Basic " + base64.StdEncoding.EncodeToString([]byte(email+":"+token))
+
+	var lastJQL string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Enforce strictly read-only behavior: only GET and POST /rest/api/3/search/jql are permitted.
+		if r.Method != http.MethodGet && !(r.Method == http.MethodPost && r.URL.Path == "/rest/api/3/search/jql") {
+			t.Errorf("unexpected write/mutating request: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		if r.Header.Get("Authorization") != wantAuth {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/rest/api/3/myself":
+			_, _ = w.Write([]byte(`{"accountId":"acc_1","displayName":"Warden Bot","emailAddress":"bot@acme.test"}`))
+		case "/rest/api/3/project/search":
+			_, _ = w.Write([]byte(`{"startAt":0,"maxResults":50,"total":2,"isLast":true,"values":[{"id":"100","key":"ASF","name":"Assistencia"},{"id":"101","key":"ASZ","name":"Saude"}]}`))
+		case "/rest/api/3/search/jql":
+			raw, _ := io.ReadAll(r.Body)
+			var req struct {
+				JQL string `json:"jql"`
+			}
+			_ = json.Unmarshal(raw, &req)
+			lastJQL = req.JQL
+			if strings.Contains(req.JQL, "FORBIDDEN") {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			if strings.Contains(req.JQL, "nothing-matches") {
+				_, _ = w.Write([]byte(`{"issues":[]}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{
+				"issues": [
+					{
+						"id": "10001",
+						"key": "ASZ-42",
+						"fields": {
+							"summary": "Upgrade PHP 8.4 in vacina-2026",
+							"status": {"name": "Ready for Dev", "statusCategory": {"key": "new"}},
+							"assignee": null,
+							"project": {"key": "ASZ", "name": "Saude"},
+							"parent": {"key": "ASF-10"},
+							"updated": "2026-12-20T14:30:00.000+0000"
+						}
+					}
+				]
+			}`))
+		case "/rest/api/3/issue/ASZ-42":
+			_, _ = w.Write([]byte(`{
+				"id": "10001",
+				"key": "ASZ-42",
+				"fields": {
+					"summary": "Upgrade PHP 8.4 in vacina-2026",
+					"status": {"name": "In Progress", "statusCategory": {"key": "indeterminate"}},
+					"assignee": {"displayName": "Gustavo", "emailAddress": "gustavo@acme.test"},
+					"project": {"key": "ASZ", "name": "Saude"},
+					"updated": "2026-12-21T10:00:00.000-0300"
+				}
+			}`))
+		case "/rest/api/3/issue/ASZ-42/remotelink":
+			_, _ = w.Write([]byte(`[{"object":{"url":"https://gitlab.internal/group/vacina-2026/-/merge_requests/12","title":"MR !12"}}]`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	client := NewClientWithHTTP(srv.URL, email, token, srv.Client())
+	ctx := context.Background()
+
+	id, err := client.TestConnection(ctx)
+	if err != nil || id.Email != email {
+		t.Fatalf("TestConnection = (%+v, %v)", id, err)
+	}
+
+	containers, err := client.ListContainers(ctx)
+	if err != nil || len(containers) != 2 || containers[0].Key != "ASF" || containers[1].Key != "ASZ" {
+		t.Fatalf("ListContainers = (%+v, %v)", containers, err)
+	}
+
+	// Multi-project search (ASZ + ASF) with missing assignee
+	issues, err := client.SearchIssues(ctx, issuetracker.SearchQuery{
+		Text:       "vacina-2026",
+		Containers: []string{"ASZ", "ASF"},
+	})
+	if err != nil {
+		t.Fatalf("SearchIssues failed: %v", err)
+	}
+	if !strings.Contains(lastJQL, `project IN ("ASZ", "ASF")`) {
+		t.Fatalf("expected multi-project JQL, got %q", lastJQL)
+	}
+	if len(issues) != 1 || issues[0].Key != "ASZ-42" || issues[0].AssigneeName != "" || issues[0].ParentKey != "ASF-10" {
+		t.Fatalf("unexpected search result: %+v", issues)
+	}
+	if issues[0].StatusCategory != issuetracker.StatusTodo || issues[0].RemoteUpdatedAt == nil {
+		t.Fatalf("unexpected status/time: %+v", issues[0])
+	}
+
+	// Empty search vs 403 access denied must be cleanly distinct
+	empty, err := client.SearchIssues(ctx, issuetracker.SearchQuery{Text: "nothing-matches"})
+	if err != nil || len(empty) != 0 {
+		t.Fatalf("empty search = (%+v, %v), want empty slice and nil error", empty, err)
+	}
+	_, err = client.SearchIssues(ctx, issuetracker.SearchQuery{Containers: []string{"FORBIDDEN"}})
+	if !errors.Is(err, issuetracker.ErrForbidden) {
+		t.Fatalf("forbidden search err = %v, want ErrForbidden", err)
+	}
+
+	// Lookup by key and by full URL including remote links
+	byURL, err := client.GetIssueByRef(ctx, "https://acme.atlassian.net/browse/ASZ-42")
+	if err != nil {
+		t.Fatalf("GetIssueByRef(URL) failed: %v", err)
+	}
+	if byURL.Key != "ASZ-42" || byURL.AssigneeName != "Gustavo" || len(byURL.RemoteLinks) != 1 {
+		t.Fatalf("unexpected issue lookup: %+v", byURL)
+	}
+	if _, err := client.GetIssueByRef(ctx, "ASZ-999"); !errors.Is(err, issuetracker.ErrNotFound) {
+		t.Fatalf("missing key err = %v, want ErrNotFound", err)
+	}
+	if _, err := client.GetIssueByRef(ctx, "invalid ref"); !errors.Is(err, issuetracker.ErrInvalidReference) {
+		t.Fatalf("invalid ref err = %v, want ErrInvalidReference", err)
+	}
+
+	// Expired/invalid credentials -> ErrUnauthorized
+	badClient := NewClientWithHTTP(srv.URL, email, "wrong-token", srv.Client())
+	if _, err := badClient.TestConnection(ctx); !errors.Is(err, issuetracker.ErrUnauthorized) {
+		t.Fatalf("bad creds err = %v, want ErrUnauthorized", err)
+	}
+}
