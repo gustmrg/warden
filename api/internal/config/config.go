@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/joho/godotenv"
+
+	"warden/api/internal/safenet"
 )
 
 type Config struct {
@@ -31,6 +33,8 @@ type Config struct {
 	SessionTTLHours                 int
 	AuthDevLogin                    bool
 	SecurityScanAllowPrivateTargets bool
+	IntegrationAllowedHosts         []string
+	IntegrationCACertFile           string
 }
 
 func Load() (Config, error) {
@@ -172,6 +176,28 @@ func Load() (Config, error) {
 			return Config{}, fmt.Errorf("invalid SECURITY_SCAN_ALLOW_PRIVATE_TARGETS: %q (use true or false)", v)
 		}
 		cfg.SecurityScanAllowPrivateTargets = enabled
+	}
+
+	if v, ok := os.LookupEnv("INTEGRATION_ALLOWED_HOSTS"); ok && strings.TrimSpace(v) != "" {
+		for _, part := range strings.Split(v, ",") {
+			trimmed := strings.TrimSpace(part)
+			if trimmed == "" {
+				continue
+			}
+			norm, err := safenet.ValidateAllowlistEntry(trimmed)
+			if err != nil {
+				return Config{}, fmt.Errorf("invalid INTEGRATION_ALLOWED_HOSTS: %w", err)
+			}
+			cfg.IntegrationAllowedHosts = append(cfg.IntegrationAllowedHosts, norm)
+		}
+	}
+
+	if v, ok := os.LookupEnv("INTEGRATION_CA_CERT_FILE"); ok {
+		trimmed := strings.TrimSpace(v)
+		if trimmed == "" {
+			return Config{}, fmt.Errorf("INTEGRATION_CA_CERT_FILE is set but empty; comment the variable out instead of leaving it empty")
+		}
+		cfg.IntegrationCACertFile = trimmed
 	}
 
 	return cfg, nil

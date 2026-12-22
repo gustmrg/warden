@@ -155,14 +155,14 @@ func (s *Server) handleListAgentProfiles(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusForbidden, "No permission to list coding agent profiles")
 		return
 	}
-	tenant, err := s.store.EnsureDefaultTenant(ctx)
+	orgID, err := s.resolveOrganizationID(ctx)
 	if err != nil {
-		s.logger.Error("ensure default tenant", "error", err)
+		s.logger.Error("resolve organization", "error", err)
 		writeError(w, http.StatusInternalServerError, "Failed to list coding agent profiles")
 		return
 	}
 
-	rows, err := s.store.Queries.ListAgentProfilesByOrg(ctx, tenant.Organization.ID)
+	rows, err := s.store.Queries.ListAgentProfilesByOrg(ctx, orgID)
 	if err != nil {
 		s.logger.Error("list agent profiles", "error", err)
 		writeError(w, http.StatusInternalServerError, "Failed to list coding agent profiles")
@@ -266,9 +266,9 @@ func (s *Server) handleCreateAgentProfile(w http.ResponseWriter, r *http.Request
 	}
 
 	ctx := r.Context()
-	tenant, err := s.store.EnsureDefaultTenant(ctx)
+	orgID, err := s.resolveOrganizationID(ctx)
 	if err != nil {
-		s.logger.Error("ensure default tenant", "error", err)
+		s.logger.Error("resolve organization", "error", err)
 		writeError(w, http.StatusInternalServerError, "Failed to create coding agent profile")
 		return
 	}
@@ -276,13 +276,13 @@ func (s *Server) handleCreateAgentProfile(w http.ResponseWriter, r *http.Request
 	var created sqlc.AgentProfile
 	err = s.store.WithTx(ctx, func(q *sqlc.Queries) error {
 		if body.IsDefault {
-			if err := q.ClearDefaultAgentProfileByOrg(ctx, tenant.Organization.ID); err != nil {
+			if err := q.ClearDefaultAgentProfileByOrg(ctx, orgID); err != nil {
 				return err
 			}
 		}
 		var err error
 		created, err = q.CreateAgentProfile(ctx, sqlc.CreateAgentProfileParams{
-			OrganizationID: tenant.Organization.ID,
+			OrganizationID: orgID,
 			Name:           name,
 			Preset:         preset,
 			CliBinary:      cliBinary,
@@ -332,8 +332,14 @@ func (s *Server) handleUpdateAgentProfile(w http.ResponseWriter, r *http.Request
 	}
 
 	ctx := r.Context()
+	orgID, err := s.resolveOrganizationID(ctx)
+	if err != nil {
+		s.logger.Error("resolve organization", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to update coding agent profile")
+		return
+	}
 	current, err := s.store.Queries.GetAgentProfileByID(ctx, id)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && current.OrganizationID != orgID) {
 		writeError(w, http.StatusNotFound, "Agent profile not found")
 		return
 	}
@@ -472,7 +478,25 @@ func (s *Server) handleDeleteAgentProfile(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	deletedID, err := s.store.Queries.DeleteAgentProfile(r.Context(), id)
+	ctx := r.Context()
+	orgID, err := s.resolveOrganizationID(ctx)
+	if err != nil {
+		s.logger.Error("resolve organization", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to delete coding agent profile")
+		return
+	}
+	current, err := s.store.Queries.GetAgentProfileByID(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && current.OrganizationID != orgID) {
+		writeError(w, http.StatusNotFound, "Agent profile not found")
+		return
+	}
+	if err != nil {
+		s.logger.Error("get agent profile", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to delete coding agent profile")
+		return
+	}
+
+	deletedID, err := s.store.Queries.DeleteAgentProfile(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "Agent profile not found")
 		return

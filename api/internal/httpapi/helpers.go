@@ -1,11 +1,43 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"warden/api/internal/store/sqlc"
 )
+
+// resolveOrganizationID returns the authenticated principal's organization ID,
+// falling back to the default tenant only for unauthenticated internal/test calls.
+func (s *Server) resolveOrganizationID(ctx context.Context) (uuid.UUID, error) {
+	if p, ok := principalFromContext(ctx); ok && p.User.OrganizationID != uuid.Nil {
+		return p.User.OrganizationID, nil
+	}
+	tenant, err := s.store.EnsureDefaultTenant(ctx)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return tenant.Organization.ID, nil
+}
+
+// resolveDefaultGroupForOrg returns the first client group belonging to orgID,
+// creating one if the organization has none yet.
+func (s *Server) resolveDefaultGroupForOrg(ctx context.Context, orgID uuid.UUID) (sqlc.ClientGroup, error) {
+	group, err := s.store.Queries.GetFirstClientGroupByOrg(ctx, orgID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return s.store.Queries.CreateClientGroup(ctx, sqlc.CreateClientGroupParams{
+			OrganizationID: orgID,
+			Name:           "Personal",
+		})
+	}
+	return group, err
+}
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")

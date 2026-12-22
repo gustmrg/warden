@@ -53,14 +53,14 @@ func (s *Server) handleListAlertChannels(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusForbidden, "No permission to list alert channels")
 		return
 	}
-	tenant, err := s.store.EnsureDefaultTenant(ctx)
+	orgID, err := s.resolveOrganizationID(ctx)
 	if err != nil {
-		s.logger.Error("ensure default tenant", "error", err)
+		s.logger.Error("resolve organization", "error", err)
 		writeError(w, http.StatusInternalServerError, "Failed to list channels")
 		return
 	}
 
-	rows, err := s.store.Queries.ListAlertChannelsByOrg(ctx, tenant.Organization.ID)
+	rows, err := s.store.Queries.ListAlertChannelsByOrg(ctx, orgID)
 	if err != nil {
 		s.logger.Error("list alert channels", "error", err)
 		writeError(w, http.StatusInternalServerError, "Failed to list channels")
@@ -127,15 +127,15 @@ func (s *Server) handleCreateAlertChannel(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	tenant, err := s.store.EnsureDefaultTenant(ctx)
+	orgID, err := s.resolveOrganizationID(ctx)
 	if err != nil {
-		s.logger.Error("ensure default tenant", "error", err)
+		s.logger.Error("resolve organization", "error", err)
 		writeError(w, http.StatusInternalServerError, "Failed to create channel")
 		return
 	}
 
 	created, err := s.store.Queries.CreateAlertChannel(ctx, sqlc.CreateAlertChannelParams{
-		OrganizationID:      tenant.Organization.ID,
+		OrganizationID:      orgID,
 		Type:                chType,
 		Name:                name,
 		WebhookUrlEncrypted: encrypted,
@@ -178,14 +178,14 @@ func (s *Server) handleUpdateAlertChannel(w http.ResponseWriter, r *http.Request
 	}
 
 	ctx := r.Context()
-	tenant, err := s.store.EnsureDefaultTenant(ctx)
+	orgID, err := s.resolveOrganizationID(ctx)
 	if err != nil {
-		s.logger.Error("ensure default tenant", "error", err)
+		s.logger.Error("resolve organization", "error", err)
 		writeError(w, http.StatusInternalServerError, "Failed to update channel")
 		return
 	}
 	ch, err := s.store.Queries.GetAlertChannelByID(ctx, id)
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && ch.OrganizationID != tenant.Organization.ID) {
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && ch.OrganizationID != orgID) {
 		writeError(w, http.StatusNotFound, "Channel not found")
 		return
 	}
@@ -272,9 +272,15 @@ func (s *Server) handleTestAlertChannel(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	ctx := r.Context()
+	orgID, err := s.resolveOrganizationID(ctx)
+	if err != nil {
+		s.logger.Error("resolve organization", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to load channel")
+		return
+	}
 
 	ch, err := s.store.Queries.GetAlertChannelByID(ctx, id)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && ch.OrganizationID != orgID) {
 		writeError(w, http.StatusNotFound, "Channel not found")
 		return
 	}
@@ -303,6 +309,22 @@ func (s *Server) handleDeleteAlertChannel(w http.ResponseWriter, r *http.Request
 		return
 	}
 	ctx := r.Context()
+	orgID, err := s.resolveOrganizationID(ctx)
+	if err != nil {
+		s.logger.Error("resolve organization", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to delete channel")
+		return
+	}
+	ch, err := s.store.Queries.GetAlertChannelByID(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && ch.OrganizationID != orgID) {
+		writeError(w, http.StatusNotFound, "Channel not found")
+		return
+	}
+	if err != nil {
+		s.logger.Error("get channel", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to delete channel")
+		return
+	}
 
 	inUse, err := s.store.Queries.HasAlertRuleForChannel(ctx, id)
 	if err != nil {
@@ -335,14 +357,14 @@ func (s *Server) handleListAlertRules(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "No permission to list alert rules")
 		return
 	}
-	tenant, err := s.store.EnsureDefaultTenant(ctx)
+	orgID, err := s.resolveOrganizationID(ctx)
 	if err != nil {
-		s.logger.Error("ensure default tenant", "error", err)
+		s.logger.Error("resolve organization", "error", err)
 		writeError(w, http.StatusInternalServerError, "Failed to list rules")
 		return
 	}
 
-	rows, err := s.store.Queries.ListAlertRulesByOrg(ctx, tenant.Organization.ID)
+	rows, err := s.store.Queries.ListAlertRulesByOrg(ctx, orgID)
 	if err != nil {
 		s.logger.Error("list alert rules", "error", err)
 		writeError(w, http.StatusInternalServerError, "Failed to list rules")
@@ -410,22 +432,22 @@ func (s *Server) handleCreateAlertRule(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
-	tenant, err := s.store.EnsureDefaultTenant(ctx)
+	orgID, err := s.resolveOrganizationID(ctx)
 	if err != nil {
-		s.logger.Error("ensure default tenant", "error", err)
+		s.logger.Error("resolve organization", "error", err)
 		writeError(w, http.StatusInternalServerError, "Failed to create rule")
 		return
 	}
 
-	if !s.checkAlertRuleChannel(w, r, tenant.Organization.ID, channelID, "Failed to create rule") {
+	if !s.checkAlertRuleChannel(w, r, orgID, channelID, "Failed to create rule") {
 		return
 	}
-	if !s.authorizeAlertRuleScope(w, r, tenant.Organization.ID, projectID, "create", "Failed to create rule") {
+	if !s.authorizeAlertRuleScope(w, r, orgID, projectID, "create", "Failed to create rule") {
 		return
 	}
 
 	created, err := s.store.Queries.CreateAlertRule(ctx, sqlc.CreateAlertRuleParams{
-		OrganizationID:   tenant.Organization.ID,
+		OrganizationID:   orgID,
 		ProjectID:        projectID,
 		ChannelID:        channelID,
 		MinSeverity:      minSev,
@@ -518,16 +540,16 @@ func (s *Server) handleUpdateAlertRule(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
-	tenant, err := s.store.EnsureDefaultTenant(ctx)
+	orgID, err := s.resolveOrganizationID(ctx)
 	if err != nil {
-		s.logger.Error("ensure default tenant", "error", err)
+		s.logger.Error("resolve organization", "error", err)
 		writeError(w, http.StatusInternalServerError, "Failed to update rule")
 		return
 	}
 
 	rule, err := s.store.Queries.GetAlertRuleByIDAndOrg(ctx, sqlc.GetAlertRuleByIDAndOrgParams{
 		ID:             id,
-		OrganizationID: tenant.Organization.ID,
+		OrganizationID: orgID,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "Rule not found")
@@ -538,7 +560,7 @@ func (s *Server) handleUpdateAlertRule(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Failed to update rule")
 		return
 	}
-	if !s.authorizeAlertRuleScope(w, r, tenant.Organization.ID, rule.ProjectID, "edit", "Failed to update rule") {
+	if !s.authorizeAlertRuleScope(w, r, orgID, rule.ProjectID, "edit", "Failed to update rule") {
 		return
 	}
 
@@ -557,7 +579,7 @@ func (s *Server) handleUpdateAlertRule(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "Invalid payload")
 			return
 		}
-		if !s.checkAlertRuleChannel(w, r, tenant.Organization.ID, channelID, "Failed to update rule") {
+		if !s.checkAlertRuleChannel(w, r, orgID, channelID, "Failed to update rule") {
 			return
 		}
 		params.ChannelID = channelID
@@ -605,15 +627,15 @@ func (s *Server) handleDeleteAlertRule(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
-	tenant, err := s.store.EnsureDefaultTenant(ctx)
+	orgID, err := s.resolveOrganizationID(ctx)
 	if err != nil {
-		s.logger.Error("ensure default tenant", "error", err)
+		s.logger.Error("resolve organization", "error", err)
 		writeError(w, http.StatusInternalServerError, "Failed to delete rule")
 		return
 	}
 	rule, err := s.store.Queries.GetAlertRuleByIDAndOrg(ctx, sqlc.GetAlertRuleByIDAndOrgParams{
 		ID:             id,
-		OrganizationID: tenant.Organization.ID,
+		OrganizationID: orgID,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "Rule not found")
@@ -624,7 +646,7 @@ func (s *Server) handleDeleteAlertRule(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Failed to delete rule")
 		return
 	}
-	if !s.authorizeAlertRuleScope(w, r, tenant.Organization.ID, rule.ProjectID, "delete", "Failed to delete rule") {
+	if !s.authorizeAlertRuleScope(w, r, orgID, rule.ProjectID, "delete", "Failed to delete rule") {
 		return
 	}
 

@@ -307,9 +307,15 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
-	tenant, err := s.store.EnsureDefaultTenant(ctx)
+	orgID, err := s.resolveOrganizationID(ctx)
 	if err != nil {
-		s.logger.Error("ensure default tenant", "error", err)
+		s.logger.Error("resolve organization", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to create project")
+		return
+	}
+	defaultGroup, err := s.resolveDefaultGroupForOrg(ctx, orgID)
+	if err != nil {
+		s.logger.Error("resolve default group", "error", err)
 		writeError(w, http.StatusInternalServerError, "Failed to create project")
 		return
 	}
@@ -323,7 +329,7 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		}
 		if _, err := s.store.Queries.GetGitCredentialByIDAndOrg(ctx, sqlc.GetGitCredentialByIDAndOrgParams{
 			ID:             cid,
-			OrganizationID: tenant.Organization.ID,
+			OrganizationID: orgID,
 		}); errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, http.StatusBadRequest, "Git credential not found")
 			return
@@ -343,8 +349,8 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 	}
 
 	created, err := s.store.Queries.CreateProject(ctx, sqlc.CreateProjectParams{
-		OrganizationID:         tenant.Organization.ID,
-		GroupID:                tenant.Group.ID,
+		OrganizationID:         orgID,
+		GroupID:                defaultGroup.ID,
 		Name:                   body.Name,
 		RepoRef:                body.RepoRef,
 		GitCredentialID:        gitCredentialID,
@@ -362,7 +368,7 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 	// In pull mode Warden clones the repository and never receives uploads; a token can be generated later when switching to push
 	if mode == sqlc.CollectionModePull {
 		writeJSON(w, http.StatusCreated, map[string]any{
-			"project":     toProjectDTO(created, tenant.Group.Name),
+			"project":     toProjectDTO(created, defaultGroup.Name),
 			"ingestToken": nil,
 		})
 		return
@@ -387,7 +393,7 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"project": toProjectDTO(created, tenant.Group.Name),
+		"project": toProjectDTO(created, defaultGroup.Name),
 		"ingestToken": map[string]any{
 			"id":          tokenRec.ID,
 			"name":        tokenRec.Name,

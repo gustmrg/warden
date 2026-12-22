@@ -40,6 +40,34 @@ func TestPrincipalRoleHierarchy(t *testing.T) {
 	}
 }
 
+func TestPrincipalAdminOrgIsolation(t *testing.T) {
+	orgA := uuid.New()
+	orgB := uuid.New()
+
+	adminOfA := Principal{
+		User: sqlc.AppUser{ID: uuid.New(), OrganizationID: orgA},
+		Roles: []sqlc.RoleAssignment{
+			{OrganizationID: orgA, Role: sqlc.UserRoleAdmin, ScopeType: sqlc.RoleScopeTypeOrganization, ScopeID: orgA},
+		},
+	}
+	if !adminOfA.IsAdmin() || !adminOfA.IsAdminInOrg(orgA) {
+		t.Fatal("expected adminOfA to be admin in orgA")
+	}
+	if adminOfA.IsAdminInOrg(orgB) {
+		t.Fatal("expected adminOfA NOT to be admin in orgB")
+	}
+
+	mismatched := Principal{
+		User: sqlc.AppUser{ID: uuid.New(), OrganizationID: orgB},
+		Roles: []sqlc.RoleAssignment{
+			{OrganizationID: orgA, Role: sqlc.UserRoleAdmin, ScopeType: sqlc.RoleScopeTypeOrganization, ScopeID: orgA},
+		},
+	}
+	if mismatched.IsAdmin() {
+		t.Fatal("expected user in orgB with only orgA admin role not to pass IsAdmin()")
+	}
+}
+
 func TestEmailDomainAllowed(t *testing.T) {
 	domains := []string{"acme.com", "sub.corp.io"}
 	if !EmailDomainAllowed("Alice@ACME.com", domains) {

@@ -71,7 +71,19 @@ func RoleRank(role sqlc.UserRole) int {
 	}
 }
 
+func (p Principal) IsAdminInOrg(orgID uuid.UUID) bool {
+	for _, r := range p.Roles {
+		if r.Role == sqlc.UserRoleAdmin && r.ScopeType == sqlc.RoleScopeTypeOrganization && r.ScopeID == orgID {
+			return true
+		}
+	}
+	return false
+}
+
 func (p Principal) IsAdmin() bool {
+	if p.User.OrganizationID != uuid.Nil {
+		return p.IsAdminInOrg(p.User.OrganizationID)
+	}
 	for _, r := range p.Roles {
 		if r.Role == sqlc.UserRoleAdmin && r.ScopeType == sqlc.RoleScopeTypeOrganization {
 			return true
