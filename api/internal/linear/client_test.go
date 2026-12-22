@@ -1,0 +1,155 @@
+package linear
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"warden/api/internal/issuetracker"
+)
+
+func TestLinearClientReadOnly(t *testing.T) {
+	const apiKey = "lin_api_test_secret"
+
+	var lastVars map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/graphql" {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		if r.Header.Get("Authorization") != apiKey {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+
+		raw, _ := io.ReadAll(r.Body)
+		var req struct {
+			Query     string         `json:"query"`
+			Variables map[string]any `json:"variables"`
+		}
+		if err := json.Unmarshal(raw, &req); err != nil {
+			t.Fatalf("decode graphql req: %v", err)
+		}
+		if strings.Contains(strings.ToLower(req.Query), "mutation") {
+			t.Errorf("unexpected GraphQL mutation in read-only client: %s", req.Query)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		lastVars = req.Variables
+
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.Contains(req.Query, "WardenLinearViewer"):
+			_, _ = w.Write([]byte(`{"data":{"viewer":{"id":"usr_1","name":"Gustavo","email":"dev@warden.test"}}}`))
+		case strings.Contains(req.Query, "WardenLinearTeams"):
+			_, _ = w.Write([]byte(`{"data":{"teams":{"nodes":[{"id":"t1","key":"SWE","name":"Software Engineering"},{"id":"t2","key":"SEC","name":"Security"}]}}}`))
+		case strings.Contains(req.Query, "WardenLinearSearch"):
+			filterJSON, _ := json.Marshal(req.Variables["filter"])
+			fs := string(filterJSON)
+			if strings.Contains(fs, "FORBIDDEN") {
+				_, _ = w.Write([]byte(`{"errors":[{"message":"Forbidden","extensions":{"code":"FORBIDDEN"}}]}`))
+				return
+			}
+			if strings.Contains(fs, "no-hits") {
+				_, _ = w.Write([]byte(`{"data":{"issues":{"nodes":[]}}}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"data":{"issues":{"nodes":[{
+				"id":"iss_421",
+				"identifier":"SWE-421",
+				"title":"W01 · Criar conexões isoladas por organização",
+				"url":"https://linear.app/gustavomrg/issue/SWE-421/w01",
+				"updatedAt":"2026-12-22T18:00:00.000Z",
+				"state":{"name":"In Review","type":"started"},
+				"assignee":null,
+				"team":{"key":"SWE","name":"Software Engineering"},
+				"parent":{"identifier":"SWE-400"},
+				"attachments":{"nodes":[{"title":"PR #93","url":"https://github.com/gustmrg/warden/pull/93"}]}
+			}]}}}`))
+		case strings.Contains(req.Query, "WardenLinearIssueByKey"):
+			if num, _ := req.Variables["number"].(float64); num == 999 {
+				_, _ = w.Write([]byte(`{"data":{"issues":{"nodes":[]}}}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"data":{"issues":{"nodes":[{
+				"id":"iss_421",
+				"identifier":"SWE-421",
+				"title":"W01 · Criar conexões isoladas por organização",
+				"url":"https://linear.app/gustavomrg/issue/SWE-421/w01",
+				"updatedAt":"2026-12-22T18:00:00.000Z",
+				"state":{"name":"Done","type":"completed"},
+				"assignee":{"name":"Gustavo","email":"dev@warden.test"},
+				"team":{"key":"SWE","name":"Software Engineering"},
+				"parent":null,
+				"attachments":{"nodes":[]}
+			}]}}}`))
+		default:
+			t.Fatalf("unexpected GraphQL query: %s", req.Query)
+		}
+	}))
+	defer srv.Close()
+
+	client := NewClientWithHTTP(srv.URL, apiKey, srv.Client())
+	ctx := context.Background()
+
+	id, err := client.TestConnection(ctx)
+	if err != nil || id.Email != "dev@warden.test" {
+		t.Fatalf("TestConnection = (%+v, %v)", id, err)
+	}
+
+	containers, err := client.ListContainers(ctx)
+	if err != nil || len(containers) != 2 || containers[0].Key != "SWE" || containers[0].Kind != "team" {
+		t.Fatalf("ListContainers = (%+v, %v)", containers, err)
+	}
+
+	// Search scoped to multiple teams with null assignee, parent key, and attachments
+	issues, err := client.SearchIssues(ctx, issuetracker.SearchQuery{
+		Text:       "conexões",
+		Containers: []string{"SWE", "SEC"},
+	})
+	if err != nil {
+		t.Fatalf("SearchIssues failed: %v", err)
+	}
+	if len(issues) != 1 || issues[0].Key != "SWE-421" || issues[0].AssigneeName != "" || issues[0].ParentKey != "SWE-400" {
+		t.Fatalf("unexpected search results: %+v", issues)
+	}
+	if issues[0].StatusCategory != issuetracker.StatusInProgress || len(issues[0].RemoteLinks) != 1 {
+		t.Fatalf("unexpected status/links: %+v", issues[0])
+	}
+	if lastVars["filter"] == nil {
+		t.Fatal("expected team filter in GraphQL variables")
+	}
+
+	// Empty search vs FORBIDDEN GraphQL error
+	empty, err := client.SearchIssues(ctx, issuetracker.SearchQuery{Text: "no-hits"})
+	if err != nil || len(empty) != 0 {
+		t.Fatalf("empty search = (%+v, %v)", empty, err)
+	}
+	if _, err := client.SearchIssues(ctx, issuetracker.SearchQuery{Containers: []string{"FORBIDDEN"}}); !errors.Is(err, issuetracker.ErrForbidden) {
+		t.Fatalf("forbidden err = %v, want ErrForbidden", err)
+	}
+
+	// Lookup by key and by Linear URL
+	byURL, err := client.GetIssueByRef(ctx, "https://linear.app/gustavomrg/issue/SWE-421/w01")
+	if err != nil || byURL.Key != "SWE-421" || byURL.StatusCategory != issuetracker.StatusDone || byURL.AssigneeName != "Gustavo" {
+		t.Fatalf("GetIssueByRef(URL) = (%+v, %v)", byURL, err)
+	}
+	if _, err := client.GetIssueByRef(ctx, "SWE-999"); !errors.Is(err, issuetracker.ErrNotFound) {
+		t.Fatalf("missing key err = %v, want ErrNotFound", err)
+	}
+	if _, err := client.GetIssueByRef(ctx, "not a ref"); !errors.Is(err, issuetracker.ErrInvalidReference) {
+		t.Fatalf("invalid ref err = %v, want ErrInvalidReference", err)
+	}
+
+	// Invalid API key -> ErrUnauthorized
+	badClient := NewClientWithHTTP(srv.URL, "bad-key", srv.Client())
+	if _, err := badClient.TestConnection(ctx); !errors.Is(err, issuetracker.ErrUnauthorized) {
+		t.Fatalf("bad key err = %v, want ErrUnauthorized", err)
+	}
+}
