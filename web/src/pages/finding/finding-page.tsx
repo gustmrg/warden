@@ -38,6 +38,7 @@ import {
   type BreadcrumbItem,
 } from '@/components/page'
 import { Markdown } from '@/components/markdown'
+import { ExternalTicketDialog } from '@/components/external-ticket-dialog'
 import { RemediationAgentDialog } from '@/components/remediation-agent-dialog'
 import { RemediationRunsPanel } from '@/components/remediation-runs-panel'
 import { KevTag, SeverityTag, SlaTag, StatusTag, Tag } from '@/components/tags'
@@ -373,6 +374,7 @@ function FindingDetails({
       <DetailItem label="External ticket">
         <ExternalTicketField
           ticket={f.ticket}
+          initialQuery={f.pkg}
           canEdit={canLinkTicket}
           linearUrl={linearUrl}
           repoIssue={repoIssue}
@@ -406,6 +408,7 @@ function FindingDetails({
 
 function ExternalTicketField({
   ticket,
+  initialQuery,
   canEdit,
   linearUrl,
   repoIssue,
@@ -413,6 +416,7 @@ function ExternalTicketField({
   onSave,
 }: {
   ticket: string | null
+  initialQuery: string
   canEdit: boolean
   linearUrl: string
   repoIssue: { label: string; url: string } | null
@@ -420,6 +424,7 @@ function ExternalTicketField({
   onSave: (url: string | null) => Promise<void>
 }) {
   const [editing, setEditing] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
   const [value, setValue] = useState(ticket ?? '')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -498,56 +503,80 @@ function ExternalTicketField({
 
   if (ticket) {
     return (
-      <div className="flex flex-wrap items-center gap-2">
-        <a
-          href={ticket}
-          target="_blank"
-          rel="noreferrer"
-          title={ticket}
-          className="inline-flex items-center gap-1 font-mono text-[12.5px] font-medium text-primary hover:underline"
-        >
-          <Link2Icon className="size-3.5" />
-          {formatTicketLabel(ticket)}
-          <ExternalLinkIcon className="size-3" />
-        </a>
-        {canEdit && (
-          <>
-            <span className="text-muted-foreground">·</span>
-            <LinkButton onClick={openEditor}>Edit</LinkButton>
-            <span className="text-muted-foreground">·</span>
-            <LinkButton onClick={handleUnlink} disabled={saving} className="text-muted-foreground hover:text-danger-text">
-              Unlink
-            </LinkButton>
-          </>
-        )}
-      </div>
+      <>
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            href={ticket}
+            target="_blank"
+            rel="noreferrer"
+            title={ticket}
+            className="inline-flex items-center gap-1 font-mono text-[12.5px] font-medium text-primary hover:underline"
+          >
+            <Link2Icon className="size-3.5" />
+            {formatTicketLabel(ticket)}
+            <ExternalLinkIcon className="size-3" />
+          </a>
+          {canEdit && (
+            <>
+              <span className="text-muted-foreground">·</span>
+              <LinkButton onClick={() => setSearchOpen(true)}>Search Jira / Linear</LinkButton>
+              <span className="text-muted-foreground">·</span>
+              <LinkButton onClick={openEditor}>Edit URL</LinkButton>
+              <span className="text-muted-foreground">·</span>
+              <LinkButton onClick={handleUnlink} disabled={saving} className="text-muted-foreground hover:text-danger-text">
+                Unlink
+              </LinkButton>
+            </>
+          )}
+        </div>
+        <ExternalTicketDialog
+          open={searchOpen}
+          title="Link Jira or Linear ticket"
+          initialQuery={initialQuery}
+          onClose={() => setSearchOpen(false)}
+          onSelect={(issue) => onSave(issue.url)}
+        />
+      </>
     )
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-      {canEdit ? (
-        <LinkButton onClick={openEditor}>Link ticket URL</LinkButton>
-      ) : (
-        <span className="text-muted-foreground">Not linked</span>
-      )}
-      <span className="text-muted-foreground">·</span>
-      <a href={linearUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
-        Create in Linear
-        <ExternalLinkIcon className="size-3" />
-      </a>
-      {repoIssue && (
-        <>
-          <span className="text-muted-foreground">·</span>
-          <a href={repoIssue.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
-            {repoIssue.label}
-            <ExternalLinkIcon className="size-3" />
-          </a>
-        </>
-      )}
-      <span className="text-muted-foreground">·</span>
-      <LinkButton onClick={() => void onCopyIssueMarkdown()}>Copy Markdown</LinkButton>
-    </div>
+    <>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        {canEdit ? (
+          <>
+            <LinkButton onClick={() => setSearchOpen(true)}>Search Jira / Linear</LinkButton>
+            <span className="text-muted-foreground">·</span>
+            <LinkButton onClick={openEditor}>Paste URL</LinkButton>
+          </>
+        ) : (
+          <span className="text-muted-foreground">Not linked</span>
+        )}
+        <span className="text-muted-foreground">·</span>
+        <a href={linearUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
+          Create in Linear
+          <ExternalLinkIcon className="size-3" />
+        </a>
+        {repoIssue && (
+          <>
+            <span className="text-muted-foreground">·</span>
+            <a href={repoIssue.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
+              {repoIssue.label}
+              <ExternalLinkIcon className="size-3" />
+            </a>
+          </>
+        )}
+        <span className="text-muted-foreground">·</span>
+        <LinkButton onClick={() => void onCopyIssueMarkdown()}>Copy Markdown</LinkButton>
+      </div>
+      <ExternalTicketDialog
+        open={searchOpen}
+        title="Link Jira or Linear ticket"
+        initialQuery={initialQuery}
+        onClose={() => setSearchOpen(false)}
+        onSelect={(issue) => onSave(issue.url)}
+      />
+    </>
   )
 }
 

@@ -187,6 +187,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/integrations/{id}/rotate", s.requireAuth(s.handleRotateIntegration))
 	mux.HandleFunc("POST /api/v1/integrations/{id}/revoke", s.requireAuth(s.handleRevokeIntegration))
 	mux.HandleFunc("DELETE /api/v1/integrations/{id}", s.requireAuth(s.handleDeleteIntegration))
+	mux.HandleFunc("GET /api/v1/integrations/{id}/containers", s.requireAuth(s.handleListIntegrationContainers))
+	mux.HandleFunc("GET /api/v1/integrations/{id}/issues", s.requireAuth(s.handleSearchIntegrationIssues))
+	mux.HandleFunc("GET /api/v1/integrations/{id}/issues/lookup", s.requireAuth(s.handleLookupIntegrationIssue))
 
 	// Coding agent profiles
 	mux.HandleFunc("GET /api/v1/agent-profiles", s.requireAuth(s.handleListAgentProfiles))

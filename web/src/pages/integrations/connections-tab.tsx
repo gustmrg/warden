@@ -28,6 +28,7 @@ import { Tag, type TagTone } from '@/components/tags'
 import {
   createIntegrationApi,
   deleteIntegrationApi,
+  fetchIntegrationContainersApi,
   fetchIntegrationsApi,
   revokeIntegrationApi,
   rotateIntegrationApi,
@@ -35,7 +36,7 @@ import {
   updateIntegrationApi,
 } from '@/lib/api'
 import { formatDateTime } from '@/lib/dates'
-import type { IntegrationConnection, IntegrationProvider, IntegrationStatus } from '@/types/domain'
+import type { IntegrationConnection, IntegrationProvider, IntegrationStatus, TrackerContainer } from '@/types/domain'
 
 const PROVIDER_OPTIONS: [IntegrationProvider, string][] = [
   ['linear', 'Linear (API key)'],
@@ -59,6 +60,16 @@ const STATUS_TONE: Record<IntegrationStatus, TagTone> = {
   active: 'ok',
   error: 'danger',
   revoked: 'muted',
+}
+
+function readAllowedContainers(config: Record<string, unknown> | undefined): string[] {
+  const raw = config?.allowedContainers
+  if (!Array.isArray(raw)) return []
+  return raw.filter((v): v is string => typeof v === 'string' && v.trim() !== '')
+}
+
+function readExtraFilter(config: Record<string, unknown> | undefined): string {
+  return typeof config?.extraFilter === 'string' ? config.extraFilter : ''
 }
 
 export function ConnectionsTab() {
@@ -185,6 +196,9 @@ export function ConnectionsTab() {
                     <Muted className="mt-0.5 text-[11.5px]">
                       {c.lastTestedAt ? `Last tested ${formatDateTime(c.lastTestedAt)}` : 'Not tested yet'}
                       {c.lastSyncedAt ? ` · Last synced ${formatDateTime(c.lastSyncedAt)}` : ''}
+                      {readAllowedContainers(c.config).length > 0
+                        ? ` · Allowed: ${readAllowedContainers(c.config).join(', ')}`
+                        : ''}
                     </Muted>
                     {c.lastError && (
                       <div className="mt-1.5 rounded-md border border-danger-border bg-danger-soft px-2.5 py-1.5 text-[12px] text-danger-text">
@@ -478,9 +492,40 @@ function EditConnectionDialog({
   const [name, setName] = useState(connection.name)
   const [baseUrl, setBaseUrl] = useState(connection.baseUrl)
   const [writeEnabled, setWriteEnabled] = useState(connection.writeEnabled)
+  const [allowedInput, setAllowedInput] = useState(() => readAllowedContainers(connection.config).join(', '))
+  const [extraFilter, setExtraFilter] = useState(() => readExtraFilter(connection.config))
+  const [containers, setContainers] = useState<TrackerContainer[]>([])
+  const [loadingContainers, setLoadingContainers] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const isRevoked = connection.status === 'revoked'
+  const isIssueTracker = connection.provider === 'jira' || connection.provider === 'linear'
+
+  const parsedAllowed = allowedInput
+    .split(',')
+    .map((s) => s.trim().toUpperCase())
+    .filter(Boolean)
+
+  const toggleContainerKey = (key: string) => {
+    const upper = key.toUpperCase()
+    const next = parsedAllowed.includes(upper)
+      ? parsedAllowed.filter((k) => k !== upper)
+      : [...parsedAllowed, upper]
+    setAllowedInput(next.join(', '))
+  }
+
+  const loadContainers = async () => {
+    setLoadingContainers(true)
+    setError(null)
+    try {
+      const res = await fetchIntegrationContainersApi(connection.id)
+      setContainers(res.containers)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load projects/teams')
+    } finally {
+      setLoadingContainers(false)
+    }
+  }
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -489,11 +534,26 @@ function EditConnectionDialog({
       setError('Connection name is required.')
       return
     }
+    const nextConfig: Record<string, unknown> = { ...(connection.config ?? {}) }
+    if (isIssueTracker) {
+      if (parsedAllowed.length > 0) {
+        nextConfig.allowedContainers = Array.from(new Set(parsedAllowed))
+      } else {
+        delete nextConfig.allowedContainers
+      }
+      if (connection.provider === 'jira' && extraFilter.trim()) {
+        nextConfig.extraFilter = extraFilter.trim()
+      } else {
+        delete nextConfig.extraFilter
+      }
+    }
+
     setSaving(true)
     try {
       await updateIntegrationApi(connection.id, {
         name: name.trim(),
         baseUrl: baseUrl.trim(),
+        config: isIssueTracker ? nextConfig : undefined,
         writeEnabled,
       })
       toast.success(`Connection "${name.trim()}" updated`)
@@ -540,6 +600,64 @@ function EditConnectionDialog({
               required
             />
           </Field>
+          {isIssueTracker && (
+            <>
+              <Field
+                label={connection.provider === 'jira' ? 'Allowed Jira projects' : 'Allowed Linear teams'}
+                htmlFor="edit-conn-allowed"
+              >
+                <div className="flex items-center gap-2">
+                  <Input
+                    id="edit-conn-allowed"
+                    placeholder={connection.provider === 'jira' ? 'ASZ, ASF (leave blank for all)' : 'SWE, SEC (leave blank for all)'}
+                    value={allowedInput}
+                    onChange={(e) => setAllowedInput(e.target.value)}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={loadingContainers || isRevoked}
+                    onClick={() => void loadContainers()}
+                  >
+                    {loadingContainers && <Spinner data-icon="inline-start" />}
+                    {loadingContainers ? 'Loading…' : 'Browse'}
+                  </Button>
+                </div>
+                {containers.length > 0 && (
+                  <div className="mt-2 flex max-h-28 flex-wrap gap-1.5 overflow-y-auto rounded-md border bg-subtle p-2">
+                    {containers.map((ct) => {
+                      const active = parsedAllowed.includes(ct.key.toUpperCase())
+                      return (
+                        <button
+                          key={ct.id}
+                          type="button"
+                          onClick={() => toggleContainerKey(ct.key)}
+                          className={`rounded border px-2 py-0.5 text-[11.5px] transition-colors ${
+                            active
+                              ? 'border-primary bg-primary text-primary-foreground'
+                              : 'border-border bg-card text-foreground hover:bg-hover'
+                          }`}
+                        >
+                          <span className="font-mono font-semibold">{ct.key}</span> · {ct.name}
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+              </Field>
+              {connection.provider === 'jira' && (
+                <Field label="Additional JQL filter (optional)" htmlFor="edit-conn-jql">
+                  <Input
+                    id="edit-conn-jql"
+                    placeholder='e.g. statusCategory != Done'
+                    value={extraFilter}
+                    onChange={(e) => setExtraFilter(e.target.value)}
+                  />
+                </Field>
+              )}
+            </>
+          )}
           <label className="flex items-start gap-2.5 rounded-md border p-3 text-[12.5px]">
             <Checkbox
               checked={writeEnabled}

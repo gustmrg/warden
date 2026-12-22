@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/x509"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +17,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"warden/api/internal/issuetracker"
+	"warden/api/internal/jira"
+	"warden/api/internal/linear"
 	"warden/api/internal/safenet"
 	"warden/api/internal/store/sqlc"
 )
@@ -820,6 +822,18 @@ func sanitizeIntegrationProbeError(err error) string {
 	if errors.Is(err, safenet.ErrHTTPSRequired) {
 		return "Integration URL must use https://"
 	}
+	if errors.Is(err, issuetracker.ErrUnauthorized) {
+		return "Authentication failed: token is invalid or expired"
+	}
+	if errors.Is(err, issuetracker.ErrForbidden) {
+		return "Access denied: credential lacks the required read permissions"
+	}
+	if errors.Is(err, issuetracker.ErrNotFound) {
+		return "Endpoint not found: verify the instance base URL"
+	}
+	if errors.Is(err, issuetracker.ErrRateLimited) {
+		return "Provider rate limit reached; try again shortly"
+	}
 	var unknownAuth x509.UnknownAuthorityError
 	var hostErr x509.HostnameError
 	var certInvalid x509.CertificateInvalidError
@@ -856,89 +870,35 @@ func (s *Server) probeIntegration(
 	baseURL string,
 	creds integrationCredentialsPayload,
 ) (string, error) {
-	// Disable redirects so credentials are never forwarded to another host.
-	client := safenet.NewHTTPClient(s.integrationNetOpts, false)
-
 	switch provider {
 	case sqlc.IntegrationProviderLinear:
-		endpoint := strings.TrimRight(baseURL, "/") + "/graphql"
-		reqBody := `{"query":"query WardenConnectionTest { viewer { id name email } }"}`
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(reqBody))
+		identity, err := linear.NewClient(baseURL, creds.APIKey, s.integrationNetOpts).TestConnection(ctx)
 		if err != nil {
 			return "", err
 		}
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Accept", "application/json")
-		req.Header.Set("Authorization", creds.APIKey)
-
-		resp, err := client.Do(req)
-		if err != nil {
-			return "", err
+		if identity.Email != "" {
+			return identity.Email, nil
 		}
-		defer resp.Body.Close()
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
-		if resp.StatusCode != http.StatusOK {
-			return "", probeStatusError{statusCode: resp.StatusCode, provider: provider}
+		if identity.DisplayName != "" {
+			return identity.DisplayName, nil
 		}
-		var parsed struct {
-			Data struct {
-				Viewer struct {
-					ID    string `json:"id"`
-					Name  string `json:"name"`
-					Email string `json:"email"`
-				} `json:"viewer"`
-			} `json:"data"`
-			Errors []struct {
-				Message string `json:"message"`
-			} `json:"errors"`
-		}
-		if err := json.Unmarshal(body, &parsed); err != nil || len(parsed.Errors) > 0 || parsed.Data.Viewer.ID == "" {
-			return "", probeStatusError{statusCode: http.StatusUnauthorized, provider: provider}
-		}
-		if parsed.Data.Viewer.Email != "" {
-			return parsed.Data.Viewer.Email, nil
-		}
-		if parsed.Data.Viewer.Name != "" {
-			return parsed.Data.Viewer.Name, nil
-		}
-		return parsed.Data.Viewer.ID, nil
+		return identity.ID, nil
 
 	case sqlc.IntegrationProviderJira:
-		endpoint := strings.TrimRight(baseURL, "/") + "/rest/api/3/myself"
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+		identity, err := jira.NewClient(baseURL, creds.Email, creds.APIToken, s.integrationNetOpts).TestConnection(ctx)
 		if err != nil {
 			return "", err
 		}
-		basic := base64.StdEncoding.EncodeToString([]byte(creds.Email + ":" + creds.APIToken))
-		req.Header.Set("Authorization", "Basic "+basic)
-		req.Header.Set("Accept", "application/json")
-
-		resp, err := client.Do(req)
-		if err != nil {
-			return "", err
+		if identity.Email != "" {
+			return identity.Email, nil
 		}
-		defer resp.Body.Close()
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
-		if resp.StatusCode != http.StatusOK {
-			return "", probeStatusError{statusCode: resp.StatusCode, provider: provider}
+		if identity.DisplayName != "" {
+			return identity.DisplayName, nil
 		}
-		var parsed struct {
-			AccountID    string `json:"accountId"`
-			DisplayName  string `json:"displayName"`
-			EmailAddress string `json:"emailAddress"`
-		}
-		if err := json.Unmarshal(body, &parsed); err != nil || (parsed.AccountID == "" && parsed.EmailAddress == "" && parsed.DisplayName == "") {
-			return "", errors.New("unexpected Jira response payload")
-		}
-		if parsed.EmailAddress != "" {
-			return parsed.EmailAddress, nil
-		}
-		if parsed.DisplayName != "" {
-			return parsed.DisplayName, nil
-		}
-		return parsed.AccountID, nil
+		return identity.ID, nil
 
 	case sqlc.IntegrationProviderGitlab:
+		client := safenet.NewHTTPClient(s.integrationNetOpts, false)
 		endpoint := strings.TrimRight(baseURL, "/") + "/api/v4/user"
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 		if err != nil {
