@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -24,6 +25,7 @@ import (
 	"warden/api/internal/auth"
 	"warden/api/internal/crypto"
 	"warden/api/internal/safenet"
+	"warden/api/internal/safenet/safenettest"
 	"warden/api/internal/store"
 	"warden/api/internal/store/sqlc"
 )
@@ -106,9 +108,6 @@ func TestIntegrationsHTTPAPIWithPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	loopbackLookup := func(_ context.Context, _, _ string) ([]netip.Addr, error) {
-		return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
-	}
 
 	key := make([]byte, 32)
 	_, _ = rand.Read(key)
@@ -118,7 +117,7 @@ func TestIntegrationsHTTPAPIWithPostgres(t *testing.T) {
 	srv.SetIntegrationNetOptions(safenet.TransportOptions{
 		AllowedHosts: allowlist,
 		TLSConfig:    &tls.Config{RootCAs: trustedPool, ServerName: "example.com"},
-		LookupIP:     loopbackLookup,
+		Resolver:     safenettest.Resolver(netip.MustParseAddr("127.0.0.1")),
 	}, []string{"tracker.internal.test"})
 
 	ts := httptest.NewServer(srv.Handler())
@@ -370,4 +369,62 @@ func TestIntegrationsHTTPAPIWithPostgres(t *testing.T) {
 	if code, body := do(adminA, "DELETE", "/api/v1/integrations/"+blockedConn.Connection.ID.String(), "", nil); code != http.StatusOK {
 		t.Fatalf("delete own connection = %d (%s)", code, body)
 	}
+
+	newTracker := func(t *testing.T, onRequest func(r *http.Request)) string {
+		t.Helper()
+		tracker := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			onRequest(r)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":{"viewer":{"id":"usr_1"}}}`))
+		}))
+		t.Cleanup(tracker.Close)
+		_, port, err := net.SplitHostPort(tracker.Listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return "https://tracker.internal.test:" + port
+	}
+	type connectionResponse struct {
+		Connection integrationConnectionDTO `json:"connection"`
+	}
+	createLinear := func(t *testing.T, baseURL string) (uuid.UUID, string) {
+		t.Helper()
+		var created connectionResponse
+		if code, body := do(adminA, "POST", "/api/v1/integrations",
+			fmt.Sprintf(`{"provider":"linear","name":%q,"baseUrl":%q,"apiKey":%q}`, t.Name(), baseURL, validLinearKey), &created); code != http.StatusCreated {
+			t.Fatalf("create = %d (%s)", code, body)
+		}
+		return created.Connection.ID, "/api/v1/integrations/" + created.Connection.ID.String()
+	}
+	stored := func(t *testing.T, id uuid.UUID) sqlc.IntegrationConnection {
+		t.Helper()
+		conn, err := st.Queries.GetIntegrationConnectionByIDAndOrg(ctx, sqlc.GetIntegrationConnectionByIDAndOrgParams{
+			ID:             id,
+			OrganizationID: orgA.ID,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return conn
+	}
+
+	t.Run("revoke during a test wins", func(t *testing.T) {
+		var id uuid.UUID
+		baseURL := newTracker(t, func(r *http.Request) {
+			if _, err := st.Queries.RevokeIntegrationConnection(r.Context(), sqlc.RevokeIntegrationConnectionParams{
+				ID:             id,
+				OrganizationID: orgA.ID,
+			}); err != nil {
+				t.Errorf("revoke in flight: %v", err)
+			}
+		})
+		var path string
+		id, path = createLinear(t, baseURL)
+		if code, body := do(adminA, "POST", path+"/test", "", nil); code != http.StatusConflict {
+			t.Fatalf("test revoked in flight = %d (%s), want 409", code, body)
+		}
+		if conn := stored(t, id); conn.Status != sqlc.IntegrationStatusRevoked || conn.LastTestedAt != nil {
+			t.Fatalf("status = %s, lastTestedAt = %v, want revoked and untested", conn.Status, conn.LastTestedAt)
+		}
+	})
 }

@@ -779,12 +779,17 @@ func (s *Server) handleTestIntegration(w http.ResponseWriter, r *http.Request) {
 	}
 
 	updated, err := s.store.Queries.RecordIntegrationConnectionTestResult(ctx, sqlc.RecordIntegrationConnectionTestResultParams{
-		ID:             conn.ID,
-		OrganizationID: orgID,
-		Status:         status,
-		LastTestedAt:   &now,
-		LastError:      errMsg,
+		ID:                   conn.ID,
+		OrganizationID:       orgID,
+		CredentialsEncrypted: conn.CredentialsEncrypted,
+		Status:               status,
+		LastTestedAt:         &now,
+		LastError:            errMsg,
 	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, http.StatusConflict, "Connection was changed, revoked or removed while it was being tested; reload and try again")
+		return
+	}
 	if err != nil {
 		s.logger.Error("record integration test result", "connectionId", conn.ID, "error", err)
 		writeError(w, http.StatusInternalServerError, "Failed to record connection test result")
