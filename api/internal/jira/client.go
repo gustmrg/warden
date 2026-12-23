@@ -125,7 +125,7 @@ func (c *Client) ListContainers(ctx context.Context) ([]issuetracker.Container, 
 	containers := make([]issuetracker.Container, 0)
 	startAt := 0
 	const pageSize = 50
-	for page := 0; page < 10; page++ {
+	for {
 		var resp struct {
 			StartAt    int  `json:"startAt"`
 			MaxResults int  `json:"maxResults"`

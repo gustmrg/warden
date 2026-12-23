@@ -5,10 +5,12 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -289,6 +291,39 @@ func TestSearchIssuesQueries(t *testing.T) {
 			}
 			if !slices.Equal(gotJQL, tc.wantJQL) {
 				t.Fatalf("JQL = %q, want %q", gotJQL, tc.wantJQL)
+			}
+		})
+	}
+}
+
+func TestListContainersFollowsPagination(t *testing.T) {
+	cases := []struct {
+		name      string
+		available int
+		total     int
+		wantCalls int
+	}{
+		{"beyond ten pages", 620, 620, 13},
+		{"empty page before reported total", 100, 1000, 3},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				startAt, _ := strconv.Atoi(r.URL.Query().Get("startAt"))
+				values := []map[string]string{}
+				for i := startAt; i < min(startAt+50, tc.available); i++ {
+					values = append(values, map[string]string{"key": fmt.Sprintf("P%d", i)})
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"total": tc.total, "values": values})
+			})
+			containers, err := client.ListContainers(context.Background())
+			if err != nil || len(containers) != tc.available || calls != tc.wantCalls {
+				t.Fatalf("ListContainers = (%d containers, %v) in %d calls, want %d in %d", len(containers), err, calls, tc.available, tc.wantCalls)
+			}
+			if last := containers[len(containers)-1].Key; last != fmt.Sprintf("P%d", tc.available-1) {
+				t.Fatalf("last container = %q", last)
 			}
 		})
 	}
