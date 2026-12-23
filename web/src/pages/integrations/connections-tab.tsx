@@ -61,6 +61,29 @@ const STATUS_TONE: Record<IntegrationStatus, TagTone> = {
   revoked: 'muted',
 }
 
+const LINEAR_BASE_URL = 'https://api.linear.app'
+
+interface Credentials {
+  apiKey: string
+  email: string
+  apiToken: string
+}
+
+const EMPTY_CREDENTIALS: Credentials = { apiKey: '', email: '', apiToken: '' }
+
+function credentialPayload(provider: IntegrationProvider, { apiKey, email, apiToken }: Credentials) {
+  return provider === 'jira' ? { email: email.trim(), apiToken: apiToken.trim() } : { apiKey: apiKey.trim() }
+}
+
+function parseOrigin(url: string): string | null {
+  try {
+    const { protocol, origin } = new URL(url)
+    return protocol === 'https:' ? origin : null
+  } catch {
+    return null
+  }
+}
+
 export function ConnectionsTab() {
   const [connections, setConnections] = useState<IntegrationConnection[]>([])
   const [encryptionConfigured, setEncryptionConfigured] = useState(true)
@@ -265,6 +288,65 @@ export function ConnectionsTab() {
   )
 }
 
+function CredentialFields({
+  provider,
+  idPrefix,
+  value,
+  onChange,
+  replacing = false,
+}: {
+  provider: IntegrationProvider
+  idPrefix: string
+  value: Credentials
+  onChange: (next: Credentials) => void
+  replacing?: boolean
+}) {
+  const prefix = replacing ? 'New ' : ''
+  if (provider === 'jira') {
+    return (
+      <>
+        <Field label="Integration account email" htmlFor={`${idPrefix}-email`}>
+          <Input
+            id={`${idPrefix}-email`}
+            type="email"
+            placeholder="warden-bot@acme.com"
+            value={value.email}
+            onChange={(e) => onChange({ ...value, email: e.target.value })}
+            required
+          />
+        </Field>
+        <Field label={`${prefix}Jira API token`} htmlFor={`${idPrefix}-jira-token`}>
+          <Input
+            id={`${idPrefix}-jira-token`}
+            type="password"
+            autoComplete="new-password"
+            placeholder="ATATT..."
+            value={value.apiToken}
+            onChange={(e) => onChange({ ...value, apiToken: e.target.value })}
+            required
+          />
+        </Field>
+      </>
+    )
+  }
+  return (
+    <Field
+      label={`${prefix}${provider === 'linear' ? 'Linear API key' : 'GitLab access token'}`}
+      htmlFor={`${idPrefix}-api-key`}
+    >
+      <Input
+        id={`${idPrefix}-api-key`}
+        type="password"
+        autoComplete="new-password"
+        placeholder={provider === 'linear' ? 'lin_api_...' : 'glpat-...'}
+        value={value.apiKey}
+        onChange={(e) => onChange({ ...value, apiKey: e.target.value })}
+        required
+      />
+    </Field>
+  )
+}
+
 function AddConnectionDialog({
   open,
   onClose,
@@ -276,30 +358,23 @@ function AddConnectionDialog({
 }) {
   const [provider, setProvider] = useState<IntegrationProvider>('linear')
   const [name, setName] = useState('')
-  const [baseUrl, setBaseUrl] = useState('https://api.linear.app')
-  const [apiKey, setApiKey] = useState('')
-  const [email, setEmail] = useState('')
-  const [apiToken, setApiToken] = useState('')
+  const [baseUrl, setBaseUrl] = useState(LINEAR_BASE_URL)
+  const [credentials, setCredentials] = useState(EMPTY_CREDENTIALS)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const handleProviderChange = (next: IntegrationProvider) => {
     setProvider(next)
     setError(null)
-    if (next === 'linear') {
-      setBaseUrl('https://api.linear.app')
-    } else if (baseUrl === 'https://api.linear.app') {
-      setBaseUrl('')
-    }
+    setCredentials(EMPTY_CREDENTIALS)
+    setBaseUrl(next === 'linear' ? LINEAR_BASE_URL : '')
   }
 
   const reset = () => {
     setProvider('linear')
     setName('')
-    setBaseUrl('https://api.linear.app')
-    setApiKey('')
-    setEmail('')
-    setApiToken('')
+    setBaseUrl(LINEAR_BASE_URL)
+    setCredentials(EMPTY_CREDENTIALS)
     setError(null)
   }
 
@@ -317,7 +392,7 @@ function AddConnectionDialog({
       return
     }
     if (provider === 'jira') {
-      if (!baseUrl.trim() || !email.trim() || !apiToken.trim()) {
+      if (!baseUrl.trim() || !credentials.email.trim() || !credentials.apiToken.trim()) {
         setError('Site URL, account email, and API token are required for Jira Cloud.')
         return
       }
@@ -326,7 +401,7 @@ function AddConnectionDialog({
         setError('Instance HTTPS URL is required.')
         return
       }
-      if (!apiKey.trim()) {
+      if (!credentials.apiKey.trim()) {
         setError('API key is required.')
         return
       }
@@ -334,22 +409,12 @@ function AddConnectionDialog({
 
     setSaving(true)
     try {
-      await createIntegrationApi(
-        provider === 'jira'
-          ? {
-              provider,
-              name: name.trim(),
-              baseUrl: baseUrl.trim(),
-              email: email.trim(),
-              apiToken: apiToken.trim(),
-            }
-          : {
-              provider,
-              name: name.trim(),
-              baseUrl: baseUrl.trim() || undefined,
-              apiKey: apiKey.trim(),
-            },
-      )
+      await createIntegrationApi({
+        provider,
+        name: name.trim(),
+        baseUrl: baseUrl.trim() || undefined,
+        ...credentialPayload(provider, credentials),
+      })
       toast.success(`Connection "${name.trim()}" added (read-only)`)
       reset()
       onClose()
@@ -414,43 +479,7 @@ function AddConnectionDialog({
                   : 'Default Linear GraphQL host is https://api.linear.app'}
             </Muted>
           </Field>
-          {provider === 'jira' ? (
-            <>
-              <Field label="Integration account email" htmlFor="conn-email">
-                <Input
-                  id="conn-email"
-                  type="email"
-                  placeholder="warden-bot@acme.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                />
-              </Field>
-              <Field label="Jira API token" htmlFor="conn-jira-token">
-                <Input
-                  id="conn-jira-token"
-                  type="password"
-                  autoComplete="new-password"
-                  placeholder="ATATT..."
-                  value={apiToken}
-                  onChange={(e) => setApiToken(e.target.value)}
-                  required
-                />
-              </Field>
-            </>
-          ) : (
-            <Field label={provider === 'linear' ? 'Linear API key' : 'GitLab access token'} htmlFor="conn-api-key">
-              <Input
-                id="conn-api-key"
-                type="password"
-                autoComplete="new-password"
-                placeholder={provider === 'linear' ? 'lin_api_...' : 'glpat-...'}
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                required
-              />
-            </Field>
-          )}
+          <CredentialFields provider={provider} idPrefix="conn" value={credentials} onChange={setCredentials} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={handleClose} disabled={saving}>
               Cancel
@@ -477,10 +506,15 @@ function EditConnectionDialog({
 }) {
   const [name, setName] = useState(connection.name)
   const [baseUrl, setBaseUrl] = useState(connection.baseUrl)
+  const [credentials, setCredentials] = useState(EMPTY_CREDENTIALS)
   const [writeEnabled, setWriteEnabled] = useState(connection.writeEnabled)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const isRevoked = connection.status === 'revoked'
+  const writesLocked = !connection.writeEnabled && (connection.status !== 'active' || !connection.lastTestedAt)
+  const isJira = connection.provider === 'jira'
+  const origin = parseOrigin(baseUrl)
+  const originChanged = origin !== null && origin !== parseOrigin(connection.baseUrl)
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -489,12 +523,25 @@ function EditConnectionDialog({
       setError('Connection name is required.')
       return
     }
+    if (origin === null) {
+      setError('Enter a valid HTTPS URL.')
+      return
+    }
+    if (originChanged && isJira && (!credentials.email.trim() || !credentials.apiToken.trim())) {
+      setError('Account email and API token are required for the new host.')
+      return
+    }
+    if (originChanged && !isJira && !credentials.apiKey.trim()) {
+      setError('An API key is required for the new host.')
+      return
+    }
     setSaving(true)
     try {
       await updateIntegrationApi(connection.id, {
         name: name.trim(),
         baseUrl: baseUrl.trim(),
-        writeEnabled,
+        writeEnabled: writeEnabled && !originChanged,
+        ...(originChanged ? credentialPayload(connection.provider, credentials) : {}),
       })
       toast.success(`Connection "${name.trim()}" updated`)
       onClose()
@@ -513,7 +560,7 @@ function EditConnectionDialog({
           <DialogTitle>Edit connection</DialogTitle>
           <DialogDescription>
             Update metadata or write access for {PROVIDER_LABEL[connection.provider]}. Use Rotate credential to replace
-            secrets.
+            secrets on the same host.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-3.5">
@@ -539,20 +586,38 @@ function EditConnectionDialog({
               onChange={(e) => setBaseUrl(e.target.value)}
               required
             />
+            {originChanged && (
+              <Muted className="mt-1">
+                The saved credential is never sent to a new host, so enter one for <Mono>{origin}</Mono>.
+              </Muted>
+            )}
           </Field>
+          {originChanged && (
+            <CredentialFields
+              provider={connection.provider}
+              idPrefix="edit-conn"
+              value={credentials}
+              onChange={setCredentials}
+              replacing
+            />
+          )}
           <label className="flex items-start gap-2.5 rounded-md border p-3 text-[12.5px]">
             <Checkbox
-              checked={writeEnabled}
-              disabled={isRevoked}
+              checked={writeEnabled && !originChanged}
+              disabled={writesLocked || originChanged}
               onCheckedChange={(checked) => setWriteEnabled(checked === true)}
               className="mt-0.5"
             />
             <span className="space-y-0.5">
               <span className="block font-medium text-foreground">Allow external writes</span>
               <span className="block text-muted-foreground">
-                {isRevoked
-                  ? 'Rotate credentials before enabling external writes.'
-                  : 'Keep disabled for read-only operation. Unchecking acts as an immediate kill switch.'}
+                {originChanged
+                  ? 'Changing the host turns writes off. Save, then run Test before enabling them.'
+                  : isRevoked
+                    ? 'Rotate the credential, then run Test before enabling external writes.'
+                    : writesLocked
+                      ? 'Run Test first. Writes can be enabled once the connection test passes.'
+                      : 'Keep disabled for read-only operation. Unchecking acts as an immediate kill switch.'}
               </span>
             </span>
           </label>
@@ -580,9 +645,7 @@ function RotateCredentialDialog({
   onClose: () => void
   onRotated: () => Promise<void>
 }) {
-  const [apiKey, setApiKey] = useState('')
-  const [email, setEmail] = useState('')
-  const [apiToken, setApiToken] = useState('')
+  const [credentials, setCredentials] = useState(EMPTY_CREDENTIALS)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const isJira = connection.provider === 'jira'
@@ -590,22 +653,17 @@ function RotateCredentialDialog({
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     setError(null)
-    if (isJira && (!email.trim() || !apiToken.trim())) {
+    if (isJira && (!credentials.email.trim() || !credentials.apiToken.trim())) {
       setError('Account email and new API token are required.')
       return
     }
-    if (!isJira && !apiKey.trim()) {
+    if (!isJira && !credentials.apiKey.trim()) {
       setError('A new API key is required.')
       return
     }
     setSaving(true)
     try {
-      await rotateIntegrationApi(
-        connection.id,
-        isJira
-          ? { email: email.trim(), apiToken: apiToken.trim() }
-          : { apiKey: apiKey.trim() },
-      )
+      await rotateIntegrationApi(connection.id, credentialPayload(connection.provider, credentials))
       toast.success(`Credentials rotated for "${connection.name}"`)
       onClose()
       await onRotated()
@@ -632,43 +690,13 @@ function RotateCredentialDialog({
               {error}
             </div>
           )}
-          {isJira ? (
-            <>
-              <Field label="Integration account email" htmlFor="rot-email">
-                <Input
-                  id="rot-email"
-                  type="email"
-                  placeholder="warden-bot@acme.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                />
-              </Field>
-              <Field label="New Jira API token" htmlFor="rot-jira-token">
-                <Input
-                  id="rot-jira-token"
-                  type="password"
-                  autoComplete="new-password"
-                  placeholder="ATATT..."
-                  value={apiToken}
-                  onChange={(e) => setApiToken(e.target.value)}
-                  required
-                />
-              </Field>
-            </>
-          ) : (
-            <Field label={connection.provider === 'linear' ? 'New Linear API key' : 'New GitLab token'} htmlFor="rot-api-key">
-              <Input
-                id="rot-api-key"
-                type="password"
-                autoComplete="new-password"
-                placeholder={connection.provider === 'linear' ? 'lin_api_...' : 'glpat-...'}
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                required
-              />
-            </Field>
-          )}
+          <CredentialFields
+            provider={connection.provider}
+            idPrefix="rot"
+            value={credentials}
+            onChange={setCredentials}
+            replacing
+          />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
               Cancel

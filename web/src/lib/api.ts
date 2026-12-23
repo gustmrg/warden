@@ -1030,7 +1030,14 @@ export async function createIntegrationApi(input: {
 
 export async function updateIntegrationApi(
   id: string,
-  input: { name?: string; baseUrl?: string; writeEnabled?: boolean },
+  input: {
+    name?: string
+    baseUrl?: string
+    writeEnabled?: boolean
+    apiKey?: string
+    email?: string
+    apiToken?: string
+  },
 ): Promise<IntegrationConnection> {
   const res = await request<{ connection: IntegrationConnection }>(`/api/v1/integrations/${id}`, {
     method: 'PATCH',

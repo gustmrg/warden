@@ -6,12 +6,17 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
+	"time"
+
+	"warden/api/internal/safenet/safenettest"
 )
 
 func TestHostAllowlist(t *testing.T) {
@@ -99,9 +104,7 @@ func TestTransportSSRFAllowlistAndTLS(t *testing.T) {
 	trustedPool := x509.NewCertPool()
 	trustedPool.AddCert(srv.Certificate())
 
-	loopbackLookup := func(_ context.Context, _, _ string) ([]netip.Addr, error) {
-		return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
-	}
+	loopbackResolver := safenettest.Resolver(netip.MustParseAddr("127.0.0.1"))
 
 	// Replace 127.0.0.1 in srv.URL with a hostname so we test DNS lookup + host allowlist.
 	serverAddr := srv.Listener.Addr().String()
@@ -111,7 +114,7 @@ func TestTransportSSRFAllowlistAndTLS(t *testing.T) {
 	t.Run("blocks private IP when host is not allowlisted", func(t *testing.T) {
 		client := NewHTTPClient(TransportOptions{
 			TLSConfig: &tls.Config{RootCAs: trustedPool, ServerName: "example.com"},
-			LookupIP:  loopbackLookup,
+			Resolver:  loopbackResolver,
 		}, false)
 		_, err := client.Get(internalURL)
 		if !errors.Is(err, ErrPrivateTargetBlocked) {
@@ -128,7 +131,7 @@ func TestTransportSSRFAllowlistAndTLS(t *testing.T) {
 		client := NewHTTPClient(TransportOptions{
 			AllowedHosts: al,
 			TLSConfig:    &tls.Config{RootCAs: trustedPool, ServerName: "example.com"},
-			LookupIP:     loopbackLookup,
+			Resolver:     loopbackResolver,
 		}, false)
 		resp, err := client.Get(internalURL)
 		if err != nil {
@@ -149,7 +152,7 @@ func TestTransportSSRFAllowlistAndTLS(t *testing.T) {
 		client := NewHTTPClient(TransportOptions{
 			AllowedHosts: al,
 			TLSConfig:    &tls.Config{RootCAs: emptyPool, ServerName: "example.com"},
-			LookupIP:     loopbackLookup,
+			Resolver:     loopbackResolver,
 		}, false)
 		_, err = client.Get(internalURL)
 		if err == nil {
@@ -159,6 +162,62 @@ func TestTransportSSRFAllowlistAndTLS(t *testing.T) {
 			t.Fatalf("expected TLS error, got SSRF error: %v", err)
 		}
 	})
+}
+
+func TestTransportFallsBackFromDeadAddress(t *testing.T) {
+	live, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer live.Close()
+	_, port, _ := net.SplitHostPort(live.Addr().String())
+
+	// ::1 sorts before 127.0.0.1, so the dead address is the one tried first.
+	dead, err := net.Listen("tcp6", net.JoinHostPort("::1", port))
+	if err != nil {
+		t.Skipf("IPv6 loopback unavailable: %v", err)
+	}
+	defer dead.Close()
+	stopAccepting(t, dead.(*net.TCPListener))
+
+	transport := NewTransport(TransportOptions{
+		AllowPrivate: true,
+		Resolver:     safenettest.Resolver(netip.MustParseAddr("::1"), netip.MustParseAddr("127.0.0.1")),
+	})
+	start := time.Now()
+	conn, err := transport.DialContext(context.Background(), "tcp", "dual-stack.test:"+port)
+	if err != nil {
+		t.Fatalf("dial failed after %s: %v", time.Since(start), err)
+	}
+	defer conn.Close()
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Errorf("fallback took %s, want under 2s", elapsed)
+	}
+	if got := conn.RemoteAddr().String(); got != live.Addr().String() {
+		t.Errorf("connected to %s, want %s", got, live.Addr())
+	}
+}
+
+// stopAccepting fills the listener's backlog so the kernel drops further connection attempts,
+// which is how an unreachable address looks to a dialer.
+func stopAccepting(t *testing.T, ln *net.TCPListener) {
+	t.Helper()
+	raw, err := ln.SyscallConn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var listenErr error
+	if err := raw.Control(func(fd uintptr) { listenErr = syscall.Listen(int(fd), 1) }); err != nil || listenErr != nil {
+		t.Fatalf("shrink backlog: %v, %v", err, listenErr)
+	}
+	for range 16 {
+		conn, err := net.DialTimeout("tcp", ln.Addr().String(), 100*time.Millisecond)
+		if err != nil {
+			return
+		}
+		t.Cleanup(func() { conn.Close() })
+	}
+	t.Fatal("listener still accepts connections with a full backlog")
 }
 
 func TestLoadRootCAs(t *testing.T) {
