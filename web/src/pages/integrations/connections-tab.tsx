@@ -511,6 +511,7 @@ function EditConnectionDialog({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const isRevoked = connection.status === 'revoked'
+  const writesLocked = !connection.writeEnabled && (connection.status !== 'active' || !connection.lastTestedAt)
   const isJira = connection.provider === 'jira'
   const origin = parseOrigin(baseUrl)
   const originChanged = origin !== null && origin !== parseOrigin(connection.baseUrl)
@@ -603,7 +604,7 @@ function EditConnectionDialog({
           <label className="flex items-start gap-2.5 rounded-md border p-3 text-[12.5px]">
             <Checkbox
               checked={writeEnabled && !originChanged}
-              disabled={isRevoked || originChanged}
+              disabled={writesLocked || originChanged}
               onCheckedChange={(checked) => setWriteEnabled(checked === true)}
               className="mt-0.5"
             />
@@ -613,8 +614,10 @@ function EditConnectionDialog({
                 {originChanged
                   ? 'Changing the host turns writes off. Save, then run Test before enabling them.'
                   : isRevoked
-                    ? 'Rotate credentials before enabling external writes.'
-                    : 'Keep disabled for read-only operation. Unchecking acts as an immediate kill switch.'}
+                    ? 'Rotate the credential, then run Test before enabling external writes.'
+                    : writesLocked
+                      ? 'Run Test first. Writes can be enabled once the connection test passes.'
+                      : 'Keep disabled for read-only operation. Unchecking acts as an immediate kill switch.'}
               </span>
             </span>
           </label>
