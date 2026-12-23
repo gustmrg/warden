@@ -1,6 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ExternalLinkIcon, Link2Icon, SearchIcon } from 'lucide-react'
-import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -29,12 +28,6 @@ const STATUS_CATEGORY_TONE: Record<ExternalIssueStatusCategory, TagTone> = {
   unknown: 'muted',
 }
 
-function looksLikeIssueRef(raw: string): boolean {
-  const trimmed = raw.trim()
-  if (/^[A-Za-z][A-Za-z0-9_]{0,24}-[0-9]+$/.test(trimmed)) return true
-  return /^https?:\/\/\S+\/(browse|issue)\/[A-Za-z][A-Za-z0-9_]{0,24}-[0-9]+/i.test(trimmed)
-}
-
 export function ExternalTicketDialog({
   open,
   title,
@@ -57,10 +50,14 @@ export function ExternalTicketDialog({
   const [issues, setIssues] = useState<ExternalIssue[]>([])
   const [searchedOnce, setSearchedOnce] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Only the latest search may update the dialog; opening, closing, or changing the connection makes older ones stale.
+  const latestSearch = useRef(0)
 
   useEffect(() => {
+    latestSearch.current++
     if (!open) return
     let active = true
+    setSearching(false)
     setLoadingConns(true)
     setError(null)
     setIssues([])
@@ -92,35 +89,32 @@ export function ExternalTicketDialog({
   const runSearch = async (e?: FormEvent) => {
     e?.preventDefault()
     if (!selected) return
+    const search = ++latestSearch.current
     setSearching(true)
     setError(null)
     try {
       const trimmed = query.trim()
-      if (looksLikeIssueRef(trimmed)) {
-        const found = await lookupIntegrationIssueApi(selected.id, trimmed)
-        setIssues([found])
-      } else {
-        const res = await searchIntegrationIssuesApi(selected.id, { q: trimmed || undefined, limit: 20 })
-        setIssues(res.issues)
-      }
-      setSearchedOnce(true)
+      const found = /^https?:\/\//i.test(trimmed)
+        ? [await lookupIntegrationIssueApi(selected.id, trimmed)]
+        : (await searchIntegrationIssuesApi(selected.id, { q: trimmed || undefined, limit: 20 })).issues
+      if (search !== latestSearch.current) return
+      setIssues(found)
     } catch (err) {
+      if (search !== latestSearch.current) return
       setIssues([])
-      setSearchedOnce(true)
       setError(err instanceof Error ? err.message : 'Failed to search issues')
-    } finally {
-      setSearching(false)
     }
+    setSearchedOnce(true)
+    setSearching(false)
   }
 
   const handleSelect = async (issue: ExternalIssue) => {
     setLinkingKey(issue.key)
     try {
       await onSelect(issue)
-      toast.success(`Linked ${issue.key}`)
       onClose()
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to link ticket')
+    } catch {
+      // linkTicket already showed the error; stay open so the user can retry.
     } finally {
       setLinkingKey(null)
     }
@@ -132,7 +126,7 @@ export function ExternalTicketDialog({
   ])
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+    <Dialog open={open} onOpenChange={(next) => !next && linkingKey === null && onClose()}>
       <DialogContent className="sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
@@ -161,6 +155,8 @@ export function ExternalTicketDialog({
                   label="Tracker connection"
                   value={selectedId}
                   onChange={(v) => {
+                    latestSearch.current++
+                    setSearching(false)
                     setSelectedId(v)
                     setIssues([])
                     setError(null)
@@ -247,7 +243,7 @@ export function ExternalTicketDialog({
         )}
 
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={onClose}>
+          <Button type="button" variant="outline" onClick={onClose} disabled={linkingKey !== null}>
             Close
           </Button>
         </DialogFooter>
