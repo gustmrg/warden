@@ -3,6 +3,7 @@ package issuetracker
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/url"
 	"regexp"
 	"strings"
@@ -21,6 +22,17 @@ var (
 	// ErrRateLimited is returned when the provider throttles requests (HTTP 429).
 	ErrRateLimited = errors.New("provider rate limit reached")
 )
+
+// StatusError reports a provider HTTP status that has no dedicated sentinel, so callers can
+// tell a provider that answered with an error from one that could not be reached.
+type StatusError struct {
+	Provider   string
+	StatusCode int
+}
+
+func (e StatusError) Error() string {
+	return fmt.Sprintf("%s returned HTTP %d", e.Provider, e.StatusCode)
+}
 
 // StatusCategory normalizes workflow states across Jira Cloud and Linear.
 type StatusCategory string

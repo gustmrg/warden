@@ -97,7 +97,7 @@ func (c *Client) doJSON(ctx context.Context, method, path string, reqBody any, o
 	case http.StatusTooManyRequests:
 		return issuetracker.ErrRateLimited
 	default:
-		return fmt.Errorf("jira returned HTTP %d", resp.StatusCode)
+		return issuetracker.StatusError{Provider: c.Provider(), StatusCode: resp.StatusCode}
 	}
 }
 

@@ -153,3 +153,23 @@ func TestJiraClientReadOnly(t *testing.T) {
 		t.Fatalf("bad creds err = %v, want ErrUnauthorized", err)
 	}
 }
+
+func newTestClient(t *testing.T, handler http.HandlerFunc) *Client {
+	t.Helper()
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+	return NewClientWithHTTP(srv.URL, "bot@acme.test", "token", srv.Client())
+}
+
+func TestUnmappedStatusReturnsStatusError(t *testing.T) {
+	for _, status := range []int{http.StatusBadRequest, http.StatusServiceUnavailable} {
+		client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(status)
+		})
+		_, err := client.TestConnection(context.Background())
+		var statusErr issuetracker.StatusError
+		if !errors.As(err, &statusErr) || statusErr != (issuetracker.StatusError{Provider: "jira", StatusCode: status}) {
+			t.Errorf("HTTP %d err = %#v, want StatusError", status, err)
+		}
+	}
+}
