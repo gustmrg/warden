@@ -199,7 +199,7 @@ func TestIssueTrackersHTTPAPIWithPostgres(t *testing.T) {
 		t.Fatalf("orgB issues = %d, want 404", code)
 	}
 
-	// Maintainer lists Jira containers & searches Jira issues (and populates external_issue_cache)
+	// Maintainer lists Jira containers & searches Jira issues
 	var contResp struct {
 		Containers        []map[string]any `json:"containers"`
 		AllowedContainers []string         `json:"allowedContainers"`
@@ -217,8 +217,8 @@ func TestIssueTrackersHTTPAPIWithPostgres(t *testing.T) {
 	if code, body := do(maintA, "GET", "/api/v1/integrations/"+jiraConn.Connection.ID.String()+"/issues?q=lodash", "", &searchResp); code != http.StatusOK {
 		t.Fatalf("jira search = %d (%s)", code, body)
 	}
-	if len(searchResp.Issues) != 1 || searchResp.Issues[0].Key != "ASZ-42" || searchResp.Issues[0].ID == nil {
-		t.Fatalf("expected cached ASZ-42 issue, got %+v", searchResp.Issues)
+	if len(searchResp.Issues) != 1 || searchResp.Issues[0].Key != "ASZ-42" || searchResp.Issues[0].ConnectionID != jiraConn.Connection.ID {
+		t.Fatalf("expected ASZ-42 issue, got %+v", searchResp.Issues)
 	}
 
 	// Empty search returns 200 [], provider 403 returns 403, out-of-scope container returns 403
@@ -240,14 +240,14 @@ func TestIssueTrackersHTTPAPIWithPostgres(t *testing.T) {
 	if code, body := do(maintA, "GET", "/api/v1/integrations/"+jiraConn.Connection.ID.String()+"/issues/lookup?ref="+url.QueryEscape(baseURL+"/browse/ASZ-42"), "", &lookupResp); code != http.StatusOK {
 		t.Fatalf("jira lookup by URL = %d (%s)", code, body)
 	}
-	if lookupResp.Issue.Key != "ASZ-42" || lookupResp.Issue.AssigneeName == nil || *lookupResp.Issue.AssigneeName != "Gustavo" {
+	if lookupResp.Issue.Key != "ASZ-42" || lookupResp.Issue.AssigneeName != "Gustavo" {
 		t.Fatalf("unexpected jira lookup: %+v", lookupResp.Issue)
 	}
 	if code, _ := do(maintA, "GET", "/api/v1/integrations/"+jiraConn.Connection.ID.String()+"/issues/lookup?ref=SECRET-1", "", nil); code != http.StatusForbidden {
 		t.Fatalf("out-of-scope lookup = %d, want 403", code)
 	}
 
-	// Linear search + lookup by key + verify cache row in Postgres
+	// Linear search + lookup by key
 	searchResp.Issues = nil
 	if code, body := do(maintA, "GET", "/api/v1/integrations/"+linearConn.Connection.ID.String()+"/issues?q=connections", "", &searchResp); code != http.StatusOK || len(searchResp.Issues) != 1 {
 		t.Fatalf("linear search = %d (%s)", code, body)
@@ -258,16 +258,7 @@ func TestIssueTrackersHTTPAPIWithPostgres(t *testing.T) {
 	if code, body := do(maintA, "GET", "/api/v1/integrations/"+linearConn.Connection.ID.String()+"/issues/lookup?ref=SWE-421", "", &lookupResp); code != http.StatusOK {
 		t.Fatalf("linear lookup = %d (%s)", code, body)
 	}
-	if lookupResp.Issue.Key != "SWE-421" || lookupResp.Issue.ParentKey == nil || *lookupResp.Issue.ParentKey != "SWE-400" {
+	if lookupResp.Issue.Key != "SWE-421" || lookupResp.Issue.ParentKey != "SWE-400" {
 		t.Fatalf("unexpected linear lookup: %+v", lookupResp.Issue)
-	}
-
-	cached, err := st.Queries.GetExternalIssueCacheByKeyAndOrg(ctx, sqlc.GetExternalIssueCacheByKeyAndOrgParams{
-		ConnectionID:   linearConn.Connection.ID,
-		OrganizationID: orgA.ID,
-		Upper:          "SWE-421",
-	})
-	if err != nil || cached.ExternalKey != "SWE-421" {
-		t.Fatalf("expected SWE-421 in external_issue_cache, got (%+v, %v)", cached, err)
 	}
 }

@@ -42,31 +42,9 @@ func parseTrackerConfig(raw []byte) trackerConnectionConfig {
 }
 
 type externalIssueDTO struct {
-	ID              *uuid.UUID                  `json:"id,omitempty"`
-	ConnectionID    uuid.UUID                   `json:"connectionId"`
-	Provider        sqlc.IntegrationProvider    `json:"provider"`
-	ExternalID      string                      `json:"externalId"`
-	Key             string                      `json:"key"`
-	URL             string                      `json:"url"`
-	Title           string                      `json:"title"`
-	StatusName      string                      `json:"statusName"`
-	StatusCategory  issuetracker.StatusCategory `json:"statusCategory"`
-	AssigneeName    *string                     `json:"assigneeName,omitempty"`
-	AssigneeEmail   *string                     `json:"assigneeEmail,omitempty"`
-	ContainerKey    string                      `json:"containerKey,omitempty"`
-	ContainerName   string                      `json:"containerName,omitempty"`
-	ParentKey       *string                     `json:"parentKey,omitempty"`
-	RemoteLinks     []issuetracker.RemoteLink   `json:"remoteLinks"`
-	RemoteUpdatedAt *time.Time                  `json:"remoteUpdatedAt,omitempty"`
-	SyncedAt        time.Time                   `json:"syncedAt"`
-}
-
-func nullableTrimmedString(raw string) *string {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return nil
-	}
-	return &trimmed
+	ConnectionID uuid.UUID                `json:"connectionId"`
+	Provider     sqlc.IntegrationProvider `json:"provider"`
+	issuetracker.ExternalIssue
 }
 
 func (s *Server) openIssueTracker(
@@ -163,70 +141,6 @@ func (s *Server) writeTrackerProviderError(w http.ResponseWriter, conn sqlc.Inte
 	}
 }
 
-func (s *Server) cacheExternalIssue(
-	ctx context.Context,
-	conn sqlc.IntegrationConnection,
-	issue issuetracker.ExternalIssue,
-) externalIssueDTO {
-	links := issue.RemoteLinks
-	if links == nil {
-		links = []issuetracker.RemoteLink{}
-	}
-	linksJSON, err := json.Marshal(links)
-	if err != nil {
-		linksJSON = []byte(`[]`)
-	}
-
-	assigneeName := nullableTrimmedString(issue.AssigneeName)
-	assigneeEmail := nullableTrimmedString(issue.AssigneeEmail)
-	parentKey := nullableTrimmedString(issue.ParentKey)
-
-	dto := externalIssueDTO{
-		ConnectionID:    conn.ID,
-		Provider:        conn.Provider,
-		ExternalID:      issue.ExternalID,
-		Key:             issue.Key,
-		URL:             issue.URL,
-		Title:           issue.Title,
-		StatusName:      issue.StatusName,
-		StatusCategory:  issue.StatusCategory,
-		AssigneeName:    assigneeName,
-		AssigneeEmail:   assigneeEmail,
-		ContainerKey:    issue.ContainerKey,
-		ContainerName:   issue.ContainerName,
-		ParentKey:       parentKey,
-		RemoteLinks:     links,
-		RemoteUpdatedAt: issue.RemoteUpdatedAt,
-		SyncedAt:        time.Now().UTC(),
-	}
-
-	cached, err := s.store.Queries.UpsertExternalIssueCache(ctx, sqlc.UpsertExternalIssueCacheParams{
-		OrganizationID:    conn.OrganizationID,
-		ConnectionID:      conn.ID,
-		Provider:          conn.Provider,
-		ExternalID:        issue.ExternalID,
-		ExternalKey:       issue.Key,
-		Url:               issue.URL,
-		Title:             issue.Title,
-		StatusName:        issue.StatusName,
-		StatusCategory:    string(issue.StatusCategory),
-		AssigneeName:      assigneeName,
-		AssigneeEmail:     assigneeEmail,
-		ContainerKey:      issue.ContainerKey,
-		ContainerName:     issue.ContainerName,
-		ParentExternalKey: parentKey,
-		RemoteLinksJson:   linksJSON,
-		RemoteUpdatedAt:   issue.RemoteUpdatedAt,
-	})
-	if err != nil {
-		s.logger.Warn("cache external issue failed", "connectionId", conn.ID, "key", issue.Key, "error", err)
-		return dto
-	}
-	dto.ID = &cached.ID
-	dto.SyncedAt = cached.SyncedAt
-	return dto
-}
-
 func (s *Server) handleListIntegrationContainers(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	conn, provider, ok := s.openIssueTracker(ctx, w, r)
@@ -315,7 +229,7 @@ func (s *Server) handleSearchIntegrationIssues(w http.ResponseWriter, r *http.Re
 
 	dtos := make([]externalIssueDTO, 0, len(issues))
 	for _, iss := range issues {
-		dtos = append(dtos, s.cacheExternalIssue(ctx, conn, iss))
+		dtos = append(dtos, externalIssueDTO{ConnectionID: conn.ID, Provider: conn.Provider, ExternalIssue: iss})
 	}
 
 	now := time.Now().UTC()
@@ -364,6 +278,7 @@ func (s *Server) handleLookupIntegrationIssue(w http.ResponseWriter, r *http.Req
 		}
 	}
 
-	dto := s.cacheExternalIssue(ctx, conn, issue)
-	writeJSON(w, http.StatusOK, map[string]any{"issue": dto})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"issue": externalIssueDTO{ConnectionID: conn.ID, Provider: conn.Provider, ExternalIssue: issue},
+	})
 }

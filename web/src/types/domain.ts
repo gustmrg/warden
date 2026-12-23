@@ -122,7 +122,6 @@ export interface TrackerRemoteLink {
 }
 
 export interface ExternalIssue {
-  id?: string
   connectionId: string
   provider: IntegrationProvider
   externalId: string
@@ -131,14 +130,14 @@ export interface ExternalIssue {
   title: string
   statusName: string
   statusCategory: ExternalIssueStatusCategory
-  assigneeName?: string | null
-  assigneeEmail?: string | null
+  assigneeName?: string
+  assigneeEmail?: string
   containerKey?: string
   containerName?: string
-  parentKey?: string | null
-  remoteLinks: TrackerRemoteLink[]
-  remoteUpdatedAt?: string | null
-  syncedAt: string
+  parentKey?: string
+  /** null when the links were not fetched, as in search results. */
+  remoteLinks: TrackerRemoteLink[] | null
+  remoteUpdatedAt?: string
 }
 
 export type RemediationScopeType = 'finding' | 'package' | 'project'

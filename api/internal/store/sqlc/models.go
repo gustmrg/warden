@@ -957,27 +957,6 @@ type ClientGroup struct {
 	CreatedAt           time.Time `json:"created_at"`
 }
 
-type ExternalIssueCache struct {
-	ID                uuid.UUID           `json:"id"`
-	OrganizationID    uuid.UUID           `json:"organization_id"`
-	ConnectionID      uuid.UUID           `json:"connection_id"`
-	Provider          IntegrationProvider `json:"provider"`
-	ExternalID        string              `json:"external_id"`
-	ExternalKey       string              `json:"external_key"`
-	Url               string              `json:"url"`
-	Title             string              `json:"title"`
-	StatusName        string              `json:"status_name"`
-	StatusCategory    string              `json:"status_category"`
-	AssigneeName      *string             `json:"assignee_name"`
-	AssigneeEmail     *string             `json:"assignee_email"`
-	ContainerKey      string              `json:"container_key"`
-	ContainerName     string              `json:"container_name"`
-	ParentExternalKey *string             `json:"parent_external_key"`
-	RemoteLinksJson   []byte              `json:"remote_links_json"`
-	RemoteUpdatedAt   *time.Time          `json:"remote_updated_at"`
-	SyncedAt          time.Time           `json:"synced_at"`
-}
-
 type Finding struct {
 	ID                  uuid.UUID     `json:"id"`
 	OrganizationID      uuid.UUID     `json:"organization_id"`
