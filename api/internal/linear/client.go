@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +20,7 @@ import (
 
 const (
 	defaultBaseURL     = "https://api.linear.app"
+	webHost            = "linear.app"
 	defaultSearchLimit = 25
 	maxSearchLimit     = 50
 	maxResponseBytes   = 2 * 1024 * 1024
@@ -347,6 +350,64 @@ func splitIssueKey(key string) (teamKey string, number int, ok bool) {
 	return key[:idx], n, true
 }
 
+type issueReference struct {
+	teamKey string
+	number  int
+	url     *url.URL // nil for a bare key
+}
+
+// parseReference extracts the team and issue number from a bare key or URL. A URL is returned
+// even with an error, and its workspace still has to be checked against the issue Linear returns.
+func parseReference(raw string) (issueReference, error) {
+	var ref issueReference
+	if u, err := url.Parse(strings.TrimSpace(raw)); err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" {
+		ref.url = u
+		if canonicalHost(u) != net.JoinHostPort(webHost, "") {
+			return ref, issuetracker.ErrReferenceMismatch
+		}
+	}
+	key, ok := issuetracker.ExtractIssueKey(raw)
+	if !ok {
+		return ref, issuetracker.ErrInvalidReference
+	}
+	teamKey, number, ok := splitIssueKey(key)
+	if !ok {
+		return ref, issuetracker.ErrInvalidReference
+	}
+	ref.teamKey, ref.number = teamKey, number
+	return ref, nil
+}
+
+func canonicalHost(u *url.URL) string {
+	port := u.Port()
+	if (u.Scheme == "https" && port == "443") || (u.Scheme == "http" && port == "80") {
+		port = ""
+	}
+	return net.JoinHostPort(strings.ToLower(u.Hostname()), port)
+}
+
+// checkWorkspace compares a pasted URL with the issue Linear returned. The API host is shared by
+// every workspace, so the returned URL is the only place that names the connected one.
+func (r issueReference) checkWorkspace(issue issuetracker.ExternalIssue) error {
+	if r.url == nil {
+		return nil
+	}
+	returned, err := url.Parse(issue.URL)
+	if err != nil {
+		return issuetracker.ErrReferenceMismatch
+	}
+	workspace := workspaceSlug(returned)
+	if workspace == "" || !strings.EqualFold(workspace, workspaceSlug(r.url)) {
+		return issuetracker.ErrReferenceMismatch
+	}
+	return nil
+}
+
+func workspaceSlug(u *url.URL) string {
+	slug, _, _ := strings.Cut(strings.TrimPrefix(u.Path, "/"), "/")
+	return slug
+}
+
 func (c *Client) SearchIssues(ctx context.Context, query issuetracker.SearchQuery) ([]issuetracker.ExternalIssue, error) {
 	limit := query.Limit
 	if limit <= 0 {
@@ -356,41 +417,54 @@ func (c *Client) SearchIssues(ctx context.Context, query issuetracker.SearchQuer
 		limit = maxSearchLimit
 	}
 
+	ref, err := parseReference(query.Text)
+	if ref.url != nil && err != nil {
+		return nil, err
+	}
+	if err == nil {
+		issues, err := c.searchFilter(ctx, buildSearchFilter(query, ref), limit)
+		if err != nil {
+			return nil, err
+		}
+		for _, issue := range issues {
+			if err := ref.checkWorkspace(issue); err != nil {
+				return nil, err
+			}
+		}
+		return issues, nil
+	}
+	return c.searchFilter(ctx, buildSearchFilter(query, issueReference{}), limit)
+}
+
+// buildSearchFilter matches ref exactly when it is set, and query.Text otherwise.
+func buildSearchFilter(query issuetracker.SearchQuery, ref issueReference) map[string]any {
 	filter := make(map[string]any)
-	if len(query.Containers) > 0 {
-		keys := make([]string, 0, len(query.Containers))
-		for _, k := range query.Containers {
-			if trimmed := strings.ToUpper(strings.TrimSpace(k)); trimmed != "" {
-				keys = append(keys, trimmed)
-			}
-		}
-		if len(keys) > 0 {
-			filter["team"] = map[string]any{"key": map[string]any{"in": keys}}
+	keys := make([]string, 0, len(query.Containers))
+	for _, k := range query.Containers {
+		if trimmed := strings.ToUpper(strings.TrimSpace(k)); trimmed != "" {
+			keys = append(keys, trimmed)
 		}
 	}
-
-	text := strings.TrimSpace(query.Text)
-	if text != "" {
-		if key, ok := issuetracker.ExtractIssueKey(text); ok {
-			if teamKey, num, splitOK := splitIssueKey(key); splitOK {
-				filter["number"] = map[string]any{"eq": num}
-				if len(query.Containers) == 0 {
-					filter["team"] = map[string]any{"key": map[string]any{"eqIgnoreCase": teamKey}}
-				} else {
-					// Preserve container allowlist while also requiring the key's team.
-					filter["and"] = []map[string]any{
-						{"team": map[string]any{"key": map[string]any{"eqIgnoreCase": teamKey}}},
-					}
-				}
-			}
-		} else {
-			filter["or"] = []map[string]any{
-				{"title": map[string]any{"containsIgnoreCase": text}},
-				{"description": map[string]any{"containsIgnoreCase": text}},
-			}
-		}
+	if len(keys) > 0 {
+		filter["team"] = map[string]any{"key": map[string]any{"in": keys}}
 	}
 
+	if ref.teamKey != "" {
+		filter["number"] = map[string]any{"eq": ref.number}
+		// A separate clause keeps the container allowlist in "team" in force.
+		filter["and"] = []map[string]any{
+			{"team": map[string]any{"key": map[string]any{"eqIgnoreCase": ref.teamKey}}},
+		}
+	} else if text := strings.TrimSpace(query.Text); text != "" {
+		filter["or"] = []map[string]any{
+			{"title": map[string]any{"containsIgnoreCase": text}},
+			{"description": map[string]any{"containsIgnoreCase": text}},
+		}
+	}
+	return filter
+}
+
+func (c *Client) searchFilter(ctx context.Context, filter map[string]any, limit int) ([]issuetracker.ExternalIssue, error) {
 	const q = `query WardenLinearSearch($filter: IssueFilter, $first: Int!) {
 		issues(filter: $filter, first: $first, orderBy: updatedAt) {
 			nodes {` + linearIssueSelection + `}
@@ -417,13 +491,9 @@ func (c *Client) SearchIssues(ctx context.Context, query issuetracker.SearchQuer
 }
 
 func (c *Client) GetIssueByRef(ctx context.Context, keyOrURL string) (issuetracker.ExternalIssue, error) {
-	key, ok := issuetracker.ExtractIssueKey(keyOrURL)
-	if !ok {
-		return issuetracker.ExternalIssue{}, issuetracker.ErrInvalidReference
-	}
-	teamKey, num, ok := splitIssueKey(key)
-	if !ok {
-		return issuetracker.ExternalIssue{}, issuetracker.ErrInvalidReference
+	ref, err := parseReference(keyOrURL)
+	if err != nil {
+		return issuetracker.ExternalIssue{}, err
 	}
 
 	const q = `query WardenLinearIssueByKey($teamKey: String!, $number: Float!) {
@@ -436,11 +506,15 @@ func (c *Client) GetIssueByRef(ctx context.Context, keyOrURL string) (issuetrack
 			Nodes []linearIssueNode `json:"nodes"`
 		} `json:"issues"`
 	}
-	if err := c.doGraphQL(ctx, q, map[string]any{"teamKey": teamKey, "number": num}, &data); err != nil {
+	if err := c.doGraphQL(ctx, q, map[string]any{"teamKey": ref.teamKey, "number": ref.number}, &data); err != nil {
 		return issuetracker.ExternalIssue{}, err
 	}
 	if len(data.Issues.Nodes) == 0 {
 		return issuetracker.ExternalIssue{}, issuetracker.ErrNotFound
 	}
-	return mapLinearIssue(data.Issues.Nodes[0]), nil
+	issue := mapLinearIssue(data.Issues.Nodes[0])
+	if err := ref.checkWorkspace(issue); err != nil {
+		return issuetracker.ExternalIssue{}, err
+	}
+	return issue, nil
 }

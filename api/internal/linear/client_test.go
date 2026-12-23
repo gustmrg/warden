@@ -258,3 +258,47 @@ func TestListContainersRejectsBrokenPagination(t *testing.T) {
 		})
 	}
 }
+
+func TestIssueURLMustMatchWorkspace(t *testing.T) {
+	const returned = "https://linear.app/gustavomrg/issue/OPS-12/title"
+	tests := []struct {
+		name        string
+		ref         string
+		returnedURL string
+		want        error
+		wantCalled  bool
+	}{
+		{"same workspace", "https://linear.app/gustavomrg/issue/OPS-12/title", returned, nil, true},
+		{"case and default port ignored", "https://LINEAR.app:443/GustavoMRG/issue/ops-12", returned, nil, true},
+		{"other workspace", "https://linear.app/other-workspace/issue/OPS-12/title", returned, issuetracker.ErrReferenceMismatch, true},
+		{"returned URL missing", "https://linear.app/gustavomrg/issue/OPS-12", "", issuetracker.ErrReferenceMismatch, true},
+		{"returned URL unparseable", "https://linear.app/gustavomrg/issue/OPS-12", "https://linear.app/%zz", issuetracker.ErrReferenceMismatch, true},
+		{"no workspace on either side", "https://linear.app/?selectedIssue=OPS-12", "", issuetracker.ErrReferenceMismatch, true},
+		{"other host", "https://linear.app.evil.test/gustavomrg/issue/OPS-12", returned, issuetracker.ErrReferenceMismatch, false},
+		{"other port", "https://linear.app:8443/gustavomrg/issue/OPS-12", returned, issuetracker.ErrReferenceMismatch, false},
+		{"no issue key", "https://linear.app/gustavomrg/settings", returned, issuetracker.ErrInvalidReference, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			called := false
+			client := newTestClient(t, func(w http.ResponseWriter, _ graphQLRequest) {
+				called = true
+				_, _ = io.WriteString(w, issuesResponse(`{"identifier":"OPS-12","url":"`+tt.returnedURL+`"}`))
+			})
+
+			_, err := client.GetIssueByRef(context.Background(), tt.ref)
+			if !errors.Is(err, tt.want) || called != tt.wantCalled {
+				t.Errorf("GetIssueByRef err = %v, called = %v; want %v, %v", err, called, tt.want, tt.wantCalled)
+			}
+
+			called = false
+			issues, err := client.SearchIssues(context.Background(), issuetracker.SearchQuery{Text: tt.ref})
+			if !errors.Is(err, tt.want) || called != tt.wantCalled {
+				t.Errorf("SearchIssues err = %v, called = %v; want %v, %v", err, called, tt.want, tt.wantCalled)
+			}
+			if tt.want != nil && len(issues) != 0 {
+				t.Errorf("SearchIssues returned %+v with an error", issues)
+			}
+		})
+	}
+}
