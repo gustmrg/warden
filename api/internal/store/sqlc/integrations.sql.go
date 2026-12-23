@@ -612,12 +612,14 @@ func (q *Queries) RotateIntegrationConnectionCredentials(ctx context.Context, ar
 const updateIntegrationConnection = `-- name: UpdateIntegrationConnection :one
 UPDATE integration_connection
 SET
-    name = $3,
-    base_url = $4,
-    config_json = $5,
-    write_enabled = $6,
+    name = $1,
+    base_url = $2,
+    config_json = $3,
+    write_enabled = $4,
     updated_at = now()
-WHERE id = $1 AND organization_id = $2
+WHERE id = $5
+  AND organization_id = $6
+  AND credentials_encrypted = $7
 RETURNING
     id,
     organization_id,
@@ -638,12 +640,13 @@ RETURNING
 `
 
 type UpdateIntegrationConnectionParams struct {
-	ID             uuid.UUID `json:"id"`
-	OrganizationID uuid.UUID `json:"organization_id"`
-	Name           string    `json:"name"`
-	BaseUrl        string    `json:"base_url"`
-	ConfigJson     []byte    `json:"config_json"`
-	WriteEnabled   bool      `json:"write_enabled"`
+	Name                 string    `json:"name"`
+	BaseUrl              string    `json:"base_url"`
+	ConfigJson           []byte    `json:"config_json"`
+	WriteEnabled         bool      `json:"write_enabled"`
+	ID                   uuid.UUID `json:"id"`
+	OrganizationID       uuid.UUID `json:"organization_id"`
+	CredentialsEncrypted string    `json:"credentials_encrypted"`
 }
 
 type UpdateIntegrationConnectionRow struct {
@@ -665,14 +668,16 @@ type UpdateIntegrationConnectionRow struct {
 	UpdatedAt      time.Time           `json:"updated_at"`
 }
 
+// Matching the ciphertext that was read keeps a stale update from pairing a new credential with an old host.
 func (q *Queries) UpdateIntegrationConnection(ctx context.Context, arg UpdateIntegrationConnectionParams) (UpdateIntegrationConnectionRow, error) {
 	row := q.db.QueryRow(ctx, updateIntegrationConnection,
-		arg.ID,
-		arg.OrganizationID,
 		arg.Name,
 		arg.BaseUrl,
 		arg.ConfigJson,
 		arg.WriteEnabled,
+		arg.ID,
+		arg.OrganizationID,
+		arg.CredentialsEncrypted,
 	)
 	var i UpdateIntegrationConnectionRow
 	err := row.Scan(

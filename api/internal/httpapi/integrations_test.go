@@ -391,7 +391,7 @@ func TestIntegrationsHTTPAPIWithPostgres(t *testing.T) {
 		t.Helper()
 		var created connectionResponse
 		if code, body := do(adminA, "POST", "/api/v1/integrations",
-			fmt.Sprintf(`{"provider":"linear","name":%q,"baseUrl":%q,"apiKey":%q}`, t.Name(), baseURL, validLinearKey), &created); code != http.StatusCreated {
+			fmt.Sprintf(`{"provider":"linear","name":%q,"baseUrl":%q,"apiKey":%q}`, uuid.NewString(), baseURL, validLinearKey), &created); code != http.StatusCreated {
 			t.Fatalf("create = %d (%s)", code, body)
 		}
 		return created.Connection.ID, "/api/v1/integrations/" + created.Connection.ID.String()
@@ -425,6 +425,72 @@ func TestIntegrationsHTTPAPIWithPostgres(t *testing.T) {
 		}
 		if conn := stored(t, id); conn.Status != sqlc.IntegrationStatusRevoked || conn.LastTestedAt != nil {
 			t.Fatalf("status = %s, lastTestedAt = %v, want revoked and untested", conn.Status, conn.LastTestedAt)
+		}
+	})
+
+	// The request reads the row first, then blocks on the lock held by the concurrent change.
+	raceWith := func(t *testing.T, method, path, body string, change func(tx pgx.Tx) error) int {
+		t.Helper()
+		waitCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		tx, err := st.Pool.Begin(waitCtx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		if err := change(tx); err != nil {
+			t.Fatal(err)
+		}
+		status := make(chan int, 1)
+		go func() {
+			req, _ := http.NewRequest(method, ts.URL+path, strings.NewReader(body))
+			req.Header.Set("Authorization", "Bearer "+adminA)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				status <- 0
+				return
+			}
+			resp.Body.Close()
+			status <- resp.StatusCode
+		}()
+		for blocked := false; !blocked; {
+			if err := st.Pool.QueryRow(waitCtx, `SELECT EXISTS (
+				SELECT 1 FROM pg_stat_activity
+				WHERE datname = current_database() AND wait_event_type = 'Lock')`).Scan(&blocked); err != nil {
+				t.Fatalf("wait for the request to block: %v", err)
+			}
+		}
+		if err := tx.Commit(waitCtx); err != nil {
+			t.Fatal(err)
+		}
+		return <-status
+	}
+
+	t.Run("stale rename does not restore the old host", func(t *testing.T) {
+		id, path := createLinear(t, allowedBaseURL)
+		code := raceWith(t, "PATCH", path, `{"name":"Renamed while moving"}`, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `UPDATE integration_connection SET base_url = $2, credentials_encrypted = 'new' WHERE id = $1`, id, blockedBaseURL)
+			return err
+		})
+		if conn := stored(t, id); code != http.StatusConflict || conn.BaseUrl != blockedBaseURL {
+			t.Fatalf("stale rename = %d with base URL %s, want 409 and %s", code, conn.BaseUrl, blockedBaseURL)
+		}
+	})
+
+	t.Run("stale update does not enable writes after a revoke", func(t *testing.T) {
+		id, path := createLinear(t, allowedBaseURL)
+		if _, err := st.Pool.Exec(ctx, `UPDATE integration_connection SET last_tested_at = now() WHERE id = $1`, id); err != nil {
+			t.Fatal(err)
+		}
+		code := raceWith(t, "PATCH", path, `{"writeEnabled":true}`, func(tx pgx.Tx) error {
+			_, err := st.Queries.WithTx(tx).RevokeIntegrationConnection(ctx, sqlc.RevokeIntegrationConnectionParams{
+				ID:             id,
+				OrganizationID: orgA.ID,
+			})
+			return err
+		})
+		if conn := stored(t, id); code != http.StatusConflict || conn.WriteEnabled {
+			t.Fatalf("stale update = %d with writeEnabled=%v, want 409 and writes off", code, conn.WriteEnabled)
 		}
 	})
 }

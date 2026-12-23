@@ -25,6 +25,8 @@ import (
 const (
 	defaultLinearBaseURL = "https://api.linear.app"
 	maxIntegrationConfig = 32 * 1024
+
+	integrationChangedMessage = "Connection changed meanwhile; reload and try again"
 )
 
 type integrationConnectionDTO struct {
@@ -528,19 +530,20 @@ func (s *Server) handleUpdateIntegration(w http.ResponseWriter, r *http.Request)
 	}
 
 	updated, err := s.store.Queries.UpdateIntegrationConnection(ctx, sqlc.UpdateIntegrationConnectionParams{
-		ID:             current.ID,
-		OrganizationID: orgID,
-		Name:           name,
-		BaseUrl:        baseURL,
-		ConfigJson:     configBytes,
-		WriteEnabled:   writeEnabled,
+		ID:                   current.ID,
+		OrganizationID:       orgID,
+		CredentialsEncrypted: current.CredentialsEncrypted,
+		Name:                 name,
+		BaseUrl:              baseURL,
+		ConfigJson:           configBytes,
+		WriteEnabled:         writeEnabled,
 	})
 	if isUniqueViolation(err) {
 		writeError(w, http.StatusConflict, "A connection with this name already exists")
 		return
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "Connection not found")
+		writeError(w, http.StatusConflict, integrationChangedMessage)
 		return
 	}
 	if err != nil {

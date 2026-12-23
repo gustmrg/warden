@@ -76,14 +76,17 @@ RETURNING
     updated_at;
 
 -- name: UpdateIntegrationConnection :one
+-- Matching the ciphertext that was read keeps a stale update from pairing a new credential with an old host.
 UPDATE integration_connection
 SET
-    name = $3,
-    base_url = $4,
-    config_json = $5,
-    write_enabled = $6,
+    name = sqlc.arg(name),
+    base_url = sqlc.arg(base_url),
+    config_json = sqlc.arg(config_json),
+    write_enabled = sqlc.arg(write_enabled),
     updated_at = now()
-WHERE id = $1 AND organization_id = $2
+WHERE id = sqlc.arg(id)
+  AND organization_id = sqlc.arg(organization_id)
+  AND credentials_encrypted = sqlc.arg(credentials_encrypted)
 RETURNING
     id,
     organization_id,
