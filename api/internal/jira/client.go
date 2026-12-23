@@ -184,9 +184,6 @@ type jiraIssuePayload struct {
 }
 
 func (c *Client) mapIssue(raw jiraIssuePayload, remoteLinks []issuetracker.RemoteLink) issuetracker.ExternalIssue {
-	if remoteLinks == nil {
-		remoteLinks = []issuetracker.RemoteLink{}
-	}
 	var assigneeName, assigneeEmail string
 	if raw.Fields.Assignee != nil {
 		assigneeName = raw.Fields.Assignee.DisplayName
@@ -393,6 +390,7 @@ func (c *Client) GetIssueByRef(ctx context.Context, keyOrURL string) (issuetrack
 	return c.mapIssue(raw, links), nil
 }
 
+// fetchRemoteLinksBestEffort returns nil when the request fails, so callers do not mistake a failure for "no links".
 func (c *Client) fetchRemoteLinksBestEffort(ctx context.Context, key string) []issuetracker.RemoteLink {
 	var rawLinks []struct {
 		Object struct {
@@ -402,7 +400,7 @@ func (c *Client) fetchRemoteLinksBestEffort(ctx context.Context, key string) []i
 	}
 	path := "/rest/api/3/issue/" + url.PathEscape(key) + "/remotelink"
 	if err := c.doJSON(ctx, http.MethodGet, path, nil, &rawLinks); err != nil {
-		return []issuetracker.RemoteLink{}
+		return nil
 	}
 	out := make([]issuetracker.RemoteLink, 0, len(rawLinks))
 	for _, rl := range rawLinks {

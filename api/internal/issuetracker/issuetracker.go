@@ -71,6 +71,7 @@ type RemoteLink struct {
 }
 
 // ExternalIssue is the normalized read-only representation of a Jira or Linear ticket.
+// RemoteLinks is nil when the links were not fetched and empty when they were fetched and there are none.
 type ExternalIssue struct {
 	ExternalID      string         `json:"externalId"`
 	Key             string         `json:"key"`

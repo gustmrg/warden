@@ -122,6 +122,9 @@ func TestJiraClientReadOnly(t *testing.T) {
 	if len(issues) != 1 || issues[0].Key != "ASZ-42" || issues[0].AssigneeName != "" || issues[0].ParentKey != "ASF-10" {
 		t.Fatalf("unexpected search result: %+v", issues)
 	}
+	if issues[0].RemoteLinks != nil {
+		t.Fatalf("search RemoteLinks = %#v, want nil because search never fetches them", issues[0].RemoteLinks)
+	}
 	if issues[0].StatusCategory != issuetracker.StatusTodo || issues[0].RemoteUpdatedAt == nil {
 		t.Fatalf("unexpected status/time: %+v", issues[0])
 	}
@@ -324,6 +327,33 @@ func TestListContainersFollowsPagination(t *testing.T) {
 			}
 			if last := containers[len(containers)-1].Key; last != fmt.Sprintf("P%d", tc.available-1) {
 				t.Fatalf("last container = %q", last)
+			}
+		})
+	}
+}
+
+func TestRemoteLinksDistinguishNotFetchedFromNone(t *testing.T) {
+	cases := []struct {
+		name       string
+		linkStatus int
+		wantNil    bool
+	}{
+		{"fetched without links", http.StatusOK, false},
+		{"request failed", http.StatusForbidden, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasSuffix(r.URL.Path, "/remotelink") {
+					w.WriteHeader(tc.linkStatus)
+					_, _ = w.Write([]byte(`[]`))
+					return
+				}
+				_, _ = w.Write([]byte(`{"id":"1","key":"OPS-1"}`))
+			})
+			issue, err := client.GetIssueByRef(context.Background(), "OPS-1")
+			if err != nil || len(issue.RemoteLinks) != 0 || (issue.RemoteLinks == nil) != tc.wantNil {
+				t.Fatalf("GetIssueByRef = (%#v, %v), want nil links: %v", issue.RemoteLinks, err, tc.wantNil)
 			}
 		})
 	}
