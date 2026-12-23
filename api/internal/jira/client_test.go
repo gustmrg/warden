@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -226,3 +227,69 @@ func TestURLReferenceMustMatchConnectionHost(t *testing.T) {
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestSearchIssuesQueries(t *testing.T) {
+	const (
+		scope    = `project IN ("OPS") AND `
+		filter   = ` AND (labels = security) ORDER BY updated DESC`
+		keyJQL   = scope + `key = "BASE-64"` + filter
+		textJQL  = scope + `(summary ~ "base-64" OR text ~ "base-64")` + filter
+		noIssues = `{"issues":[]}`
+		oneIssue = `{"issues":[{"id":"1","key":"OPS-1"}]}`
+	)
+	type reply struct {
+		status int
+		body   string
+	}
+	scoped := func(text string) issuetracker.SearchQuery {
+		return issuetracker.SearchQuery{Text: text, Containers: []string{"OPS"}, ExtraFilter: "labels = security"}
+	}
+	cases := []struct {
+		name       string
+		query      issuetracker.SearchQuery
+		urlPath    string
+		replies    []reply
+		wantJQL    []string
+		wantIssues int
+		wantErr    error
+	}{
+		{name: "key hit skips text", query: scoped("base-64"), replies: []reply{{200, oneIssue}}, wantJQL: []string{keyJQL}, wantIssues: 1},
+		{name: "key without results falls back to text", query: scoped("base-64"), replies: []reply{{200, noIssues}, {200, oneIssue}}, wantJQL: []string{keyJQL, textJQL}, wantIssues: 1},
+		{name: "rejected key falls back to text", query: scoped("base-64"), replies: []reply{{400, ""}, {200, oneIssue}}, wantJQL: []string{keyJQL, textJQL}, wantIssues: 1},
+		{name: "fallback error is returned", query: scoped("base-64"), replies: []reply{{400, ""}, {400, ""}}, wantJQL: []string{keyJQL, textJQL}, wantErr: issuetracker.StatusError{Provider: "jira", StatusCode: 400}},
+		{name: "forbidden does not fall back", query: scoped("base-64"), replies: []reply{{403, ""}}, wantJQL: []string{keyJQL}, wantErr: issuetracker.ErrForbidden},
+		{name: "outage does not fall back", query: scoped("base-64"), replies: []reply{{503, ""}}, wantJQL: []string{keyJQL}, wantErr: issuetracker.StatusError{Provider: "jira", StatusCode: 503}},
+		{name: "URL without results does not fall back", query: scoped(""), urlPath: "/browse/BASE-64", replies: []reply{{200, noIssues}}, wantJQL: []string{keyJQL}},
+		{name: "rejected URL key does not fall back", query: scoped(""), urlPath: "/browse/BASE-64", replies: []reply{{400, ""}}, wantJQL: []string{keyJQL}, wantErr: issuetracker.StatusError{Provider: "jira", StatusCode: 400}},
+		{name: "unrestricted search is bounded", query: issuetracker.SearchQuery{Text: " ", Containers: []string{" "}}, replies: []reply{{200, oneIssue}}, wantJQL: []string{"updated >= -90d ORDER BY updated DESC"}, wantIssues: 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var gotJQL []string
+			client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+				var req struct {
+					JQL string `json:"jql"`
+				}
+				_ = json.NewDecoder(r.Body).Decode(&req)
+				gotJQL = append(gotJQL, req.JQL)
+				if len(gotJQL) > len(tc.replies) {
+					w.WriteHeader(http.StatusTeapot)
+					return
+				}
+				next := tc.replies[len(gotJQL)-1]
+				w.WriteHeader(next.status)
+				_, _ = w.Write([]byte(next.body))
+			})
+			if tc.urlPath != "" {
+				tc.query.Text = client.baseURL + tc.urlPath
+			}
+			issues, err := client.SearchIssues(context.Background(), tc.query)
+			if !errors.Is(err, tc.wantErr) || len(issues) != tc.wantIssues {
+				t.Fatalf("SearchIssues = (%d issues, %v), want (%d, %v)", len(issues), err, tc.wantIssues, tc.wantErr)
+			}
+			if !slices.Equal(gotJQL, tc.wantJQL) {
+				t.Fatalf("JQL = %q, want %q", gotJQL, tc.wantJQL)
+			}
+		})
+	}
+}

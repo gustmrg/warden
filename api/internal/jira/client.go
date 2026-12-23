@@ -288,7 +288,8 @@ func canonicalHost(u *url.URL) string {
 	return net.JoinHostPort(strings.ToLower(u.Hostname()), port)
 }
 
-func buildSearchJQL(query issuetracker.SearchQuery) string {
+// buildSearchJQL matches key exactly when it is set, and query.Text otherwise.
+func buildSearchJQL(query issuetracker.SearchQuery, key string) string {
 	clauses := make([]string, 0, 3)
 
 	if len(query.Containers) > 0 {
@@ -304,22 +305,20 @@ func buildSearchJQL(query issuetracker.SearchQuery) string {
 		}
 	}
 
-	text := strings.TrimSpace(query.Text)
-	if text != "" {
-		if key, ok := issuetracker.ExtractIssueKey(text); ok {
-			clauses = append(clauses, fmt.Sprintf(`key = "%s"`, escapeJQLString(key)))
-		} else {
-			escaped := escapeJQLString(text)
-			clauses = append(clauses, fmt.Sprintf(`(summary ~ "%s" OR text ~ "%s")`, escaped, escaped))
-		}
+	if key != "" {
+		clauses = append(clauses, fmt.Sprintf(`key = "%s"`, escapeJQLString(key)))
+	} else if text := strings.TrimSpace(query.Text); text != "" {
+		escaped := escapeJQLString(text)
+		clauses = append(clauses, fmt.Sprintf(`(summary ~ "%s" OR text ~ "%s")`, escaped, escaped))
 	}
 
 	if extra := strings.TrimSpace(query.ExtraFilter); extra != "" {
 		clauses = append(clauses, "("+extra+")")
 	}
 
+	// Jira Cloud rejects JQL without any restriction with HTTP 400.
 	if len(clauses) == 0 {
-		return "ORDER BY updated DESC"
+		clauses = append(clauses, "updated >= -90d")
 	}
 	return strings.Join(clauses, " AND ") + " ORDER BY updated DESC"
 }
@@ -333,12 +332,32 @@ func (c *Client) SearchIssues(ctx context.Context, query issuetracker.SearchQuer
 		limit = maxSearchLimit
 	}
 
-	if _, isURL, err := c.parseReference(query.Text); isURL && err != nil {
+	key, isURL, err := c.parseReference(query.Text)
+	if isURL && err != nil {
 		return nil, err
 	}
+	if key != "" {
+		issues, err := c.searchJQL(ctx, buildSearchJQL(query, key), limit)
+		if isURL || !isKeyMiss(issues, err) {
+			return issues, err
+		}
+		// Package names such as "base-64" look like issue keys, so a miss is retried as text.
+	}
+	return c.searchJQL(ctx, buildSearchJQL(query, ""), limit)
+}
 
+// isKeyMiss reports whether a key query matched nothing. Jira may answer HTTP 400 for a key that does not exist.
+func isKeyMiss(issues []issuetracker.ExternalIssue, err error) bool {
+	var statusErr issuetracker.StatusError
+	if errors.As(err, &statusErr) {
+		return statusErr.StatusCode == http.StatusBadRequest
+	}
+	return err == nil && len(issues) == 0
+}
+
+func (c *Client) searchJQL(ctx context.Context, jql string, limit int) ([]issuetracker.ExternalIssue, error) {
 	payload := map[string]any{
-		"jql":        buildSearchJQL(query),
+		"jql":        jql,
 		"maxResults": limit,
 		"fields":     []string{"summary", "status", "assignee", "project", "parent", "updated"},
 	}
