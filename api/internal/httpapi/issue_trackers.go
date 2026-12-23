@@ -320,11 +320,11 @@ func (s *Server) handleSearchIntegrationIssues(w http.ResponseWriter, r *http.Re
 
 	now := time.Now().UTC()
 	_, _ = s.store.Queries.RecordIntegrationConnectionSyncResult(ctx, sqlc.RecordIntegrationConnectionSyncResultParams{
-		ID:             conn.ID,
-		OrganizationID: conn.OrganizationID,
-		Status:         sqlc.IntegrationStatusActive,
-		LastSyncedAt:   &now,
-		LastError:      nil,
+		ID:                   conn.ID,
+		OrganizationID:       conn.OrganizationID,
+		CredentialsEncrypted: conn.CredentialsEncrypted,
+		Status:               sqlc.IntegrationStatusActive,
+		LastSyncedAt:         &now,
 	})
 
 	allowedOut := cfg.AllowedContainers

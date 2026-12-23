@@ -24,6 +24,7 @@ import (
 	"warden/api/internal/auth"
 	"warden/api/internal/crypto"
 	"warden/api/internal/safenet"
+	"warden/api/internal/safenet/safenettest"
 	"warden/api/internal/store"
 	"warden/api/internal/store/sqlc"
 )
@@ -126,9 +127,6 @@ func TestIssueTrackersHTTPAPIWithPostgres(t *testing.T) {
 	trustedPool := x509.NewCertPool()
 	trustedPool.AddCert(providerSrv.Certificate())
 	allowlist, _ := safenet.ParseHostAllowlist([]string{"tracker.internal.test"})
-	loopbackLookup := func(_ context.Context, _, _ string) ([]netip.Addr, error) {
-		return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
-	}
 
 	key := make([]byte, 32)
 	_, _ = rand.Read(key)
@@ -138,7 +136,7 @@ func TestIssueTrackersHTTPAPIWithPostgres(t *testing.T) {
 	srv.SetIntegrationNetOptions(safenet.TransportOptions{
 		AllowedHosts: allowlist,
 		TLSConfig:    &tls.Config{RootCAs: trustedPool, ServerName: "example.com"},
-		LookupIP:     loopbackLookup,
+		Resolver:     safenettest.Resolver(netip.MustParseAddr("127.0.0.1")),
 	}, []string{"tracker.internal.test"})
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
@@ -239,7 +237,7 @@ func TestIssueTrackersHTTPAPIWithPostgres(t *testing.T) {
 	var lookupResp struct {
 		Issue externalIssueDTO `json:"issue"`
 	}
-	if code, body := do(maintA, "GET", "/api/v1/integrations/"+jiraConn.Connection.ID.String()+"/issues/lookup?ref="+url.QueryEscape("https://acme.atlassian.net/browse/ASZ-42"), "", &lookupResp); code != http.StatusOK {
+	if code, body := do(maintA, "GET", "/api/v1/integrations/"+jiraConn.Connection.ID.String()+"/issues/lookup?ref="+url.QueryEscape(baseURL+"/browse/ASZ-42"), "", &lookupResp); code != http.StatusOK {
 		t.Fatalf("jira lookup by URL = %d (%s)", code, body)
 	}
 	if lookupResp.Issue.Key != "ASZ-42" || lookupResp.Issue.AssigneeName == nil || *lookupResp.Issue.AssigneeName != "Gustavo" {
