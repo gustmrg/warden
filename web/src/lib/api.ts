@@ -1035,7 +1035,7 @@ export async function updateIntegrationApi(
   input: {
     name?: string
     baseUrl?: string
-    config?: Record<string, unknown>
+    config?: { allowedContainers: string[]; extraFilter?: string }
     writeEnabled?: boolean
     apiKey?: string
     email?: string

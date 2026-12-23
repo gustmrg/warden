@@ -581,25 +581,17 @@ function EditConnectionDialog({
       return
     }
 
-    const nextConfig: Record<string, unknown> = { ...(connection.config ?? {}) }
-    if (isIssueTracker) {
-      if (parsedAllowed.length > 0) {
-        nextConfig.allowedContainers = Array.from(new Set(parsedAllowed))
-      } else {
-        delete nextConfig.allowedContainers
-      }
-      if (connection.provider === 'jira' && extraFilter.trim()) {
-        nextConfig.extraFilter = extraFilter.trim()
-      } else {
-        delete nextConfig.extraFilter
-      }
-    }
     setSaving(true)
     try {
       await updateIntegrationApi(connection.id, {
         name: name.trim(),
         baseUrl: baseUrl.trim(),
-        config: isIssueTracker ? nextConfig : undefined,
+        config: isIssueTracker
+          ? {
+              allowedContainers: Array.from(new Set(parsedAllowed)),
+              extraFilter: isJira ? extraFilter.trim() : undefined,
+            }
+          : undefined,
         writeEnabled: writeEnabled && !originChanged,
         ...(originChanged ? credentialPayload(connection.provider, credentials) : {}),
       })
@@ -655,13 +647,13 @@ function EditConnectionDialog({
           {isIssueTracker && (
             <>
               <Field
-                label={connection.provider === 'jira' ? 'Allowed Jira projects' : 'Allowed Linear teams'}
+                label={isJira ? 'Allowed Jira projects' : 'Allowed Linear teams'}
                 htmlFor="edit-conn-allowed"
               >
                 <div className="flex items-center gap-2">
                   <Input
                     id="edit-conn-allowed"
-                    placeholder={connection.provider === 'jira' ? 'ASZ, ASF (leave blank for all)' : 'SWE, SEC (leave blank for all)'}
+                    placeholder={isJira ? 'ASZ, ASF (leave blank for all)' : 'SWE, SEC (leave blank for all)'}
                     value={allowedInput}
                     onChange={(e) => setAllowedInput(e.target.value)}
                   />
@@ -698,7 +690,7 @@ function EditConnectionDialog({
                   </div>
                 )}
               </Field>
-              {connection.provider === 'jira' && (
+              {isJira && (
                 <Field label="Additional JQL filter (optional)" htmlFor="edit-conn-jql">
                   <Input
                     id="edit-conn-jql"
@@ -706,6 +698,10 @@ function EditConnectionDialog({
                     value={extraFilter}
                     onChange={(e) => setExtraFilter(e.target.value)}
                   />
+                  <Muted className="mt-1">
+                    Narrows search results only. It does not restrict access: looking up a ticket by URL ignores it. Use
+                    allowed projects to restrict access.
+                  </Muted>
                 </Field>
               )}
             </>
