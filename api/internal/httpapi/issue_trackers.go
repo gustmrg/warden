@@ -151,7 +151,7 @@ func (s *Server) openIssueTracker(
 
 func (s *Server) writeTrackerProviderError(w http.ResponseWriter, conn sqlc.IntegrationConnection, err error) {
 	switch {
-	case errors.Is(err, issuetracker.ErrInvalidReference):
+	case errors.Is(err, issuetracker.ErrInvalidReference), errors.Is(err, issuetracker.ErrReferenceMismatch):
 		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, issuetracker.ErrNotFound):
 		writeError(w, http.StatusNotFound, "Issue not found in "+string(conn.Provider))
@@ -253,6 +253,12 @@ func (s *Server) handleSearchIntegrationIssues(w http.ResponseWriter, r *http.Re
 		ExtraFilter: cfg.ExtraFilter,
 		Limit:       limit,
 	})
+	var statusErr issuetracker.StatusError
+	if cfg.ExtraFilter != "" && errors.As(err, &statusErr) && statusErr.StatusCode == http.StatusBadRequest {
+		s.logger.Warn("jira rejected a search with an extra filter", "connectionId", conn.ID)
+		writeError(w, http.StatusBadGateway, "Jira rejected the search (HTTP 400); an administrator should check the additional JQL filter of this connection")
+		return
+	}
 	if err != nil {
 		s.writeTrackerProviderError(w, conn, err)
 		return
@@ -264,13 +270,17 @@ func (s *Server) handleSearchIntegrationIssues(w http.ResponseWriter, r *http.Re
 	}
 
 	now := time.Now().UTC()
-	_, _ = s.store.Queries.RecordIntegrationConnectionSyncResult(ctx, sqlc.RecordIntegrationConnectionSyncResultParams{
+	_, err = s.store.Queries.RecordIntegrationConnectionSyncResult(ctx, sqlc.RecordIntegrationConnectionSyncResultParams{
 		ID:                   conn.ID,
 		OrganizationID:       conn.OrganizationID,
 		CredentialsEncrypted: conn.CredentialsEncrypted,
 		Status:               sqlc.IntegrationStatusActive,
 		LastSyncedAt:         &now,
 	})
+	// No row means the connection was revoked or changed during the search, so there is nothing to record.
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		s.logger.Error("record integration sync result", "connectionId", conn.ID, "error", err)
+	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"issues":            dtos,

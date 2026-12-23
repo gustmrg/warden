@@ -910,15 +910,6 @@ func (s *Server) handleTestIntegration(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-type probeStatusError struct {
-	statusCode int
-	provider   sqlc.IntegrationProvider
-}
-
-func (e probeStatusError) Error() string {
-	return fmt.Sprintf("%s returned HTTP %d", e.provider, e.statusCode)
-}
-
 func sanitizeIntegrationProbeError(err error) string {
 	if errors.Is(err, safenet.ErrPrivateTargetBlocked) {
 		return "Host resolves to a private or internal network address not approved in INTEGRATION_ALLOWED_HOSTS"
@@ -944,9 +935,9 @@ func sanitizeIntegrationProbeError(err error) string {
 	if errors.As(err, &unknownAuth) || errors.As(err, &hostErr) || errors.As(err, &certInvalid) {
 		return "TLS certificate verification failed; check the HTTPS certificate or configure INTEGRATION_CA_CERT_FILE"
 	}
-	var statusErr probeStatusError
+	var statusErr issuetracker.StatusError
 	if errors.As(err, &statusErr) {
-		switch statusErr.statusCode {
+		switch statusErr.StatusCode {
 		case http.StatusUnauthorized:
 			return "Authentication failed: token is invalid or expired"
 		case http.StatusForbidden:
@@ -956,10 +947,10 @@ func sanitizeIntegrationProbeError(err error) string {
 		case http.StatusTooManyRequests:
 			return "Provider rate limit reached; try again shortly"
 		default:
-			if statusErr.statusCode >= 500 {
-				return fmt.Sprintf("Provider returned server error (HTTP %d)", statusErr.statusCode)
+			if statusErr.StatusCode >= 500 {
+				return fmt.Sprintf("Provider returned server error (HTTP %d)", statusErr.StatusCode)
 			}
-			return fmt.Sprintf("Unexpected provider response (HTTP %d)", statusErr.statusCode)
+			return fmt.Sprintf("Unexpected provider response (HTTP %d)", statusErr.StatusCode)
 		}
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
@@ -1018,7 +1009,7 @@ func (s *Server) probeIntegration(
 		defer resp.Body.Close()
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
 		if resp.StatusCode != http.StatusOK {
-			return "", probeStatusError{statusCode: resp.StatusCode, provider: provider}
+			return "", issuetracker.StatusError{Provider: string(provider), StatusCode: resp.StatusCode}
 		}
 		var parsed struct {
 			ID       int64  `json:"id"`

@@ -72,6 +72,7 @@ func TestIssueTrackersHTTPAPIWithPostgres(t *testing.T) {
 	wantJiraAuth := "Basic " + base64.StdEncoding.EncodeToString([]byte(jiraEmail+":"+jiraToken))
 
 	var providerCalls atomic.Int64
+	searchStarted, finishSearch := make(chan struct{}), make(chan struct{})
 	providerSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		providerCalls.Add(1)
 		w.Header().Set("Content-Type", "application/json")
@@ -90,6 +91,18 @@ func TestIssueTrackersHTTPAPIWithPostgres(t *testing.T) {
 			raw, _ := io.ReadAll(r.Body)
 			if strings.Contains(string(raw), "empty-query") {
 				_, _ = w.Write([]byte(`{"issues":[]}`))
+				return
+			}
+			if strings.Contains(string(raw), "hold-me") {
+				close(searchStarted)
+				<-finishSearch
+			}
+			if strings.Contains(string(raw), "unavailable") {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			if strings.Contains(string(raw), "bad-jql") {
+				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
 			if strings.Contains(string(raw), "deny-me") {
@@ -343,6 +356,68 @@ func TestIssueTrackersHTTPAPIWithPostgres(t *testing.T) {
 	t.Run("lookup refuses an issue without a project when an allowlist is set", func(t *testing.T) {
 		if code, body := do(maintA, "GET", jiraPath+"/issues/lookup?ref=NOPROJ-1", "", nil); code != http.StatusForbidden {
 			t.Fatalf("lookup = %d (%s), want 403", code, body)
+		}
+	})
+
+	t.Run("provider errors keep their status and cause", func(t *testing.T) {
+		expect := func(path string, wantCode int, wantMessage string) {
+			t.Helper()
+			if code, body := do(maintA, "GET", jiraPath+path, "", nil); code != wantCode || !strings.Contains(body, wantMessage) {
+				t.Errorf("%s = %d (%s), want %d with %q", path, code, body, wantCode, wantMessage)
+			}
+		}
+		expect("/issues?q=unavailable", http.StatusBadGateway, "Provider returned server error (HTTP 503)")
+		expect("/issues?q=bad-jql", http.StatusBadGateway, "Unexpected provider response (HTTP 400)")
+		expect("/issues/lookup?ref="+url.QueryEscape("https://other.atlassian.net/browse/ASZ-42"), http.StatusBadRequest, "different site or workspace")
+
+		if code, body := do(adminA, "PATCH", jiraPath, `{"config":{"allowedContainers":["ASZ"],"extraFilter":"nonsense ="}}`, nil); code != http.StatusOK {
+			t.Fatalf("set extra filter = %d (%s)", code, body)
+		}
+		expect("/issues?q=bad-jql", http.StatusBadGateway, "check the additional JQL filter")
+		expect("/issues?q=unavailable", http.StatusBadGateway, "Provider returned server error (HTTP 503)")
+	})
+
+	t.Run("search records the sync unless the connection is revoked meanwhile", func(t *testing.T) {
+		var created struct {
+			Connection integrationConnectionDTO `json:"connection"`
+		}
+		if code, body := do(adminA, "POST", "/api/v1/integrations",
+			fmt.Sprintf(`{"provider":"jira","name":"Revoked mid-search","baseUrl":%q,"email":%q,"apiToken":%q}`, baseURL, jiraEmail, jiraToken),
+			&created); code != http.StatusCreated {
+			t.Fatalf("create = %d (%s)", code, body)
+		}
+		id := created.Connection.ID
+		path := "/api/v1/integrations/" + id.String()
+		stored := func() sqlc.IntegrationConnection {
+			t.Helper()
+			conn, err := st.Queries.GetIntegrationConnectionByIDAndOrg(ctx, sqlc.GetIntegrationConnectionByIDAndOrgParams{ID: id, OrganizationID: orgA.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return conn
+		}
+
+		if code, body := do(maintA, "GET", path+"/issues?q=lodash", "", nil); code != http.StatusOK {
+			t.Fatalf("search = %d (%s)", code, body)
+		}
+		synced := stored().LastSyncedAt
+		if synced == nil {
+			t.Fatal("search did not record last_synced_at")
+		}
+
+		searched := make(chan int, 1)
+		go func() {
+			code, _ := do(maintA, "GET", path+"/issues?q=hold-me", "", nil)
+			searched <- code
+		}()
+		<-searchStarted
+		revokeCode, body := do(adminA, "POST", path+"/revoke", "", nil)
+		close(finishSearch)
+		if code := <-searched; revokeCode != http.StatusOK || code != http.StatusOK {
+			t.Fatalf("revoke = %d (%s), search = %d, want 200 for both", revokeCode, body, code)
+		}
+		if conn := stored(); conn.Status != sqlc.IntegrationStatusRevoked || !conn.LastSyncedAt.Equal(*synced) {
+			t.Fatalf("after revoke status = %s, last_synced_at = %v, want revoked and %v", conn.Status, conn.LastSyncedAt, synced)
 		}
 	})
 }
