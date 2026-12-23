@@ -237,6 +237,8 @@ func NewTransport(opts TransportOptions) *http.Transport {
 		ResponseHeaderTimeout: 10 * time.Second,
 		MaxIdleConns:          4,
 		DisableCompression:    false,
+		// Callers build a client per request, so idle connections must not wait for the remote to close them.
+		IdleConnTimeout: 30 * time.Second,
 	}
 }
 
