@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/mail"
+	"net/url"
 	"strings"
 	"time"
 
@@ -295,6 +296,21 @@ func (s *Server) normalizeIntegrationBaseURL(provider sqlc.IntegrationProvider, 
 	return strings.TrimRight(u.String(), "/"), nil
 }
 
+func sameIntegrationOrigin(a, b string) bool {
+	ua, errA := url.Parse(a)
+	ub, errB := url.Parse(b)
+	if errA != nil || errB != nil {
+		return false
+	}
+	port := func(u *url.URL) string {
+		if u.Port() == "" && u.Scheme == "https" {
+			return "443"
+		}
+		return u.Port()
+	}
+	return ua.Scheme == ub.Scheme && strings.EqualFold(ua.Hostname(), ub.Hostname()) && port(ua) == port(ub)
+}
+
 func isUniqueViolation(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"
@@ -462,6 +478,9 @@ func (s *Server) handleUpdateIntegration(w http.ResponseWriter, r *http.Request)
 		BaseURL      *string          `json:"baseUrl"`
 		Config       *json.RawMessage `json:"config"`
 		WriteEnabled *bool            `json:"writeEnabled"`
+		APIKey       string           `json:"apiKey"`
+		Email        string           `json:"email"`
+		APIToken     string           `json:"apiToken"`
 	}
 	if err := decodeJSON(r, &body, false); err != nil {
 		writeError(w, http.StatusBadRequest, "Invalid payload")
@@ -529,14 +548,78 @@ func (s *Server) handleUpdateIntegration(w http.ResponseWriter, r *http.Request)
 		writeEnabled = *body.WriteEnabled
 	}
 
-	updated, err := s.store.Queries.UpdateIntegrationConnection(ctx, sqlc.UpdateIntegrationConnectionParams{
-		ID:                   current.ID,
-		OrganizationID:       orgID,
-		CredentialsEncrypted: current.CredentialsEncrypted,
-		Name:                 name,
-		BaseUrl:              baseURL,
-		ConfigJson:           configBytes,
-		WriteEnabled:         writeEnabled,
+	originChanged := !sameIntegrationOrigin(current.BaseUrl, baseURL)
+	hasCredentials := body.APIKey != "" || body.Email != "" || body.APIToken != ""
+	if hasCredentials && !originChanged {
+		writeError(w, http.StatusBadRequest, "Credentials can only be sent here when the base URL host changes; use the rotate endpoint instead")
+		return
+	}
+
+	var authKind sqlc.IntegrationAuthKind
+	var encrypted, tokenHint string
+	if originChanged {
+		if !hasCredentials {
+			writeError(w, http.StatusBadRequest, "Changing the base URL host requires new credentials; the saved ones are never sent to another host")
+			return
+		}
+		if body.WriteEnabled != nil && *body.WriteEnabled {
+			writeError(w, http.StatusBadRequest, "Writes cannot be enabled while changing the base URL host; test the connection first")
+			return
+		}
+		writeEnabled = false
+
+		var rawCredsJSON, msg string
+		authKind, rawCredsJSON, tokenHint, msg = buildIntegrationCredentials(current.Provider, integrationCredentialInput{
+			APIKey:   body.APIKey,
+			Email:    body.Email,
+			APIToken: body.APIToken,
+		})
+		if msg != "" {
+			writeError(w, http.StatusBadRequest, msg)
+			return
+		}
+		if s.secrets == nil || !s.secrets.Configured() {
+			writeError(w, http.StatusServiceUnavailable, "ENCRYPTION_KEY is not configured on the server")
+			return
+		}
+		encrypted, err = s.secrets.Encrypt(rawCredsJSON)
+		if err != nil {
+			s.logger.Error("encrypt integration credentials", "connectionId", id, "error", err)
+			writeError(w, http.StatusInternalServerError, "Failed to encrypt credentials")
+			return
+		}
+	}
+
+	var connection integrationConnectionDTO
+	err = s.store.WithTx(ctx, func(q *sqlc.Queries) error {
+		updated, err := q.UpdateIntegrationConnection(ctx, sqlc.UpdateIntegrationConnectionParams{
+			ID:                   current.ID,
+			OrganizationID:       orgID,
+			CredentialsEncrypted: current.CredentialsEncrypted,
+			Name:                 name,
+			BaseUrl:              baseURL,
+			ConfigJson:           configBytes,
+			WriteEnabled:         writeEnabled,
+		})
+		if err != nil {
+			return err
+		}
+		connection = integrationDTOFromUpdateRow(updated)
+		if !originChanged {
+			return nil
+		}
+		rotated, err := q.RotateIntegrationConnectionCredentials(ctx, sqlc.RotateIntegrationConnectionCredentialsParams{
+			ID:                   current.ID,
+			OrganizationID:       orgID,
+			AuthKind:             authKind,
+			CredentialsEncrypted: encrypted,
+			TokenHint:            tokenHint,
+		})
+		if err != nil {
+			return err
+		}
+		connection = integrationDTOFromRotateRow(rotated)
+		return nil
 	})
 	if isUniqueViolation(err) {
 		writeError(w, http.StatusConflict, "A connection with this name already exists")
@@ -553,7 +636,7 @@ func (s *Server) handleUpdateIntegration(w http.ResponseWriter, r *http.Request)
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"connection": integrationDTOFromUpdateRow(updated),
+		"connection": connection,
 	})
 }
 

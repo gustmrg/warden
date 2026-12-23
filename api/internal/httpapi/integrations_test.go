@@ -493,4 +493,99 @@ func TestIntegrationsHTTPAPIWithPostgres(t *testing.T) {
 			t.Fatalf("stale update = %d with writeEnabled=%v, want 409 and writes off", code, conn.WriteEnabled)
 		}
 	})
+
+	t.Run("host change never sends the old credential", func(t *testing.T) {
+		var newHostKeys []string
+		oldHost := newTracker(t, func(*http.Request) {})
+		newHost := newTracker(t, func(r *http.Request) {
+			newHostKeys = append(newHostKeys, r.Header.Get("Authorization"))
+		})
+		id, path := createLinear(t, oldHost)
+		probe := func() {
+			t.Helper()
+			if code, body := do(adminA, "POST", path+"/test", "", nil); code != http.StatusOK {
+				t.Fatalf("test = %d (%s)", code, body)
+			}
+		}
+		probe()
+		if code, body := do(adminA, "PATCH", path, `{"writeEnabled":true}`, nil); code != http.StatusOK {
+			t.Fatalf("enable writes = %d (%s)", code, body)
+		}
+
+		for name, body := range map[string]string{
+			"no credentials":                    fmt.Sprintf(`{"baseUrl":%q}`, newHost),
+			"credentials for another provider":  fmt.Sprintf(`{"baseUrl":%q,"email":%q,"apiToken":%q}`, newHost, validJiraEmail, validJiraToken),
+			"writes enabled in the same change": fmt.Sprintf(`{"baseUrl":%q,"apiKey":%q,"writeEnabled":true}`, newHost, rotatedKey),
+			"credentials without a host change": fmt.Sprintf(`{"baseUrl":%q,"apiKey":%q}`, oldHost+"/tracker", rotatedKey),
+		} {
+			if code, resp := do(adminA, "PATCH", path, body, nil); code != http.StatusBadRequest {
+				t.Fatalf("%s = %d (%s), want 400", name, code, resp)
+			}
+		}
+		probe()
+		if len(newHostKeys) != 0 {
+			t.Fatal("new host was contacted after rejected updates")
+		}
+
+		var pathOnly connectionResponse
+		if code, body := do(adminA, "PATCH", path, fmt.Sprintf(`{"baseUrl":%q}`, oldHost+"/tracker"), &pathOnly); code != http.StatusOK {
+			t.Fatalf("path change = %d (%s)", code, body)
+		}
+		if !pathOnly.Connection.WriteEnabled || pathOnly.Connection.LastTestedAt == nil {
+			t.Fatalf("path change reset the connection: %+v", pathOnly.Connection)
+		}
+
+		srv.secrets = crypto.NewSecretBox(nil)
+		code, body := do(adminA, "PATCH", path, fmt.Sprintf(`{"baseUrl":%q,"apiKey":%q}`, newHost, rotatedKey), nil)
+		srv.secrets = secrets
+		if code != http.StatusServiceUnavailable {
+			t.Fatalf("host change without ENCRYPTION_KEY = %d (%s), want 503", code, body)
+		}
+
+		if _, err := st.Pool.Exec(ctx, `UPDATE integration_connection SET status = 'error', last_error = 'boom' WHERE id = $1`, id); err != nil {
+			t.Fatal(err)
+		}
+		var moved connectionResponse
+		if code, body := do(adminA, "PATCH", path, fmt.Sprintf(`{"baseUrl":%q,"apiKey":%q}`, newHost, rotatedKey), &moved); code != http.StatusOK {
+			t.Fatalf("host change = %d (%s)", code, body)
+		}
+		if c := moved.Connection; c.BaseURL != newHost || c.Status != sqlc.IntegrationStatusActive || c.LastTestedAt != nil || c.LastError != nil || c.WriteEnabled {
+			t.Fatalf("host change left stale state: %+v", c)
+		}
+		probe()
+		if len(newHostKeys) != 1 || newHostKeys[0] != rotatedKey {
+			t.Fatalf("new host received %d credentials, want only the new one", len(newHostKeys))
+		}
+	})
+
+	t.Run("host change reactivates a revoked connection", func(t *testing.T) {
+		path := "/api/v1/integrations/" + createdJira.Connection.ID.String()
+		if code, body := do(adminA, "POST", path+"/revoke", "", nil); code != http.StatusOK {
+			t.Fatalf("revoke = %d (%s)", code, body)
+		}
+		var moved connectionResponse
+		if code, body := do(adminA, "PATCH", path,
+			fmt.Sprintf(`{"baseUrl":%q,"email":%q,"apiToken":%q}`, blockedBaseURL, validJiraEmail, validJiraToken), &moved); code != http.StatusOK {
+			t.Fatalf("host change = %d (%s)", code, body)
+		}
+		if c := moved.Connection; c.Status != sqlc.IntegrationStatusActive || c.RevokedAt != nil || c.LastTestedAt != nil || c.WriteEnabled {
+			t.Fatalf("unexpected reactivated connection: %+v", c)
+		}
+	})
+}
+
+func TestSameIntegrationOrigin(t *testing.T) {
+	const base = "https://a.b"
+	for other, want := range map[string]bool{
+		"https://A.b:443":    true,
+		"https://a.b/jira":   true,
+		"https://a.b:8443":   false,
+		"https://sub.a.b":    false,
+		"http://a.b:443":     false,
+		"https://a.b.evil.c": false,
+	} {
+		if sameIntegrationOrigin(base, other) != want || sameIntegrationOrigin(other, base) != want {
+			t.Errorf("sameIntegrationOrigin(%q, %q) != %v", base, other, want)
+		}
+	}
 }
