@@ -528,6 +528,7 @@ SET
     credentials_encrypted = $4,
     token_hint = $5,
     status = 'active',
+    last_tested_at = NULL,
     last_error = NULL,
     revoked_at = NULL,
     updated_at = now()
