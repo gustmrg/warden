@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -298,6 +299,50 @@ func TestIssueURLMustMatchWorkspace(t *testing.T) {
 			}
 			if tt.want != nil && len(issues) != 0 {
 				t.Errorf("SearchIssues returned %+v with an error", issues)
+			}
+		})
+	}
+}
+
+func TestSearchIssuesKeyLikeText(t *testing.T) {
+	const (
+		keyFilter  = `{"and":[{"team":{"key":{"eqIgnoreCase":"BASE"}}}],"number":{"eq":64},"team":{"key":{"in":["SWE","SEC"]}}}`
+		textFilter = `{"or":[{"title":{"containsIgnoreCase":"base-64"}},{"description":{"containsIgnoreCase":"base-64"}}],"team":{"key":{"in":["SWE","SEC"]}}}`
+		zeroFilter = `{"or":[{"title":{"containsIgnoreCase":"utf-0"}},{"description":{"containsIgnoreCase":"utf-0"}}],"team":{"key":{"in":["SWE","SEC"]}}}`
+		hit        = `{"identifier":"SWE-1","url":"https://linear.app/gustavomrg/issue/SWE-1"}`
+	)
+	rateLimited := `{"errors":[{"message":"Slow down","extensions":{"code":"RATELIMITED"}}]}`
+	tests := []struct {
+		name        string
+		text        string
+		responses   []string
+		wantFilters []string
+		wantIssues  int
+		wantErr     error
+	}{
+		{"key hit", "base-64", []string{issuesResponse(hit)}, []string{keyFilter}, 1, nil},
+		{"key miss falls back to text", "base-64", []string{issuesResponse(""), issuesResponse(hit)}, []string{keyFilter, textFilter}, 1, nil},
+		{"key error is returned", "base-64", []string{rateLimited}, []string{keyFilter}, 0, issuetracker.ErrRateLimited},
+		{"impossible issue number is text", "utf-0", []string{issuesResponse(hit)}, []string{zeroFilter}, 1, nil},
+		{"URL miss has no text fallback", "https://linear.app/gustavomrg/issue/BASE-64", []string{issuesResponse("")}, []string{keyFilter}, 0, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var filters []string
+			client := newTestClient(t, func(w http.ResponseWriter, req graphQLRequest) {
+				raw, _ := json.Marshal(req.Variables["filter"])
+				filters = append(filters, string(raw))
+				_, _ = io.WriteString(w, tt.responses[min(len(filters), len(tt.responses))-1])
+			})
+			issues, err := client.SearchIssues(context.Background(), issuetracker.SearchQuery{
+				Text:       tt.text,
+				Containers: []string{"swe", "SEC"},
+			})
+			if !errors.Is(err, tt.wantErr) || len(issues) != tt.wantIssues {
+				t.Fatalf("SearchIssues = (%+v, %v), want %d issues and err %v", issues, err, tt.wantIssues, tt.wantErr)
+			}
+			if !slices.Equal(filters, tt.wantFilters) {
+				t.Fatalf("filters = %s\nwant %s", filters, tt.wantFilters)
 			}
 		})
 	}

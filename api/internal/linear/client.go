@@ -431,7 +431,10 @@ func (c *Client) SearchIssues(ctx context.Context, query issuetracker.SearchQuer
 				return nil, err
 			}
 		}
-		return issues, nil
+		if ref.url != nil || len(issues) > 0 {
+			return issues, nil
+		}
+		// Package names such as "base-64" look like issue keys, so a miss is retried as text.
 	}
 	return c.searchFilter(ctx, buildSearchFilter(query, issueReference{}), limit)
 }
