@@ -477,6 +477,17 @@ func TestIntegrationsHTTPAPIWithPostgres(t *testing.T) {
 		}
 	})
 
+	t.Run("stale rotate does not reach the new host", func(t *testing.T) {
+		id, path := createLinear(t, allowedBaseURL)
+		code := raceWith(t, "POST", path+"/rotate", fmt.Sprintf(`{"apiKey":%q}`, rotatedKey), func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `UPDATE integration_connection SET base_url = $2, credentials_encrypted = 'new' WHERE id = $1`, id, blockedBaseURL)
+			return err
+		})
+		if conn := stored(t, id); code != http.StatusConflict || conn.CredentialsEncrypted != "new" {
+			t.Fatalf("stale rotate = %d, credential replaced = %v, want 409 and the new credential kept", code, conn.CredentialsEncrypted != "new")
+		}
+	})
+
 	t.Run("stale update does not enable writes after a revoke", func(t *testing.T) {
 		id, path := createLinear(t, allowedBaseURL)
 		if _, err := st.Pool.Exec(ctx, `UPDATE integration_connection SET last_tested_at = now() WHERE id = $1`, id); err != nil {

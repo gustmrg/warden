@@ -106,17 +106,20 @@ RETURNING
     updated_at;
 
 -- name: RotateIntegrationConnectionCredentials :one
+-- Matching the ciphertext that was read keeps a credential meant for one host from landing on another.
 UPDATE integration_connection
 SET
-    auth_kind = $3,
-    credentials_encrypted = $4,
-    token_hint = $5,
+    auth_kind = sqlc.arg(auth_kind),
+    credentials_encrypted = sqlc.arg(credentials_encrypted),
+    token_hint = sqlc.arg(token_hint),
     status = 'active',
     last_tested_at = NULL,
     last_error = NULL,
     revoked_at = NULL,
     updated_at = now()
-WHERE id = $1 AND organization_id = $2
+WHERE id = sqlc.arg(id)
+  AND organization_id = sqlc.arg(organization_id)
+  AND credentials_encrypted = sqlc.arg(previous_credentials_encrypted)
 RETURNING
     id,
     organization_id,

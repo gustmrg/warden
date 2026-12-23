@@ -614,11 +614,12 @@ func (s *Server) handleUpdateIntegration(w http.ResponseWriter, r *http.Request)
 			return nil
 		}
 		rotated, err := q.RotateIntegrationConnectionCredentials(ctx, sqlc.RotateIntegrationConnectionCredentialsParams{
-			ID:                   current.ID,
-			OrganizationID:       orgID,
-			AuthKind:             authKind,
-			CredentialsEncrypted: encrypted,
-			TokenHint:            tokenHint,
+			ID:                           current.ID,
+			OrganizationID:               orgID,
+			AuthKind:                     authKind,
+			CredentialsEncrypted:         encrypted,
+			PreviousCredentialsEncrypted: current.CredentialsEncrypted,
+			TokenHint:                    tokenHint,
 		})
 		if err != nil {
 			return err
@@ -702,14 +703,15 @@ func (s *Server) handleRotateIntegration(w http.ResponseWriter, r *http.Request)
 	}
 
 	rotated, err := s.store.Queries.RotateIntegrationConnectionCredentials(ctx, sqlc.RotateIntegrationConnectionCredentialsParams{
-		ID:                   current.ID,
-		OrganizationID:       orgID,
-		AuthKind:             authKind,
-		CredentialsEncrypted: encrypted,
-		TokenHint:            tokenHint,
+		ID:                           current.ID,
+		OrganizationID:               orgID,
+		AuthKind:                     authKind,
+		CredentialsEncrypted:         encrypted,
+		PreviousCredentialsEncrypted: current.CredentialsEncrypted,
+		TokenHint:                    tokenHint,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "Connection not found")
+		writeError(w, http.StatusConflict, integrationChangedMessage)
 		return
 	}
 	if err != nil {

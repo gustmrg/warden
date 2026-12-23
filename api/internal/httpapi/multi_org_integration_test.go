@@ -328,11 +328,12 @@ func TestMultiOrgIsolationWithPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	rotated, err := st.Queries.RotateIntegrationConnectionCredentials(ctx, sqlc.RotateIntegrationConnectionCredentialsParams{
-		ID:                   connB.ID,
-		OrganizationID:       orgB.ID,
-		AuthKind:             sqlc.IntegrationAuthKindApiKey,
-		CredentialsEncrypted: encRotated,
-		TokenHint:            "lin_••••beta",
+		ID:                           connB.ID,
+		OrganizationID:               orgB.ID,
+		AuthKind:                     sqlc.IntegrationAuthKindApiKey,
+		CredentialsEncrypted:         encRotated,
+		PreviousCredentialsEncrypted: encB,
+		TokenHint:                    "lin_••••beta",
 	})
 	if err != nil {
 		t.Fatalf("rotate connB: %v", err)
