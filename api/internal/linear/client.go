@@ -283,8 +283,9 @@ func mapLinearIssue(n linearIssueNode) issuetracker.ExternalIssue {
 	if n.Parent != nil {
 		parentKey = n.Parent.Identifier
 	}
-	links := make([]issuetracker.RemoteLink, 0)
+	var links []issuetracker.RemoteLink
 	if n.Attachments != nil {
+		links = make([]issuetracker.RemoteLink, 0, len(n.Attachments.Nodes))
 		for _, att := range n.Attachments.Nodes {
 			if strings.TrimSpace(att.URL) != "" {
 				links = append(links, issuetracker.RemoteLink{

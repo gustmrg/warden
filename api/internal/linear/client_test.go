@@ -347,3 +347,26 @@ func TestSearchIssuesKeyLikeText(t *testing.T) {
 		})
 	}
 }
+
+func TestRemoteLinksDistinguishUnfetchedFromNone(t *testing.T) {
+	for name, tt := range map[string]struct {
+		node    string
+		wantNil bool
+	}{
+		"attachments absent": {`{"identifier":"SWE-1"}`, true},
+		"attachments empty":  {`{"identifier":"SWE-1","attachments":{"nodes":[]}}`, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client := newTestClient(t, func(w http.ResponseWriter, _ graphQLRequest) {
+				_, _ = io.WriteString(w, issuesResponse(tt.node))
+			})
+			issue, err := client.GetIssueByRef(context.Background(), "SWE-1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(issue.RemoteLinks) != 0 || (issue.RemoteLinks == nil) != tt.wantNil {
+				t.Fatalf("RemoteLinks = %#v, want nil: %v", issue.RemoteLinks, tt.wantNil)
+			}
+		})
+	}
+}
