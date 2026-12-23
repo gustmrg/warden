@@ -266,11 +266,14 @@ func (q *Queries) ListIntegrationConnectionsByOrg(ctx context.Context, organizat
 const recordIntegrationConnectionSyncResult = `-- name: RecordIntegrationConnectionSyncResult :one
 UPDATE integration_connection
 SET
-    status = $3,
-    last_synced_at = $4,
-    last_error = $5,
+    status = $1,
+    last_synced_at = $2,
+    last_error = $3,
     updated_at = now()
-WHERE id = $1 AND organization_id = $2
+WHERE id = $4
+  AND organization_id = $5
+  AND status <> 'revoked'
+  AND credentials_encrypted = $6
 RETURNING
     id,
     organization_id,
@@ -291,11 +294,12 @@ RETURNING
 `
 
 type RecordIntegrationConnectionSyncResultParams struct {
-	ID             uuid.UUID         `json:"id"`
-	OrganizationID uuid.UUID         `json:"organization_id"`
-	Status         IntegrationStatus `json:"status"`
-	LastSyncedAt   *time.Time        `json:"last_synced_at"`
-	LastError      *string           `json:"last_error"`
+	Status               IntegrationStatus `json:"status"`
+	LastSyncedAt         *time.Time        `json:"last_synced_at"`
+	LastError            *string           `json:"last_error"`
+	ID                   uuid.UUID         `json:"id"`
+	OrganizationID       uuid.UUID         `json:"organization_id"`
+	CredentialsEncrypted string            `json:"credentials_encrypted"`
 }
 
 type RecordIntegrationConnectionSyncResultRow struct {
@@ -317,13 +321,15 @@ type RecordIntegrationConnectionSyncResultRow struct {
 	UpdatedAt      time.Time           `json:"updated_at"`
 }
 
+// The ciphertext has a random nonce, so matching it drops results started before a rotate or revoke.
 func (q *Queries) RecordIntegrationConnectionSyncResult(ctx context.Context, arg RecordIntegrationConnectionSyncResultParams) (RecordIntegrationConnectionSyncResultRow, error) {
 	row := q.db.QueryRow(ctx, recordIntegrationConnectionSyncResult,
-		arg.ID,
-		arg.OrganizationID,
 		arg.Status,
 		arg.LastSyncedAt,
 		arg.LastError,
+		arg.ID,
+		arg.OrganizationID,
+		arg.CredentialsEncrypted,
 	)
 	var i RecordIntegrationConnectionSyncResultRow
 	err := row.Scan(
@@ -350,11 +356,14 @@ func (q *Queries) RecordIntegrationConnectionSyncResult(ctx context.Context, arg
 const recordIntegrationConnectionTestResult = `-- name: RecordIntegrationConnectionTestResult :one
 UPDATE integration_connection
 SET
-    status = $3,
-    last_tested_at = $4,
-    last_error = $5,
+    status = $1,
+    last_tested_at = $2,
+    last_error = $3,
     updated_at = now()
-WHERE id = $1 AND organization_id = $2
+WHERE id = $4
+  AND organization_id = $5
+  AND status <> 'revoked'
+  AND credentials_encrypted = $6
 RETURNING
     id,
     organization_id,
@@ -375,11 +384,12 @@ RETURNING
 `
 
 type RecordIntegrationConnectionTestResultParams struct {
-	ID             uuid.UUID         `json:"id"`
-	OrganizationID uuid.UUID         `json:"organization_id"`
-	Status         IntegrationStatus `json:"status"`
-	LastTestedAt   *time.Time        `json:"last_tested_at"`
-	LastError      *string           `json:"last_error"`
+	Status               IntegrationStatus `json:"status"`
+	LastTestedAt         *time.Time        `json:"last_tested_at"`
+	LastError            *string           `json:"last_error"`
+	ID                   uuid.UUID         `json:"id"`
+	OrganizationID       uuid.UUID         `json:"organization_id"`
+	CredentialsEncrypted string            `json:"credentials_encrypted"`
 }
 
 type RecordIntegrationConnectionTestResultRow struct {
@@ -401,13 +411,15 @@ type RecordIntegrationConnectionTestResultRow struct {
 	UpdatedAt      time.Time           `json:"updated_at"`
 }
 
+// The ciphertext has a random nonce, so matching it drops results started before a rotate or revoke.
 func (q *Queries) RecordIntegrationConnectionTestResult(ctx context.Context, arg RecordIntegrationConnectionTestResultParams) (RecordIntegrationConnectionTestResultRow, error) {
 	row := q.db.QueryRow(ctx, recordIntegrationConnectionTestResult,
-		arg.ID,
-		arg.OrganizationID,
 		arg.Status,
 		arg.LastTestedAt,
 		arg.LastError,
+		arg.ID,
+		arg.OrganizationID,
+		arg.CredentialsEncrypted,
 	)
 	var i RecordIntegrationConnectionTestResultRow
 	err := row.Scan(
