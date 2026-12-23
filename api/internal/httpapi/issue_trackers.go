@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -24,21 +25,43 @@ type trackerConnectionConfig struct {
 	ExtraFilter       string   `json:"extraFilter,omitempty"`
 }
 
-func parseTrackerConfig(raw []byte) trackerConnectionConfig {
-	var cfg trackerConnectionConfig
-	if len(raw) == 0 {
-		return cfg
+// parseTrackerConfig fails closed: an empty allowlist means "everything", so a config that is only
+// partly understood must never be read as an unrestricted one.
+func parseTrackerConfig(provider sqlc.IntegrationProvider, raw []byte) (trackerConnectionConfig, error) {
+	var fields map[string]any
+	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
+		return trackerConnectionConfig{}, errors.New("expected a JSON object")
 	}
-	_ = json.Unmarshal(raw, &cfg)
+	for name, value := range fields {
+		if name != "allowedContainers" && name != "extraFilter" {
+			return trackerConnectionConfig{}, fmt.Errorf("unknown field %q; use allowedContainers or extraFilter", name)
+		}
+		if value == nil {
+			return trackerConnectionConfig{}, fmt.Errorf("%s cannot be null", name)
+		}
+	}
+
+	var cfg trackerConnectionConfig
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return trackerConnectionConfig{}, errors.New("allowedContainers must be a list of project or team keys and extraFilter a text")
+	}
+
 	cleaned := make([]string, 0, len(cfg.AllowedContainers))
 	for _, k := range cfg.AllowedContainers {
-		if trimmed := strings.ToUpper(strings.TrimSpace(k)); trimmed != "" && !slices.Contains(cleaned, trimmed) {
-			cleaned = append(cleaned, trimmed)
+		key := strings.ToUpper(strings.TrimSpace(k))
+		if key == "" {
+			return trackerConnectionConfig{}, errors.New("allowedContainers cannot contain blank entries")
+		}
+		if !slices.Contains(cleaned, key) {
+			cleaned = append(cleaned, key)
 		}
 	}
 	cfg.AllowedContainers = cleaned
 	cfg.ExtraFilter = strings.TrimSpace(cfg.ExtraFilter)
-	return cfg
+	if cfg.ExtraFilter != "" && provider != sqlc.IntegrationProviderJira {
+		return trackerConnectionConfig{}, errors.New("extraFilter is only supported for Jira Cloud")
+	}
+	return cfg, nil
 }
 
 type externalIssueDTO struct {
@@ -51,23 +74,23 @@ func (s *Server) openIssueTracker(
 	ctx context.Context,
 	w http.ResponseWriter,
 	r *http.Request,
-) (sqlc.IntegrationConnection, issuetracker.ReadProvider, bool) {
+) (sqlc.IntegrationConnection, trackerConnectionConfig, issuetracker.ReadProvider, bool) {
 	if p, ok := principalFromContext(ctx); ok && !p.IsMaintainerSomewhere() {
 		writeError(w, http.StatusForbidden, "No permission to query issue tracker connections")
-		return sqlc.IntegrationConnection{}, nil, false
+		return sqlc.IntegrationConnection{}, trackerConnectionConfig{}, nil, false
 	}
 
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
 		writeError(w, http.StatusNotFound, "Connection not found")
-		return sqlc.IntegrationConnection{}, nil, false
+		return sqlc.IntegrationConnection{}, trackerConnectionConfig{}, nil, false
 	}
 
 	orgID, err := s.resolveOrganizationID(ctx)
 	if err != nil {
 		s.logger.Error("resolve organization", "error", err)
 		writeError(w, http.StatusInternalServerError, "Failed to load connection")
-		return sqlc.IntegrationConnection{}, nil, false
+		return sqlc.IntegrationConnection{}, trackerConnectionConfig{}, nil, false
 	}
 
 	conn, err := s.store.Queries.GetIntegrationConnectionByIDAndOrg(ctx, sqlc.GetIntegrationConnectionByIDAndOrgParams{
@@ -76,38 +99,44 @@ func (s *Server) openIssueTracker(
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "Connection not found")
-		return sqlc.IntegrationConnection{}, nil, false
+		return sqlc.IntegrationConnection{}, trackerConnectionConfig{}, nil, false
 	}
 	if err != nil {
 		s.logger.Error("get integration connection", "error", err)
 		writeError(w, http.StatusInternalServerError, "Failed to load connection")
-		return sqlc.IntegrationConnection{}, nil, false
+		return sqlc.IntegrationConnection{}, trackerConnectionConfig{}, nil, false
 	}
 
 	if conn.Provider != sqlc.IntegrationProviderJira && conn.Provider != sqlc.IntegrationProviderLinear {
 		writeError(w, http.StatusBadRequest, "Connection is not an issue tracker (expected jira or linear)")
-		return sqlc.IntegrationConnection{}, nil, false
+		return sqlc.IntegrationConnection{}, trackerConnectionConfig{}, nil, false
 	}
 	if conn.Status == sqlc.IntegrationStatusRevoked || conn.CredentialsEncrypted == "" {
 		writeError(w, http.StatusBadRequest, "Connection has been revoked; rotate credentials before querying")
-		return sqlc.IntegrationConnection{}, nil, false
+		return sqlc.IntegrationConnection{}, trackerConnectionConfig{}, nil, false
+	}
+	cfg, err := parseTrackerConfig(conn.Provider, conn.ConfigJson)
+	if err != nil {
+		s.logger.Warn("invalid issue tracker config", "connectionId", conn.ID, "error", err)
+		writeError(w, http.StatusConflict, "This connection's allowed projects or teams are misconfigured; an administrator must edit and save the connection before it can be queried")
+		return sqlc.IntegrationConnection{}, trackerConnectionConfig{}, nil, false
 	}
 	if s.secrets == nil || !s.secrets.Configured() {
 		writeError(w, http.StatusServiceUnavailable, "ENCRYPTION_KEY is not configured on the server")
-		return sqlc.IntegrationConnection{}, nil, false
+		return sqlc.IntegrationConnection{}, trackerConnectionConfig{}, nil, false
 	}
 
 	plainJSON, err := s.secrets.Decrypt(conn.CredentialsEncrypted)
 	if err != nil {
 		s.logger.Error("decrypt integration credentials", "connectionId", conn.ID, "error", err)
 		writeError(w, http.StatusInternalServerError, "Failed to decrypt stored credentials")
-		return sqlc.IntegrationConnection{}, nil, false
+		return sqlc.IntegrationConnection{}, trackerConnectionConfig{}, nil, false
 	}
 	var creds integrationCredentialsPayload
 	if err := json.Unmarshal([]byte(plainJSON), &creds); err != nil {
 		s.logger.Error("parse integration credentials", "connectionId", conn.ID, "error", err)
 		writeError(w, http.StatusInternalServerError, "Stored credentials are malformed")
-		return sqlc.IntegrationConnection{}, nil, false
+		return sqlc.IntegrationConnection{}, trackerConnectionConfig{}, nil, false
 	}
 
 	var provider issuetracker.ReadProvider
@@ -117,7 +146,7 @@ func (s *Server) openIssueTracker(
 	case sqlc.IntegrationProviderLinear:
 		provider = linear.NewClient(conn.BaseUrl, creds.APIKey, s.integrationNetOpts)
 	}
-	return conn, provider, true
+	return conn, cfg, provider, true
 }
 
 func (s *Server) writeTrackerProviderError(w http.ResponseWriter, conn sqlc.IntegrationConnection, err error) {
@@ -143,7 +172,7 @@ func (s *Server) writeTrackerProviderError(w http.ResponseWriter, conn sqlc.Inte
 
 func (s *Server) handleListIntegrationContainers(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	conn, provider, ok := s.openIssueTracker(ctx, w, r)
+	conn, cfg, provider, ok := s.openIssueTracker(ctx, w, r)
 	if !ok {
 		return
 	}
@@ -157,7 +186,6 @@ func (s *Server) handleListIntegrationContainers(w http.ResponseWriter, r *http.
 		containers = []issuetracker.Container{}
 	}
 
-	cfg := parseTrackerConfig(conn.ConfigJson)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"containers":        containers,
 		"allowedContainers": cfg.AllowedContainers,
@@ -186,7 +214,7 @@ func resolveSearchContainers(allowed, requested []string) ([]string, bool) {
 
 func (s *Server) handleSearchIntegrationIssues(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	conn, provider, ok := s.openIssueTracker(ctx, w, r)
+	conn, cfg, provider, ok := s.openIssueTracker(ctx, w, r)
 	if !ok {
 		return
 	}
@@ -209,7 +237,6 @@ func (s *Server) handleSearchIntegrationIssues(w http.ResponseWriter, r *http.Re
 		}
 	}
 
-	cfg := parseTrackerConfig(conn.ConfigJson)
 	containers, allowed := resolveSearchContainers(cfg.AllowedContainers, requestedContainers)
 	if !allowed {
 		writeError(w, http.StatusForbidden, "Requested project or team is outside this connection's allowed scope")
@@ -241,19 +268,15 @@ func (s *Server) handleSearchIntegrationIssues(w http.ResponseWriter, r *http.Re
 		LastSyncedAt:         &now,
 	})
 
-	allowedOut := cfg.AllowedContainers
-	if allowedOut == nil {
-		allowedOut = []string{}
-	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"issues":            dtos,
-		"allowedContainers": allowedOut,
+		"allowedContainers": cfg.AllowedContainers,
 	})
 }
 
 func (s *Server) handleLookupIntegrationIssue(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	conn, provider, ok := s.openIssueTracker(ctx, w, r)
+	conn, cfg, provider, ok := s.openIssueTracker(ctx, w, r)
 	if !ok {
 		return
 	}
@@ -270,12 +293,9 @@ func (s *Server) handleLookupIntegrationIssue(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	cfg := parseTrackerConfig(conn.ConfigJson)
-	if len(cfg.AllowedContainers) > 0 && issue.ContainerKey != "" {
-		if !slices.Contains(cfg.AllowedContainers, strings.ToUpper(strings.TrimSpace(issue.ContainerKey))) {
-			writeError(w, http.StatusForbidden, "Issue belongs to a project or team outside this connection's allowed scope")
-			return
-		}
+	if len(cfg.AllowedContainers) > 0 && !slices.Contains(cfg.AllowedContainers, strings.ToUpper(strings.TrimSpace(issue.ContainerKey))) {
+		writeError(w, http.StatusForbidden, "Issue belongs to a project or team outside this connection's allowed scope")
+		return
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{

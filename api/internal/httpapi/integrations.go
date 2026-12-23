@@ -265,22 +265,28 @@ func buildIntegrationCredentials(provider sqlc.IntegrationProvider, in integrati
 	return kind, string(encoded), hint, ""
 }
 
-func validateIntegrationConfigJSON(raw json.RawMessage) ([]byte, bool) {
+func normalizeIntegrationConfig(provider sqlc.IntegrationProvider, raw json.RawMessage) ([]byte, string) {
 	if len(bytes.TrimSpace(raw)) == 0 {
-		return []byte(`{}`), true
-	}
-	if len(raw) > maxIntegrationConfig {
-		return nil, false
+		return []byte(`{}`), ""
 	}
 	var obj map[string]any
-	if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
-		return nil, false
+	if len(raw) > maxIntegrationConfig || json.Unmarshal(raw, &obj) != nil || obj == nil {
+		return nil, "Invalid config; expected a JSON object up to 32 KiB"
 	}
-	cleaned, err := json.Marshal(obj)
+
+	var normalized any = obj
+	if provider == sqlc.IntegrationProviderJira || provider == sqlc.IntegrationProviderLinear {
+		cfg, err := parseTrackerConfig(provider, raw)
+		if err != nil {
+			return nil, "Invalid config: " + err.Error()
+		}
+		normalized = cfg
+	}
+	encoded, err := json.Marshal(normalized)
 	if err != nil {
-		return nil, false
+		return nil, "Failed to encode config"
 	}
-	return cleaned, true
+	return encoded, ""
 }
 
 func (s *Server) normalizeIntegrationBaseURL(provider sqlc.IntegrationProvider, raw string) (string, error) {
@@ -400,9 +406,9 @@ func (s *Server) handleCreateIntegration(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	configBytes, ok := validateIntegrationConfigJSON(body.Config)
-	if !ok {
-		writeError(w, http.StatusBadRequest, "Invalid config; expected a JSON object up to 32 KiB")
+	configBytes, msg := normalizeIntegrationConfig(provider, body.Config)
+	if msg != "" {
+		writeError(w, http.StatusBadRequest, msg)
 		return
 	}
 
@@ -533,12 +539,12 @@ func (s *Server) handleUpdateIntegration(w http.ResponseWriter, r *http.Request)
 
 	configBytes := current.ConfigJson
 	if body.Config != nil {
-		validated, ok := validateIntegrationConfigJSON(*body.Config)
-		if !ok {
-			writeError(w, http.StatusBadRequest, "Invalid config; expected a JSON object up to 32 KiB")
+		normalized, msg := normalizeIntegrationConfig(current.Provider, *body.Config)
+		if msg != "" {
+			writeError(w, http.StatusBadRequest, msg)
 			return
 		}
-		configBytes = validated
+		configBytes = normalized
 	}
 
 	writeEnabled := current.WriteEnabled

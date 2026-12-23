@@ -289,7 +289,7 @@ func TestIntegrationsHTTPAPIWithPostgres(t *testing.T) {
 		Connection integrationConnectionDTO `json:"connection"`
 	}
 	if code, body := do(adminA, "POST", "/api/v1/integrations",
-		fmt.Sprintf(`{"provider":"jira","name":"Jira Cloud","baseUrl":%q,"email":%q,"apiToken":%q,"config":{"projects":["ASZ","ASF"]}}`, allowedBaseURL, validJiraEmail, validJiraToken),
+		fmt.Sprintf(`{"provider":"jira","name":"Jira Cloud","baseUrl":%q,"email":%q,"apiToken":%q,"config":{"allowedContainers":["ASZ","ASF"]}}`, allowedBaseURL, validJiraEmail, validJiraToken),
 		&createdJira); code != http.StatusCreated {
 		t.Fatalf("create jira = %d (%s)", code, body)
 	}
@@ -604,7 +604,7 @@ func TestIntegrationsHTTPAPIWithPostgres(t *testing.T) {
 		setStatus(sqlc.IntegrationStatusActive)
 		patch("enable after a passing test", `{"writeEnabled":true}`, http.StatusOK)
 		setStatus(sqlc.IntegrationStatusError)
-		patch("edit with writes on while in error", `{"config":{"team":"SWE"},"writeEnabled":true}`, http.StatusOK)
+		patch("edit with writes on while in error", `{"config":{"allowedContainers":["SWE"]},"writeEnabled":true}`, http.StatusOK)
 		patch("disable while in error", `{"writeEnabled":false}`, http.StatusOK)
 	})
 }

@@ -14,7 +14,9 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -69,7 +71,9 @@ func TestIssueTrackersHTTPAPIWithPostgres(t *testing.T) {
 	)
 	wantJiraAuth := "Basic " + base64.StdEncoding.EncodeToString([]byte(jiraEmail+":"+jiraToken))
 
+	var providerCalls atomic.Int64
 	providerSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		providerCalls.Add(1)
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/rest/api/3/project/search":
@@ -97,6 +101,8 @@ func TestIssueTrackersHTTPAPIWithPostgres(t *testing.T) {
 			_, _ = w.Write([]byte(`{"id":"100","key":"ASZ-42","fields":{"summary":"Fix lodash in billing","status":{"name":"In Progress","statusCategory":{"key":"indeterminate"}},"assignee":{"displayName":"Gustavo"},"project":{"key":"ASZ","name":"Saude"},"updated":"2026-12-22T11:00:00.000+0000"}}`))
 		case "/rest/api/3/issue/SECRET-1":
 			_, _ = w.Write([]byte(`{"id":"200","key":"SECRET-1","fields":{"summary":"Out of scope","status":{"name":"To Do","statusCategory":{"key":"new"}},"project":{"key":"SECRET","name":"Restricted"}}}`))
+		case "/rest/api/3/issue/NOPROJ-1":
+			_, _ = w.Write([]byte(`{"id":"300","key":"NOPROJ-1","fields":{"summary":"No project returned"}}`))
 		case "/rest/api/3/issue/ASZ-42/remotelink":
 			_, _ = w.Write([]byte(`[]`))
 		case "/graphql":
@@ -261,4 +267,79 @@ func TestIssueTrackersHTTPAPIWithPostgres(t *testing.T) {
 	if lookupResp.Issue.Key != "SWE-421" || lookupResp.Issue.ParentKey != "SWE-400" {
 		t.Fatalf("unexpected linear lookup: %+v", lookupResp.Issue)
 	}
+
+	jiraPath := "/api/v1/integrations/" + jiraConn.Connection.ID.String()
+	linearPath := "/api/v1/integrations/" + linearConn.Connection.ID.String()
+
+	t.Run("malformed scope config is rejected on create and update", func(t *testing.T) {
+		for _, tc := range []struct{ provider, config string }{
+			{"jira", `{"allowedContainers":"SEC"}`},
+			{"jira", `{"allowedContainers":null}`},
+			{"jira", `{"allowedContainers":[1]}`},
+			{"jira", `{"allowedContainers":[""]}`},
+			{"jira", `{"allowedContainers":["ASZ","  "]}`},
+			{"jira", `{"allowedContainers":["ASZ",null]}`},
+			{"jira", `{"allowedProjects":["SEC"]}`},
+			{"jira", `{"allowedContainers":["ASZ"],"allowedcontainers":[]}`},
+			{"jira", `{"extraFilter":["project = SEC"]}`},
+			{"linear", `{"allowedContainers":"SEC"}`},
+			{"linear", `{"extraFilter":"statusCategory != Done"}`},
+		} {
+			path, creds := jiraPath, fmt.Sprintf(`"email":%q,"apiToken":%q`, jiraEmail, jiraToken)
+			if tc.provider == "linear" {
+				path, creds = linearPath, fmt.Sprintf(`"apiKey":%q`, linearKey)
+			}
+			create := fmt.Sprintf(`{"provider":%q,"name":%q,"baseUrl":%q,%s,"config":%s}`, tc.provider, uuid.NewString(), baseURL, creds, tc.config)
+			if code, body := do(adminA, "POST", "/api/v1/integrations", create, nil); code != http.StatusBadRequest {
+				t.Errorf("create %s %s = %d (%s), want 400", tc.provider, tc.config, code, body)
+			}
+			if code, body := do(adminA, "PATCH", path, `{"config":`+tc.config+`}`, nil); code != http.StatusBadRequest {
+				t.Errorf("update %s %s = %d (%s), want 400", tc.provider, tc.config, code, body)
+			}
+		}
+	})
+
+	t.Run("scope config is stored normalized", func(t *testing.T) {
+		for config, want := range map[string]string{
+			`{"allowedContainers":[],"extraFilter":" "}`:  `{}`,
+			`{"allowedContainers":[" asz ","ASF","ASZ"]}`: `{"allowedContainers": ["ASZ", "ASF"]}`,
+		} {
+			var updated struct {
+				Connection integrationConnectionDTO `json:"connection"`
+			}
+			if code, body := do(adminA, "PATCH", jiraPath, `{"config":`+config+`}`, &updated); code != http.StatusOK {
+				t.Fatalf("update %s = %d (%s)", config, code, body)
+			}
+			var got, expected any
+			_ = json.Unmarshal(updated.Connection.Config, &got)
+			_ = json.Unmarshal([]byte(want), &expected)
+			if !reflect.DeepEqual(got, expected) {
+				t.Errorf("config %s stored as %s, want %s", config, updated.Connection.Config, want)
+			}
+		}
+	})
+
+	t.Run("invalid stored config is refused before calling the provider", func(t *testing.T) {
+		if _, err := st.Pool.Exec(ctx, `UPDATE integration_connection SET config_json = '{"allowedContainers":"SEC"}' WHERE id = $1`, jiraConn.Connection.ID); err != nil {
+			t.Fatal(err)
+		}
+		before := providerCalls.Load()
+		for _, path := range []string{"/containers", "/issues?q=lodash", "/issues/lookup?ref=ASZ-42"} {
+			if code, body := do(adminA, "GET", jiraPath+path, "", nil); code != http.StatusConflict || !strings.Contains(body, "allowed projects or teams") {
+				t.Errorf("%s = %d (%s), want 409 about the allowed projects or teams", path, code, body)
+			}
+		}
+		if calls := providerCalls.Load() - before; calls != 0 {
+			t.Errorf("provider received %d calls, want 0", calls)
+		}
+		if code, body := do(adminA, "PATCH", jiraPath, `{"config":{"allowedContainers":["ASZ","ASF"]}}`, nil); code != http.StatusOK {
+			t.Fatalf("restore config = %d (%s)", code, body)
+		}
+	})
+
+	t.Run("lookup refuses an issue without a project when an allowlist is set", func(t *testing.T) {
+		if code, body := do(maintA, "GET", jiraPath+"/issues/lookup?ref=NOPROJ-1", "", nil); code != http.StatusForbidden {
+			t.Fatalf("lookup = %d (%s), want 403", code, body)
+		}
+	})
 }
