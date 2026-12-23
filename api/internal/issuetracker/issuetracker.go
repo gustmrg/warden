@@ -3,6 +3,7 @@ package issuetracker
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/url"
 	"regexp"
 	"strings"
@@ -18,9 +19,22 @@ var (
 	ErrNotFound = errors.New("issue not found")
 	// ErrInvalidReference is returned when a lookup input is neither a valid issue key nor a supported issue URL.
 	ErrInvalidReference = errors.New("invalid issue reference: provide an issue key (e.g. ASZ-123) or URL")
+	// ErrReferenceMismatch is returned when an issue URL belongs to a different site or workspace than the connection.
+	ErrReferenceMismatch = errors.New("issue URL belongs to a different site or workspace than this connection")
 	// ErrRateLimited is returned when the provider throttles requests (HTTP 429).
 	ErrRateLimited = errors.New("provider rate limit reached")
 )
+
+// StatusError reports a provider HTTP status that has no dedicated sentinel, so callers can
+// tell a provider that answered with an error from one that could not be reached.
+type StatusError struct {
+	Provider   string
+	StatusCode int
+}
+
+func (e StatusError) Error() string {
+	return fmt.Sprintf("%s returned HTTP %d", e.Provider, e.StatusCode)
+}
 
 // StatusCategory normalizes workflow states across Jira Cloud and Linear.
 type StatusCategory string
@@ -57,6 +71,7 @@ type RemoteLink struct {
 }
 
 // ExternalIssue is the normalized read-only representation of a Jira or Linear ticket.
+// RemoteLinks is nil when the links were not fetched and empty when they were fetched and there are none.
 type ExternalIssue struct {
 	ExternalID      string         `json:"externalId"`
 	Key             string         `json:"key"`
