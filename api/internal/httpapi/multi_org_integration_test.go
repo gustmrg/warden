@@ -4,12 +4,14 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -265,4 +267,88 @@ func TestMultiOrgIsolationWithPostgres(t *testing.T) {
 	if storedAfterRevoke.CredentialsEncrypted != "" {
 		t.Fatal("expected revoked connection to clear credentials_encrypted")
 	}
+
+	// 4. Results of a test or sync that started before a revoke or rotate must not touch the row.
+	getConn := func(id uuid.UUID) sqlc.IntegrationConnection {
+		t.Helper()
+		conn, err := st.Queries.GetIntegrationConnectionByIDAndOrg(ctx, sqlc.GetIntegrationConnectionByIDAndOrgParams{
+			ID:             id,
+			OrganizationID: orgB.ID,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return conn
+	}
+	now := time.Now()
+	recordTest := func(encrypted string) error {
+		_, err := st.Queries.RecordIntegrationConnectionTestResult(ctx, sqlc.RecordIntegrationConnectionTestResultParams{
+			ID:                   connB.ID,
+			OrganizationID:       orgB.ID,
+			Status:               sqlc.IntegrationStatusActive,
+			LastTestedAt:         &now,
+			CredentialsEncrypted: encrypted,
+		})
+		return err
+	}
+	recordSync := func(encrypted string) error {
+		_, err := st.Queries.RecordIntegrationConnectionSyncResult(ctx, sqlc.RecordIntegrationConnectionSyncResultParams{
+			ID:                   connB.ID,
+			OrganizationID:       orgB.ID,
+			Status:               sqlc.IntegrationStatusActive,
+			LastSyncedAt:         &now,
+			CredentialsEncrypted: encrypted,
+		})
+		return err
+	}
+	assertIgnored := func(step, encrypted string) {
+		t.Helper()
+		before := getConn(connB.ID)
+		if err := recordTest(encrypted); !errors.Is(err, pgx.ErrNoRows) {
+			t.Errorf("test result after %s: err = %v, want pgx.ErrNoRows", step, err)
+		}
+		if err := recordSync(encrypted); !errors.Is(err, pgx.ErrNoRows) {
+			t.Errorf("sync result after %s: err = %v, want pgx.ErrNoRows", step, err)
+		}
+		if after := getConn(connB.ID); !reflect.DeepEqual(before, after) {
+			t.Errorf("stale result after %s changed the row:\nbefore %+v\nafter  %+v", step, before, after)
+		}
+	}
+
+	if err := recordTest(encB); err != nil {
+		t.Fatalf("record current test result: %v", err)
+	}
+	if err := recordSync(encB); err != nil {
+		t.Fatalf("record current sync result: %v", err)
+	}
+
+	// Same plaintext on purpose: only the nonce tells the two ciphertexts apart.
+	encRotated, err := secrets.Encrypt(`{"apiKey":"lin_api_secret_beta"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rotated, err := st.Queries.RotateIntegrationConnectionCredentials(ctx, sqlc.RotateIntegrationConnectionCredentialsParams{
+		ID:                   connB.ID,
+		OrganizationID:       orgB.ID,
+		AuthKind:             sqlc.IntegrationAuthKindApiKey,
+		CredentialsEncrypted: encRotated,
+		TokenHint:            "lin_••••beta",
+	})
+	if err != nil {
+		t.Fatalf("rotate connB: %v", err)
+	}
+	if rotated.LastTestedAt != nil {
+		t.Errorf("last_tested_at after rotate = %v, want nil", rotated.LastTestedAt)
+	}
+	assertIgnored("rotate", encB)
+
+	if _, err := st.Queries.RevokeIntegrationConnection(ctx, sqlc.RevokeIntegrationConnectionParams{
+		ID:             connB.ID,
+		OrganizationID: orgB.ID,
+	}); err != nil {
+		t.Fatalf("revoke connB: %v", err)
+	}
+	assertIgnored("revoke", encRotated)
+	// Revoking blanks the ciphertext, so an empty value must not count as a match.
+	assertIgnored("revoke with empty credentials", "")
 }

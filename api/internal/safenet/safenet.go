@@ -180,11 +180,28 @@ type TransportOptions struct {
 	AllowPrivate bool
 	AllowedHosts HostAllowlist
 	TLSConfig    *tls.Config
-	// Optional DNS lookup hook for deterministic unit tests.
-	LookupIP func(ctx context.Context, network, host string) ([]netip.Addr, error)
+	// Resolver overrides DNS resolution in tests; nil uses the system resolver.
+	Resolver *net.Resolver
 }
 
-// NewTransport builds an http.Transport that validates resolved IPs before dialing
+// blockPrivateIP is a net.Dialer Control hook. It sees the IP actually being connected to,
+// after DNS resolution, so DNS rebinding cannot bypass it.
+func blockPrivateIP(_, address string, _ syscall.RawConn) error {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return fmt.Errorf("invalid dial address %q: %w", address, err)
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return fmt.Errorf("invalid remote IP %q: %w", host, err)
+	}
+	if IsBlockedIP(ip) {
+		return fmt.Errorf("%w (%s)", ErrPrivateTargetBlocked, ip.String())
+	}
+	return nil
+}
+
+// NewTransport builds an http.Transport that validates the remote IP at connect time
 // (preventing SSRF and DNS rebinding) and enforces TLS 1.2+.
 func NewTransport(opts TransportOptions) *http.Transport {
 	var tlsCfg *tls.Config
@@ -197,70 +214,20 @@ func NewTransport(opts TransportOptions) *http.Transport {
 		tlsCfg.MinVersion = tls.VersionTLS12
 	}
 
-	lookup := opts.LookupIP
-	if lookup == nil {
-		lookup = net.DefaultResolver.LookupNetIP
-	}
-
 	dialContext := func(ctx context.Context, network, address string) (net.Conn, error) {
-		host, port, err := net.SplitHostPort(address)
+		host, _, err := net.SplitHostPort(address)
 		if err != nil {
 			return nil, fmt.Errorf("invalid dial address %q: %w", address, err)
 		}
-		hostAllowed := opts.AllowPrivate || opts.AllowedHosts.Matches(host)
-
-		var addrs []netip.Addr
-		if ip, parseErr := netip.ParseAddr(host); parseErr == nil {
-			addrs = []netip.Addr{ip}
-		} else {
-			resolved, lookupErr := lookup(ctx, "ip", host)
-			if lookupErr != nil {
-				return nil, lookupErr
-			}
-			if len(resolved) == 0 {
-				return nil, fmt.Errorf("no IP addresses resolved for %q", host)
-			}
-			addrs = resolved
-		}
-
-		// Reject if any resolved address is private unless this host is explicitly allowed.
-		for _, ip := range addrs {
-			if IsBlockedIP(ip) && !hostAllowed {
-				return nil, fmt.Errorf("%w (%s)", ErrPrivateTargetBlocked, ip.String())
-			}
-		}
-
 		dialer := &net.Dialer{
 			Timeout:   10 * time.Second,
 			KeepAlive: 15 * time.Second,
-			Control: func(_ string, target string, _ syscall.RawConn) error {
-				if hostAllowed {
-					return nil
-				}
-				ipStr, _, splitErr := net.SplitHostPort(target)
-				if splitErr != nil {
-					return fmt.Errorf("invalid dial address %q: %w", target, splitErr)
-				}
-				ip, parseErr := netip.ParseAddr(ipStr)
-				if parseErr != nil {
-					return fmt.Errorf("invalid remote IP %q: %w", ipStr, parseErr)
-				}
-				if IsBlockedIP(ip) {
-					return fmt.Errorf("%w (%s)", ErrPrivateTargetBlocked, ip.String())
-				}
-				return nil
-			},
+			Resolver:  opts.Resolver,
 		}
-
-		var lastErr error
-		for _, ip := range addrs {
-			conn, dialErr := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
-			if dialErr == nil {
-				return conn, nil
-			}
-			lastErr = dialErr
+		if !opts.AllowPrivate && !opts.AllowedHosts.Matches(host) {
+			dialer.Control = blockPrivateIP
 		}
-		return nil, lastErr
+		return dialer.DialContext(ctx, network, address)
 	}
 
 	return &http.Transport{
@@ -270,6 +237,8 @@ func NewTransport(opts TransportOptions) *http.Transport {
 		ResponseHeaderTimeout: 10 * time.Second,
 		MaxIdleConns:          4,
 		DisableCompression:    false,
+		// Callers build a client per request, so idle connections must not wait for the remote to close them.
+		IdleConnTimeout: 30 * time.Second,
 	}
 }
 
