@@ -590,6 +590,11 @@ func (s *Server) handleUpdateIntegration(w http.ResponseWriter, r *http.Request)
 		}
 	}
 
+	if writeEnabled && !current.WriteEnabled && (current.Status != sqlc.IntegrationStatusActive || current.LastTestedAt == nil) {
+		writeError(w, http.StatusBadRequest, "Test the connection successfully before enabling writes")
+		return
+	}
+
 	var connection integrationConnectionDTO
 	err = s.store.WithTx(ctx, func(q *sqlc.Queries) error {
 		updated, err := q.UpdateIntegrationConnection(ctx, sqlc.UpdateIntegrationConnectionParams{

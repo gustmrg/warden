@@ -572,6 +572,30 @@ func TestIntegrationsHTTPAPIWithPostgres(t *testing.T) {
 			t.Fatalf("unexpected reactivated connection: %+v", c)
 		}
 	})
+
+	t.Run("writes need a passing test", func(t *testing.T) {
+		id, path := createLinear(t, allowedBaseURL)
+		setStatus := func(status sqlc.IntegrationStatus) {
+			t.Helper()
+			if _, err := st.Pool.Exec(ctx, `UPDATE integration_connection SET status = $2, last_tested_at = now() WHERE id = $1`, id, status); err != nil {
+				t.Fatal(err)
+			}
+		}
+		patch := func(step, body string, want int) {
+			t.Helper()
+			if code, resp := do(adminA, "PATCH", path, body, nil); code != want {
+				t.Fatalf("%s = %d (%s), want %d", step, code, resp, want)
+			}
+		}
+		patch("enable untested", `{"writeEnabled":true}`, http.StatusBadRequest)
+		setStatus(sqlc.IntegrationStatusError)
+		patch("enable after a failed test", `{"writeEnabled":true}`, http.StatusBadRequest)
+		setStatus(sqlc.IntegrationStatusActive)
+		patch("enable after a passing test", `{"writeEnabled":true}`, http.StatusOK)
+		setStatus(sqlc.IntegrationStatusError)
+		patch("edit with writes on while in error", `{"config":{"team":"SWE"},"writeEnabled":true}`, http.StatusOK)
+		patch("disable while in error", `{"writeEnabled":false}`, http.StatusOK)
+	})
 }
 
 func TestSameIntegrationOrigin(t *testing.T) {
