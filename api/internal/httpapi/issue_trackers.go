@@ -172,6 +172,10 @@ func (s *Server) writeTrackerProviderError(w http.ResponseWriter, conn sqlc.Inte
 
 func (s *Server) handleListIntegrationContainers(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	if p, ok := principalFromContext(ctx); ok && !p.IsAdmin() {
+		writeError(w, http.StatusForbidden, "Only admins can list the projects or teams available to a connection")
+		return
+	}
 	conn, cfg, provider, ok := s.openIssueTracker(ctx, w, r)
 	if !ok {
 		return

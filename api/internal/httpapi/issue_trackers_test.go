@@ -198,19 +198,22 @@ func TestIssueTrackersHTTPAPIWithPostgres(t *testing.T) {
 	}
 
 	// Reader cannot query; Org B gets 404
-	if code, _ := do(readerA, "GET", "/api/v1/integrations/"+jiraConn.Connection.ID.String()+"/containers", "", nil); code != http.StatusForbidden {
-		t.Fatalf("reader containers = %d, want 403", code)
+	if code, _ := do(readerA, "GET", "/api/v1/integrations/"+jiraConn.Connection.ID.String()+"/issues", "", nil); code != http.StatusForbidden {
+		t.Fatalf("reader issues = %d, want 403", code)
 	}
 	if code, _ := do(adminB, "GET", "/api/v1/integrations/"+jiraConn.Connection.ID.String()+"/issues", "", nil); code != http.StatusNotFound {
 		t.Fatalf("orgB issues = %d, want 404", code)
 	}
 
-	// Maintainer lists Jira containers & searches Jira issues
+	// Only admins see every project the credential can read; maintainers search within the allowlist
 	var contResp struct {
 		Containers        []map[string]any `json:"containers"`
 		AllowedContainers []string         `json:"allowedContainers"`
 	}
-	if code, body := do(maintA, "GET", "/api/v1/integrations/"+jiraConn.Connection.ID.String()+"/containers", "", &contResp); code != http.StatusOK {
+	if code, _ := do(maintA, "GET", "/api/v1/integrations/"+jiraConn.Connection.ID.String()+"/containers", "", nil); code != http.StatusForbidden {
+		t.Fatalf("maintainer containers = %d, want 403", code)
+	}
+	if code, body := do(adminA, "GET", "/api/v1/integrations/"+jiraConn.Connection.ID.String()+"/containers", "", &contResp); code != http.StatusOK {
 		t.Fatalf("jira containers = %d (%s)", code, body)
 	}
 	if len(contResp.Containers) != 3 || len(contResp.AllowedContainers) != 2 {

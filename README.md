@@ -311,7 +311,7 @@ Except for `/health`, `/api/v1/auth/*` and `/api/v1/ingest`, every endpoint requ
 | `POST` | `/api/v1/sync` | Trigger an immediate re-evaluation across all projects |
 | `GET` `POST` `PATCH` `DELETE` | `/api/v1/git-credentials` | Manage reusable encrypted GitHub credentials: personal access tokens (`read` or `read_write` scope) or GitHub Apps (`kind: github_app`, scope from the installation's permissions) |
 | `GET` `POST` `PATCH` `DELETE` | `/api/v1/integrations` | Manage organization-isolated integration connections (Jira Cloud, Linear, GitLab) with encrypted credentials, read-only connectivity testing (`POST /:id/test`), rotation (`POST /:id/rotate`), and revocation (`POST /:id/revoke`) |
-| `GET` | `/api/v1/integrations/:id/containers` | List Jira Cloud projects or Linear teams available to an integration connection (read-only) |
+| `GET` | `/api/v1/integrations/:id/containers` | List Jira Cloud projects or Linear teams available to an integration connection, including those outside its allowed list (admin only, read-only) |
 | `GET` | `/api/v1/integrations/:id/issues` | Search existing issues in Jira Cloud or Linear within configured allowed projects/teams (`q`, `containers`, `limit`) (read-only) |
 | `GET` | `/api/v1/integrations/:id/issues/lookup` | Look up a single Jira Cloud or Linear issue by key (`ASZ-42`, `SWE-421`) or URL (`?ref=`) (read-only) |
 | `GET` `POST` `PATCH` `DELETE` | `/api/v1/agent-profiles` | Manage configurable coding agent CLI profiles (`claude`, `codex`, `opencode`, `gemini`, `custom`) |
