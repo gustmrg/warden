@@ -76,14 +76,17 @@ RETURNING
     updated_at;
 
 -- name: UpdateIntegrationConnection :one
+-- Matching the ciphertext that was read keeps a stale update from pairing a new credential with an old host.
 UPDATE integration_connection
 SET
-    name = $3,
-    base_url = $4,
-    config_json = $5,
-    write_enabled = $6,
+    name = sqlc.arg(name),
+    base_url = sqlc.arg(base_url),
+    config_json = sqlc.arg(config_json),
+    write_enabled = sqlc.arg(write_enabled),
     updated_at = now()
-WHERE id = $1 AND organization_id = $2
+WHERE id = sqlc.arg(id)
+  AND organization_id = sqlc.arg(organization_id)
+  AND credentials_encrypted = sqlc.arg(credentials_encrypted)
 RETURNING
     id,
     organization_id,
@@ -103,16 +106,20 @@ RETURNING
     updated_at;
 
 -- name: RotateIntegrationConnectionCredentials :one
+-- Matching the ciphertext that was read keeps a credential meant for one host from landing on another.
 UPDATE integration_connection
 SET
-    auth_kind = $3,
-    credentials_encrypted = $4,
-    token_hint = $5,
+    auth_kind = sqlc.arg(auth_kind),
+    credentials_encrypted = sqlc.arg(credentials_encrypted),
+    token_hint = sqlc.arg(token_hint),
     status = 'active',
+    last_tested_at = NULL,
     last_error = NULL,
     revoked_at = NULL,
     updated_at = now()
-WHERE id = $1 AND organization_id = $2
+WHERE id = sqlc.arg(id)
+  AND organization_id = sqlc.arg(organization_id)
+  AND credentials_encrypted = sqlc.arg(previous_credentials_encrypted)
 RETURNING
     id,
     organization_id,
@@ -161,13 +168,17 @@ RETURNING
     updated_at;
 
 -- name: RecordIntegrationConnectionTestResult :one
+-- The ciphertext has a random nonce, so matching it drops results started before a rotate or revoke.
 UPDATE integration_connection
 SET
-    status = $3,
-    last_tested_at = $4,
-    last_error = $5,
+    status = sqlc.arg(status),
+    last_tested_at = sqlc.arg(last_tested_at),
+    last_error = sqlc.arg(last_error),
     updated_at = now()
-WHERE id = $1 AND organization_id = $2
+WHERE id = sqlc.arg(id)
+  AND organization_id = sqlc.arg(organization_id)
+  AND status <> 'revoked'
+  AND credentials_encrypted = sqlc.arg(credentials_encrypted)
 RETURNING
     id,
     organization_id,
@@ -187,13 +198,17 @@ RETURNING
     updated_at;
 
 -- name: RecordIntegrationConnectionSyncResult :one
+-- The ciphertext has a random nonce, so matching it drops results started before a rotate or revoke.
 UPDATE integration_connection
 SET
-    status = $3,
-    last_synced_at = $4,
-    last_error = $5,
+    status = sqlc.arg(status),
+    last_synced_at = sqlc.arg(last_synced_at),
+    last_error = sqlc.arg(last_error),
     updated_at = now()
-WHERE id = $1 AND organization_id = $2
+WHERE id = sqlc.arg(id)
+  AND organization_id = sqlc.arg(organization_id)
+  AND status <> 'revoked'
+  AND credentials_encrypted = sqlc.arg(credentials_encrypted)
 RETURNING
     id,
     organization_id,
