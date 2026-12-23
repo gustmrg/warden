@@ -171,30 +171,50 @@ func (c *Client) TestConnection(ctx context.Context) (issuetracker.Identity, err
 }
 
 func (c *Client) ListContainers(ctx context.Context) ([]issuetracker.Container, error) {
-	var teamsData struct {
-		Teams struct {
-			Nodes []struct {
-				ID   string `json:"id"`
-				Key  string `json:"key"`
-				Name string `json:"name"`
-			} `json:"nodes"`
-		} `json:"teams"`
+	const q = `query WardenLinearTeams($after: String) {
+		teams(first: 100, after: $after) {
+			nodes { id key name }
+			pageInfo { hasNextPage endCursor }
+		}
+	}`
+	containers := make([]issuetracker.Container, 0)
+	vars := map[string]any{}
+	seenCursors := map[string]bool{"": true}
+	for {
+		var data struct {
+			Teams struct {
+				Nodes []struct {
+					ID   string `json:"id"`
+					Key  string `json:"key"`
+					Name string `json:"name"`
+				} `json:"nodes"`
+				PageInfo struct {
+					HasNextPage bool   `json:"hasNextPage"`
+					EndCursor   string `json:"endCursor"`
+				} `json:"pageInfo"`
+			} `json:"teams"`
+		}
+		if err := c.doGraphQL(ctx, q, vars, &data); err != nil {
+			return nil, err
+		}
+		for _, t := range data.Teams.Nodes {
+			containers = append(containers, issuetracker.Container{
+				ID:   t.ID,
+				Key:  t.Key,
+				Name: t.Name,
+				Kind: "team",
+			})
+		}
+		if !data.Teams.PageInfo.HasNextPage {
+			return containers, nil
+		}
+		cursor := data.Teams.PageInfo.EndCursor
+		if seenCursors[cursor] {
+			return nil, errors.New("linear returned an empty or repeated page cursor")
+		}
+		seenCursors[cursor] = true
+		vars["after"] = cursor
 	}
-	const teamsQuery = `query WardenLinearTeams { teams(first: 100) { nodes { id key name } } }`
-	if err := c.doGraphQL(ctx, teamsQuery, nil, &teamsData); err != nil {
-		return nil, err
-	}
-
-	containers := make([]issuetracker.Container, 0, len(teamsData.Teams.Nodes))
-	for _, t := range teamsData.Teams.Nodes {
-		containers = append(containers, issuetracker.Container{
-			ID:   t.ID,
-			Key:  t.Key,
-			Name: t.Name,
-			Kind: "team",
-		})
-	}
-	return containers, nil
 }
 
 type linearIssueNode struct {

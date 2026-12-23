@@ -205,3 +205,56 @@ func TestNonOKResponses(t *testing.T) {
 		})
 	}
 }
+
+func TestListContainersFollowsEveryPage(t *testing.T) {
+	pages := map[any]string{
+		nil:  `{"nodes":[{"id":"t1","key":"SWE"}],"pageInfo":{"hasNextPage":true,"endCursor":"c1"}}`,
+		"c1": `{"nodes":[{"id":"t2","key":"SEC"}],"pageInfo":{"hasNextPage":true,"endCursor":"c2"}}`,
+		"c2": `{"nodes":[{"id":"t3","key":"OPS"}],"pageInfo":{"hasNextPage":false,"endCursor":"c3"}}`,
+	}
+	client := newTestClient(t, func(w http.ResponseWriter, req graphQLRequest) {
+		_, _ = io.WriteString(w, `{"data":{"teams":`+pages[req.Variables["after"]]+`}}`)
+	})
+	containers, err := client.ListContainers(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := make([]string, 0, len(containers))
+	for _, c := range containers {
+		keys = append(keys, c.Key)
+	}
+	if got := strings.Join(keys, ","); got != "SWE,SEC,OPS" {
+		t.Fatalf("keys = %s, want SWE,SEC,OPS", got)
+	}
+}
+
+func TestListContainersRejectsBrokenPagination(t *testing.T) {
+	tests := []struct {
+		name    string
+		cursors []string
+	}{
+		{"empty cursor", []string{""}},
+		{"repeated cursor", []string{"a"}},
+		{"cursor cycle", []string{"a", "b"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			requests := 0
+			client := newTestClient(t, func(w http.ResponseWriter, _ graphQLRequest) {
+				cursor := tt.cursors[requests%len(tt.cursors)]
+				requests++
+				hasNext := requests < 10
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"teams": map[string]any{
+					"nodes":    []any{map[string]any{"id": "t1", "key": "SWE"}},
+					"pageInfo": map[string]any{"hasNextPage": hasNext, "endCursor": cursor},
+				}}})
+			})
+			if _, err := client.ListContainers(context.Background()); err == nil {
+				t.Fatal("err = nil, want an error instead of a partial list")
+			}
+			if want := len(tt.cursors) + 1; requests > want {
+				t.Fatalf("requests = %d, want at most %d", requests, want)
+			}
+		})
+	}
+}
