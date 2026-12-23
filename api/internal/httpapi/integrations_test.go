@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -24,6 +25,7 @@ import (
 	"warden/api/internal/auth"
 	"warden/api/internal/crypto"
 	"warden/api/internal/safenet"
+	"warden/api/internal/safenet/safenettest"
 	"warden/api/internal/store"
 	"warden/api/internal/store/sqlc"
 )
@@ -106,9 +108,6 @@ func TestIntegrationsHTTPAPIWithPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	loopbackLookup := func(_ context.Context, _, _ string) ([]netip.Addr, error) {
-		return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
-	}
 
 	key := make([]byte, 32)
 	_, _ = rand.Read(key)
@@ -118,7 +117,7 @@ func TestIntegrationsHTTPAPIWithPostgres(t *testing.T) {
 	srv.SetIntegrationNetOptions(safenet.TransportOptions{
 		AllowedHosts: allowlist,
 		TLSConfig:    &tls.Config{RootCAs: trustedPool, ServerName: "example.com"},
-		LookupIP:     loopbackLookup,
+		Resolver:     safenettest.Resolver(netip.MustParseAddr("127.0.0.1")),
 	}, []string{"tracker.internal.test"})
 
 	ts := httptest.NewServer(srv.Handler())
@@ -369,5 +368,259 @@ func TestIntegrationsHTTPAPIWithPostgres(t *testing.T) {
 	// 8. Delete in own org succeeds
 	if code, body := do(adminA, "DELETE", "/api/v1/integrations/"+blockedConn.Connection.ID.String(), "", nil); code != http.StatusOK {
 		t.Fatalf("delete own connection = %d (%s)", code, body)
+	}
+
+	newTracker := func(t *testing.T, onRequest func(r *http.Request)) string {
+		t.Helper()
+		tracker := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			onRequest(r)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":{"viewer":{"id":"usr_1"}}}`))
+		}))
+		t.Cleanup(tracker.Close)
+		_, port, err := net.SplitHostPort(tracker.Listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return "https://tracker.internal.test:" + port
+	}
+	type connectionResponse struct {
+		Connection integrationConnectionDTO `json:"connection"`
+	}
+	createLinear := func(t *testing.T, baseURL string) (uuid.UUID, string) {
+		t.Helper()
+		var created connectionResponse
+		if code, body := do(adminA, "POST", "/api/v1/integrations",
+			fmt.Sprintf(`{"provider":"linear","name":%q,"baseUrl":%q,"apiKey":%q}`, uuid.NewString(), baseURL, validLinearKey), &created); code != http.StatusCreated {
+			t.Fatalf("create = %d (%s)", code, body)
+		}
+		return created.Connection.ID, "/api/v1/integrations/" + created.Connection.ID.String()
+	}
+	stored := func(t *testing.T, id uuid.UUID) sqlc.IntegrationConnection {
+		t.Helper()
+		conn, err := st.Queries.GetIntegrationConnectionByIDAndOrg(ctx, sqlc.GetIntegrationConnectionByIDAndOrgParams{
+			ID:             id,
+			OrganizationID: orgA.ID,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return conn
+	}
+
+	t.Run("revoke during a test wins", func(t *testing.T) {
+		var id uuid.UUID
+		baseURL := newTracker(t, func(r *http.Request) {
+			if _, err := st.Queries.RevokeIntegrationConnection(r.Context(), sqlc.RevokeIntegrationConnectionParams{
+				ID:             id,
+				OrganizationID: orgA.ID,
+			}); err != nil {
+				t.Errorf("revoke in flight: %v", err)
+			}
+		})
+		var path string
+		id, path = createLinear(t, baseURL)
+		if code, body := do(adminA, "POST", path+"/test", "", nil); code != http.StatusConflict {
+			t.Fatalf("test revoked in flight = %d (%s), want 409", code, body)
+		}
+		if conn := stored(t, id); conn.Status != sqlc.IntegrationStatusRevoked || conn.LastTestedAt != nil {
+			t.Fatalf("status = %s, lastTestedAt = %v, want revoked and untested", conn.Status, conn.LastTestedAt)
+		}
+	})
+
+	// The request reads the row first, then blocks on the lock held by the concurrent change.
+	raceWith := func(t *testing.T, method, path, body string, change func(tx pgx.Tx) error) int {
+		t.Helper()
+		waitCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		tx, err := st.Pool.Begin(waitCtx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		if err := change(tx); err != nil {
+			t.Fatal(err)
+		}
+		status := make(chan int, 1)
+		go func() {
+			req, _ := http.NewRequest(method, ts.URL+path, strings.NewReader(body))
+			req.Header.Set("Authorization", "Bearer "+adminA)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				status <- 0
+				return
+			}
+			resp.Body.Close()
+			status <- resp.StatusCode
+		}()
+		for blocked := false; !blocked; {
+			if err := st.Pool.QueryRow(waitCtx, `SELECT EXISTS (
+				SELECT 1 FROM pg_stat_activity
+				WHERE datname = current_database() AND wait_event_type = 'Lock')`).Scan(&blocked); err != nil {
+				t.Fatalf("wait for the request to block: %v", err)
+			}
+		}
+		if err := tx.Commit(waitCtx); err != nil {
+			t.Fatal(err)
+		}
+		return <-status
+	}
+
+	t.Run("stale rename does not restore the old host", func(t *testing.T) {
+		id, path := createLinear(t, allowedBaseURL)
+		code := raceWith(t, "PATCH", path, `{"name":"Renamed while moving"}`, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `UPDATE integration_connection SET base_url = $2, credentials_encrypted = 'new' WHERE id = $1`, id, blockedBaseURL)
+			return err
+		})
+		if conn := stored(t, id); code != http.StatusConflict || conn.BaseUrl != blockedBaseURL {
+			t.Fatalf("stale rename = %d with base URL %s, want 409 and %s", code, conn.BaseUrl, blockedBaseURL)
+		}
+	})
+
+	t.Run("stale rotate does not reach the new host", func(t *testing.T) {
+		id, path := createLinear(t, allowedBaseURL)
+		code := raceWith(t, "POST", path+"/rotate", fmt.Sprintf(`{"apiKey":%q}`, rotatedKey), func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `UPDATE integration_connection SET base_url = $2, credentials_encrypted = 'new' WHERE id = $1`, id, blockedBaseURL)
+			return err
+		})
+		if conn := stored(t, id); code != http.StatusConflict || conn.CredentialsEncrypted != "new" {
+			t.Fatalf("stale rotate = %d, credential replaced = %v, want 409 and the new credential kept", code, conn.CredentialsEncrypted != "new")
+		}
+	})
+
+	t.Run("stale update does not enable writes after a revoke", func(t *testing.T) {
+		id, path := createLinear(t, allowedBaseURL)
+		if _, err := st.Pool.Exec(ctx, `UPDATE integration_connection SET last_tested_at = now() WHERE id = $1`, id); err != nil {
+			t.Fatal(err)
+		}
+		code := raceWith(t, "PATCH", path, `{"writeEnabled":true}`, func(tx pgx.Tx) error {
+			_, err := st.Queries.WithTx(tx).RevokeIntegrationConnection(ctx, sqlc.RevokeIntegrationConnectionParams{
+				ID:             id,
+				OrganizationID: orgA.ID,
+			})
+			return err
+		})
+		if conn := stored(t, id); code != http.StatusConflict || conn.WriteEnabled {
+			t.Fatalf("stale update = %d with writeEnabled=%v, want 409 and writes off", code, conn.WriteEnabled)
+		}
+	})
+
+	t.Run("host change never sends the old credential", func(t *testing.T) {
+		var newHostKeys []string
+		oldHost := newTracker(t, func(*http.Request) {})
+		newHost := newTracker(t, func(r *http.Request) {
+			newHostKeys = append(newHostKeys, r.Header.Get("Authorization"))
+		})
+		id, path := createLinear(t, oldHost)
+		probe := func() {
+			t.Helper()
+			if code, body := do(adminA, "POST", path+"/test", "", nil); code != http.StatusOK {
+				t.Fatalf("test = %d (%s)", code, body)
+			}
+		}
+		probe()
+		if code, body := do(adminA, "PATCH", path, `{"writeEnabled":true}`, nil); code != http.StatusOK {
+			t.Fatalf("enable writes = %d (%s)", code, body)
+		}
+
+		for name, body := range map[string]string{
+			"no credentials":                    fmt.Sprintf(`{"baseUrl":%q}`, newHost),
+			"credentials for another provider":  fmt.Sprintf(`{"baseUrl":%q,"email":%q,"apiToken":%q}`, newHost, validJiraEmail, validJiraToken),
+			"writes enabled in the same change": fmt.Sprintf(`{"baseUrl":%q,"apiKey":%q,"writeEnabled":true}`, newHost, rotatedKey),
+			"credentials without a host change": fmt.Sprintf(`{"baseUrl":%q,"apiKey":%q}`, oldHost+"/tracker", rotatedKey),
+		} {
+			if code, resp := do(adminA, "PATCH", path, body, nil); code != http.StatusBadRequest {
+				t.Fatalf("%s = %d (%s), want 400", name, code, resp)
+			}
+		}
+		probe()
+		if len(newHostKeys) != 0 {
+			t.Fatal("new host was contacted after rejected updates")
+		}
+
+		var pathOnly connectionResponse
+		if code, body := do(adminA, "PATCH", path, fmt.Sprintf(`{"baseUrl":%q}`, oldHost+"/tracker"), &pathOnly); code != http.StatusOK {
+			t.Fatalf("path change = %d (%s)", code, body)
+		}
+		if !pathOnly.Connection.WriteEnabled || pathOnly.Connection.LastTestedAt == nil {
+			t.Fatalf("path change reset the connection: %+v", pathOnly.Connection)
+		}
+
+		srv.secrets = crypto.NewSecretBox(nil)
+		code, body := do(adminA, "PATCH", path, fmt.Sprintf(`{"baseUrl":%q,"apiKey":%q}`, newHost, rotatedKey), nil)
+		srv.secrets = secrets
+		if code != http.StatusServiceUnavailable {
+			t.Fatalf("host change without ENCRYPTION_KEY = %d (%s), want 503", code, body)
+		}
+
+		if _, err := st.Pool.Exec(ctx, `UPDATE integration_connection SET status = 'error', last_error = 'boom' WHERE id = $1`, id); err != nil {
+			t.Fatal(err)
+		}
+		var moved connectionResponse
+		if code, body := do(adminA, "PATCH", path, fmt.Sprintf(`{"baseUrl":%q,"apiKey":%q}`, newHost, rotatedKey), &moved); code != http.StatusOK {
+			t.Fatalf("host change = %d (%s)", code, body)
+		}
+		if c := moved.Connection; c.BaseURL != newHost || c.Status != sqlc.IntegrationStatusActive || c.LastTestedAt != nil || c.LastError != nil || c.WriteEnabled {
+			t.Fatalf("host change left stale state: %+v", c)
+		}
+		probe()
+		if len(newHostKeys) != 1 || newHostKeys[0] != rotatedKey {
+			t.Fatalf("new host received %d credentials, want only the new one", len(newHostKeys))
+		}
+	})
+
+	t.Run("host change reactivates a revoked connection", func(t *testing.T) {
+		path := "/api/v1/integrations/" + createdJira.Connection.ID.String()
+		if code, body := do(adminA, "POST", path+"/revoke", "", nil); code != http.StatusOK {
+			t.Fatalf("revoke = %d (%s)", code, body)
+		}
+		var moved connectionResponse
+		if code, body := do(adminA, "PATCH", path,
+			fmt.Sprintf(`{"baseUrl":%q,"email":%q,"apiToken":%q}`, blockedBaseURL, validJiraEmail, validJiraToken), &moved); code != http.StatusOK {
+			t.Fatalf("host change = %d (%s)", code, body)
+		}
+		if c := moved.Connection; c.Status != sqlc.IntegrationStatusActive || c.RevokedAt != nil || c.LastTestedAt != nil || c.WriteEnabled {
+			t.Fatalf("unexpected reactivated connection: %+v", c)
+		}
+	})
+
+	t.Run("writes need a passing test", func(t *testing.T) {
+		id, path := createLinear(t, allowedBaseURL)
+		setStatus := func(status sqlc.IntegrationStatus) {
+			t.Helper()
+			if _, err := st.Pool.Exec(ctx, `UPDATE integration_connection SET status = $2, last_tested_at = now() WHERE id = $1`, id, status); err != nil {
+				t.Fatal(err)
+			}
+		}
+		patch := func(step, body string, want int) {
+			t.Helper()
+			if code, resp := do(adminA, "PATCH", path, body, nil); code != want {
+				t.Fatalf("%s = %d (%s), want %d", step, code, resp, want)
+			}
+		}
+		patch("enable untested", `{"writeEnabled":true}`, http.StatusBadRequest)
+		setStatus(sqlc.IntegrationStatusError)
+		patch("enable after a failed test", `{"writeEnabled":true}`, http.StatusBadRequest)
+		setStatus(sqlc.IntegrationStatusActive)
+		patch("enable after a passing test", `{"writeEnabled":true}`, http.StatusOK)
+		setStatus(sqlc.IntegrationStatusError)
+		patch("edit with writes on while in error", `{"config":{"team":"SWE"},"writeEnabled":true}`, http.StatusOK)
+		patch("disable while in error", `{"writeEnabled":false}`, http.StatusOK)
+	})
+}
+
+func TestSameIntegrationOrigin(t *testing.T) {
+	const base = "https://a.b"
+	for other, want := range map[string]bool{
+		"https://A.b:443":    true,
+		"https://a.b/jira":   true,
+		"https://a.b:8443":   false,
+		"https://sub.a.b":    false,
+		"http://a.b:443":     false,
+		"https://a.b.evil.c": false,
+	} {
+		if sameIntegrationOrigin(base, other) != want || sameIntegrationOrigin(other, base) != want {
+			t.Errorf("sameIntegrationOrigin(%q, %q) != %v", base, other, want)
+		}
 	}
 }
