@@ -153,3 +153,55 @@ func TestLinearClientReadOnly(t *testing.T) {
 		t.Fatalf("bad key err = %v, want ErrUnauthorized", err)
 	}
 }
+
+type graphQLRequest struct {
+	Query     string         `json:"query"`
+	Variables map[string]any `json:"variables"`
+}
+
+func newTestClient(t *testing.T, respond func(w http.ResponseWriter, req graphQLRequest)) *Client {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req graphQLRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Errorf("decode graphql req: %v", err)
+		}
+		if strings.Contains(strings.ToLower(req.Query), "mutation") {
+			t.Errorf("unexpected GraphQL mutation in read-only client: %s", req.Query)
+		}
+		respond(w, req)
+	}))
+	t.Cleanup(srv.Close)
+	return NewClientWithHTTP(srv.URL, "key", srv.Client())
+}
+
+func issuesResponse(nodes string) string {
+	return `{"data":{"issues":{"nodes":[` + nodes + `]}}}`
+}
+
+func TestNonOKResponses(t *testing.T) {
+	tests := []struct {
+		name   string
+		status int
+		body   string
+		want   error
+	}{
+		{"rate limited as HTTP 400", 400, `{"errors":[{"message":"Slow down","extensions":{"code":"RATELIMITED"}}]}`, issuetracker.ErrRateLimited},
+		{"classified error after a generic one", 400, `{"errors":[{"message":"Oops"},{"message":"Slow down","extensions":{"code":"RATELIMITED"}}]}`, issuetracker.ErrRateLimited},
+		{"generic GraphQL error", 400, `{"errors":[{"message":"Syntax error"}]}`, issuetracker.StatusError{Provider: "linear", StatusCode: 400}},
+		{"no GraphQL body", 502, `<html>Bad gateway</html>`, issuetracker.StatusError{Provider: "linear", StatusCode: 502}},
+		{"plain HTTP 429", 429, ``, issuetracker.ErrRateLimited},
+		{"plain HTTP 403", 403, ``, issuetracker.ErrForbidden},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := newTestClient(t, func(w http.ResponseWriter, _ graphQLRequest) {
+				w.WriteHeader(tt.status)
+				_, _ = io.WriteString(w, tt.body)
+			})
+			if _, err := client.TestConnection(context.Background()); !errors.Is(err, tt.want) {
+				t.Fatalf("err = %v, want %v", err, tt.want)
+			}
+		})
+	}
+}

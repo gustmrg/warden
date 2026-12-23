@@ -98,19 +98,26 @@ func (c *Client) doGraphQL(ctx context.Context, query string, variables map[stri
 	case http.StatusTooManyRequests:
 		return issuetracker.ErrRateLimited
 	}
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("linear returned HTTP %d", resp.StatusCode)
-	}
 
 	var envelope struct {
 		Data   json.RawMessage `json:"data"`
 		Errors []graphQLError  `json:"errors"`
 	}
-	if err := json.Unmarshal(raw, &envelope); err != nil {
-		return fmt.Errorf("decode linear response: %w", err)
+	decodeErr := json.Unmarshal(raw, &envelope)
+	// Linear reports rate limiting as HTTP 400 with a RATELIMITED GraphQL error, so the body is checked before the status.
+	for _, e := range envelope.Errors {
+		if err := classifyGraphQLError(e); err != nil {
+			return err
+		}
+	}
+	if resp.StatusCode != http.StatusOK {
+		return issuetracker.StatusError{Provider: c.Provider(), StatusCode: resp.StatusCode}
+	}
+	if decodeErr != nil {
+		return fmt.Errorf("decode linear response: %w", decodeErr)
 	}
 	if len(envelope.Errors) > 0 {
-		return classifyGraphQLError(envelope.Errors[0])
+		return fmt.Errorf("linear query failed: %s", envelope.Errors[0].Message)
 	}
 	if len(envelope.Data) == 0 || string(envelope.Data) == "null" {
 		return errors.New("linear returned empty data payload")
@@ -123,6 +130,7 @@ func (c *Client) doGraphQL(ctx context.Context, query string, variables map[stri
 	return nil
 }
 
+// classifyGraphQLError returns nil when the error has no dedicated sentinel.
 func classifyGraphQLError(e graphQLError) error {
 	code := strings.ToUpper(strings.TrimSpace(e.Extensions.Code))
 	msg := strings.ToLower(strings.TrimSpace(e.Message))
@@ -136,10 +144,7 @@ func classifyGraphQLError(e graphQLError) error {
 	case code == "ENTITY_NOT_FOUND" || strings.Contains(msg, "not found"):
 		return issuetracker.ErrNotFound
 	default:
-		if e.Message != "" {
-			return fmt.Errorf("linear query failed: %s", e.Message)
-		}
-		return errors.New("linear query failed")
+		return nil
 	}
 }
 
