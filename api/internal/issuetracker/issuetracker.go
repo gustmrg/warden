@@ -19,6 +19,8 @@ var (
 	ErrNotFound = errors.New("issue not found")
 	// ErrInvalidReference is returned when a lookup input is neither a valid issue key nor a supported issue URL.
 	ErrInvalidReference = errors.New("invalid issue reference: provide an issue key (e.g. ASZ-123) or URL")
+	// ErrReferenceMismatch is returned when an issue URL belongs to a different site or workspace than the connection.
+	ErrReferenceMismatch = errors.New("issue URL belongs to a different site or workspace than this connection")
 	// ErrRateLimited is returned when the provider throttles requests (HTTP 429).
 	ErrRateLimited = errors.New("provider rate limit reached")
 )

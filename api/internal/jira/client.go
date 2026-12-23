@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -258,6 +259,35 @@ func escapeJQLString(s string) string {
 	return s
 }
 
+// parseReference extracts the issue key from a bare key or URL. URLs must point at the
+// connected site: another site can hold an unrelated issue with the same key.
+func (c *Client) parseReference(raw string) (key string, isURL bool, err error) {
+	u, parseErr := url.Parse(strings.TrimSpace(raw))
+	isURL = parseErr == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+	if isURL {
+		base, err := url.Parse(c.baseURL)
+		if err != nil {
+			return "", true, err
+		}
+		if canonicalHost(u) != canonicalHost(base) {
+			return "", true, issuetracker.ErrReferenceMismatch
+		}
+	}
+	key, ok := issuetracker.ExtractIssueKey(raw)
+	if !ok {
+		return "", isURL, issuetracker.ErrInvalidReference
+	}
+	return key, isURL, nil
+}
+
+func canonicalHost(u *url.URL) string {
+	port := u.Port()
+	if (u.Scheme == "https" && port == "443") || (u.Scheme == "http" && port == "80") {
+		port = ""
+	}
+	return net.JoinHostPort(strings.ToLower(u.Hostname()), port)
+}
+
 func buildSearchJQL(query issuetracker.SearchQuery) string {
 	clauses := make([]string, 0, 3)
 
@@ -303,6 +333,10 @@ func (c *Client) SearchIssues(ctx context.Context, query issuetracker.SearchQuer
 		limit = maxSearchLimit
 	}
 
+	if _, isURL, err := c.parseReference(query.Text); isURL && err != nil {
+		return nil, err
+	}
+
 	payload := map[string]any{
 		"jql":        buildSearchJQL(query),
 		"maxResults": limit,
@@ -325,9 +359,9 @@ func (c *Client) SearchIssues(ctx context.Context, query issuetracker.SearchQuer
 }
 
 func (c *Client) GetIssueByRef(ctx context.Context, keyOrURL string) (issuetracker.ExternalIssue, error) {
-	key, ok := issuetracker.ExtractIssueKey(keyOrURL)
-	if !ok {
-		return issuetracker.ExternalIssue{}, issuetracker.ErrInvalidReference
+	key, _, err := c.parseReference(keyOrURL)
+	if err != nil {
+		return issuetracker.ExternalIssue{}, err
 	}
 
 	var raw jiraIssuePayload

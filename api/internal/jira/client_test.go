@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"warden/api/internal/issuetracker"
@@ -133,7 +134,7 @@ func TestJiraClientReadOnly(t *testing.T) {
 	}
 
 	// Lookup by key and by full URL including remote links
-	byURL, err := client.GetIssueByRef(ctx, "https://acme.atlassian.net/browse/ASZ-42")
+	byURL, err := client.GetIssueByRef(ctx, srv.URL+"/browse/ASZ-42")
 	if err != nil {
 		t.Fatalf("GetIssueByRef(URL) failed: %v", err)
 	}
@@ -173,3 +174,55 @@ func TestUnmappedStatusReturnsStatusError(t *testing.T) {
 		}
 	}
 }
+
+func TestURLReferenceMustMatchConnectionHost(t *testing.T) {
+	cases := []struct {
+		name    string
+		baseURL string
+		ref     string
+		wantErr error
+	}{
+		{"same host", "https://site-a.atlassian.net", "https://site-a.atlassian.net/browse/OPS-12", nil},
+		{"host case differs", "https://site-a.atlassian.net", "https://Site-A.Atlassian.net/browse/OPS-12", nil},
+		{"explicit default port", "https://site-a.atlassian.net", "https://site-a.atlassian.net:443/browse/OPS-12", nil},
+		{"same custom port", "https://jira.test:8443", "https://jira.test:8443/browse/OPS-12", nil},
+		{"other site", "https://site-a.atlassian.net", "https://site-b.atlassian.net/browse/OPS-12", issuetracker.ErrReferenceMismatch},
+		{"other port", "https://jira.test:8443", "https://jira.test/browse/OPS-12", issuetracker.ErrReferenceMismatch},
+		{"base host as userinfo", "https://site-a.atlassian.net", "https://site-a.atlassian.net@site-b.atlassian.net/browse/OPS-12", issuetracker.ErrReferenceMismatch},
+		{"other site without key", "https://site-a.atlassian.net", "https://site-b.atlassian.net/projects/OPS", issuetracker.ErrReferenceMismatch},
+		{"same host without key", "https://site-a.atlassian.net", "https://site-a.atlassian.net/projects/OPS", issuetracker.ErrInvalidReference},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				_, _ = w.Write([]byte(`{}`))
+			}))
+			defer srv.Close()
+			// Every host is routed to the stub, so a missing check shows up as a provider call.
+			httpClient := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				r = r.Clone(r.Context())
+				r.URL.Scheme, r.URL.Host = "http", srv.Listener.Addr().String()
+				return http.DefaultTransport.RoundTrip(r)
+			})}
+			client := NewClientWithHTTP(tc.baseURL, "bot@acme.test", "token", httpClient)
+
+			_, lookupErr := client.GetIssueByRef(context.Background(), tc.ref)
+			lookupCalls := calls.Swap(0)
+			_, searchErr := client.SearchIssues(context.Background(), issuetracker.SearchQuery{Text: tc.ref})
+			searchCalls := calls.Load()
+
+			if !errors.Is(lookupErr, tc.wantErr) || !errors.Is(searchErr, tc.wantErr) {
+				t.Fatalf("lookup err = %v, search err = %v, want %v", lookupErr, searchErr, tc.wantErr)
+			}
+			if wantCalls := tc.wantErr == nil; (lookupCalls > 0) != wantCalls || (searchCalls > 0) != wantCalls {
+				t.Fatalf("provider calls: lookup %d, search %d", lookupCalls, searchCalls)
+			}
+		})
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
