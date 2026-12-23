@@ -75,6 +75,15 @@ function credentialPayload(provider: IntegrationProvider, { apiKey, email, apiTo
   return provider === 'jira' ? { email: email.trim(), apiToken: apiToken.trim() } : { apiKey: apiKey.trim() }
 }
 
+function parseOrigin(url: string): string | null {
+  try {
+    const { protocol, origin } = new URL(url)
+    return protocol === 'https:' ? origin : null
+  } catch {
+    return null
+  }
+}
+
 export function ConnectionsTab() {
   const [connections, setConnections] = useState<IntegrationConnection[]>([])
   const [encryptionConfigured, setEncryptionConfigured] = useState(true)
@@ -497,10 +506,14 @@ function EditConnectionDialog({
 }) {
   const [name, setName] = useState(connection.name)
   const [baseUrl, setBaseUrl] = useState(connection.baseUrl)
+  const [credentials, setCredentials] = useState(EMPTY_CREDENTIALS)
   const [writeEnabled, setWriteEnabled] = useState(connection.writeEnabled)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const isRevoked = connection.status === 'revoked'
+  const isJira = connection.provider === 'jira'
+  const origin = parseOrigin(baseUrl)
+  const originChanged = origin !== null && origin !== parseOrigin(connection.baseUrl)
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -509,12 +522,25 @@ function EditConnectionDialog({
       setError('Connection name is required.')
       return
     }
+    if (origin === null) {
+      setError('Enter a valid HTTPS URL.')
+      return
+    }
+    if (originChanged && isJira && (!credentials.email.trim() || !credentials.apiToken.trim())) {
+      setError('Account email and API token are required for the new host.')
+      return
+    }
+    if (originChanged && !isJira && !credentials.apiKey.trim()) {
+      setError('An API key is required for the new host.')
+      return
+    }
     setSaving(true)
     try {
       await updateIntegrationApi(connection.id, {
         name: name.trim(),
         baseUrl: baseUrl.trim(),
-        writeEnabled,
+        writeEnabled: writeEnabled && !originChanged,
+        ...(originChanged ? credentialPayload(connection.provider, credentials) : {}),
       })
       toast.success(`Connection "${name.trim()}" updated`)
       onClose()
@@ -533,7 +559,7 @@ function EditConnectionDialog({
           <DialogTitle>Edit connection</DialogTitle>
           <DialogDescription>
             Update metadata or write access for {PROVIDER_LABEL[connection.provider]}. Use Rotate credential to replace
-            secrets.
+            secrets on the same host.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-3.5">
@@ -559,20 +585,36 @@ function EditConnectionDialog({
               onChange={(e) => setBaseUrl(e.target.value)}
               required
             />
+            {originChanged && (
+              <Muted className="mt-1">
+                The saved credential is never sent to a new host, so enter one for <Mono>{origin}</Mono>.
+              </Muted>
+            )}
           </Field>
+          {originChanged && (
+            <CredentialFields
+              provider={connection.provider}
+              idPrefix="edit-conn"
+              value={credentials}
+              onChange={setCredentials}
+              replacing
+            />
+          )}
           <label className="flex items-start gap-2.5 rounded-md border p-3 text-[12.5px]">
             <Checkbox
-              checked={writeEnabled}
-              disabled={isRevoked}
+              checked={writeEnabled && !originChanged}
+              disabled={isRevoked || originChanged}
               onCheckedChange={(checked) => setWriteEnabled(checked === true)}
               className="mt-0.5"
             />
             <span className="space-y-0.5">
               <span className="block font-medium text-foreground">Allow external writes</span>
               <span className="block text-muted-foreground">
-                {isRevoked
-                  ? 'Rotate credentials before enabling external writes.'
-                  : 'Keep disabled for read-only operation. Unchecking acts as an immediate kill switch.'}
+                {originChanged
+                  ? 'Changing the host turns writes off. Save, then run Test before enabling them.'
+                  : isRevoked
+                    ? 'Rotate credentials before enabling external writes.'
+                    : 'Keep disabled for read-only operation. Unchecking acts as an immediate kill switch.'}
               </span>
             </span>
           </label>
