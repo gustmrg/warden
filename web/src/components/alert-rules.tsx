@@ -215,7 +215,7 @@ export function AlertRuleDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg">
         {/* Remount on open so the form always starts from the defaults */}
         {open && (
           <RuleDialogBody
@@ -305,7 +305,7 @@ export function EditAlertRuleDialog({
 }) {
   return (
     <Dialog open={rule !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg">
         {rule && (
           <EditRuleBody
             key={rule.id}

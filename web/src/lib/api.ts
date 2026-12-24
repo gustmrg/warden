@@ -8,6 +8,7 @@ import type {
   AlertChannel,
   AlertRule,
   ChannelType,
+  ExternalIssue,
   Finding,
   FindingStatus,
   GitAccessScope,
@@ -39,6 +40,7 @@ import type {
   TargetEnvironment,
   TargetScanProfile,
   TargetVerificationMethod,
+  TrackerContainer,
   User,
   UserAPIToken,
 } from '@/types/domain'
@@ -1033,6 +1035,7 @@ export async function updateIntegrationApi(
   input: {
     name?: string
     baseUrl?: string
+    config?: { allowedContainers: string[]; extraFilter?: string }
     writeEnabled?: boolean
     apiKey?: string
     email?: string
@@ -1070,4 +1073,29 @@ export async function revokeIntegrationApi(id: string): Promise<IntegrationConne
 
 export async function deleteIntegrationApi(id: string): Promise<void> {
   await request<{ deleted: boolean }>(`/api/v1/integrations/${id}`, { method: 'DELETE' })
+}
+
+export async function fetchIntegrationContainersApi(id: string): Promise<{
+  containers: TrackerContainer[]
+  allowedContainers: string[]
+}> {
+  return request(`/api/v1/integrations/${id}/containers`)
+}
+
+export async function searchIntegrationIssuesApi(
+  id: string,
+  params?: { q?: string; containers?: string[]; limit?: number },
+): Promise<{ issues: ExternalIssue[]; allowedContainers: string[] }> {
+  const q = new URLSearchParams()
+  if (params?.q) q.set('q', params.q)
+  if (params?.containers?.length) q.set('containers', params.containers.join(','))
+  if (params?.limit) q.set('limit', String(params.limit))
+  const qs = q.toString()
+  return request(`/api/v1/integrations/${id}/issues${qs ? `?${qs}` : ''}`)
+}
+
+export async function lookupIntegrationIssueApi(id: string, ref: string): Promise<ExternalIssue> {
+  const q = new URLSearchParams({ ref })
+  const res = await request<{ issue: ExternalIssue }>(`/api/v1/integrations/${id}/issues/lookup?${q.toString()}`)
+  return res.issue
 }

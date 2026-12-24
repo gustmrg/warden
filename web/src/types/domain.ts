@@ -106,6 +106,40 @@ export interface IntegrationTestResult {
   connection: IntegrationConnection
 }
 
+export type ExternalIssueStatusCategory = 'backlog' | 'todo' | 'in_progress' | 'done' | 'canceled' | 'unknown'
+
+export interface TrackerContainer {
+  id: string
+  key: string
+  name: string
+  kind: 'project' | 'team'
+  parentKey?: string
+}
+
+export interface TrackerRemoteLink {
+  title?: string
+  url: string
+}
+
+export interface ExternalIssue {
+  connectionId: string
+  provider: IntegrationProvider
+  externalId: string
+  key: string
+  url: string
+  title: string
+  statusName: string
+  statusCategory: ExternalIssueStatusCategory
+  assigneeName?: string
+  assigneeEmail?: string
+  containerKey?: string
+  containerName?: string
+  parentKey?: string
+  /** null when the links were not fetched, as in search results. */
+  remoteLinks: TrackerRemoteLink[] | null
+  remoteUpdatedAt?: string
+}
+
 export type RemediationScopeType = 'finding' | 'package' | 'project'
 export type RemediationStatus =
   | 'queued'

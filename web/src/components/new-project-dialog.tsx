@@ -49,7 +49,7 @@ export function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpen
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-x-hidden overflow-y-auto sm:max-w-xl">
+      <DialogContent className="overflow-x-hidden sm:max-w-xl">
         {open &&
           (!created ? (
             <CreateStep onCreated={setCreated} onCancel={close} />

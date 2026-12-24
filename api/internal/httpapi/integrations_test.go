@@ -289,7 +289,7 @@ func TestIntegrationsHTTPAPIWithPostgres(t *testing.T) {
 		Connection integrationConnectionDTO `json:"connection"`
 	}
 	if code, body := do(adminA, "POST", "/api/v1/integrations",
-		fmt.Sprintf(`{"provider":"jira","name":"Jira Cloud","baseUrl":%q,"email":%q,"apiToken":%q,"config":{"projects":["ASZ","ASF"]}}`, allowedBaseURL, validJiraEmail, validJiraToken),
+		fmt.Sprintf(`{"provider":"jira","name":"Jira Cloud","baseUrl":%q,"email":%q,"apiToken":%q,"config":{"allowedContainers":["ASZ","ASF"]}}`, allowedBaseURL, validJiraEmail, validJiraToken),
 		&createdJira); code != http.StatusCreated {
 		t.Fatalf("create jira = %d (%s)", code, body)
 	}
@@ -327,6 +327,19 @@ func TestIntegrationsHTTPAPIWithPostgres(t *testing.T) {
 	if testResp.OK || !strings.Contains(testResp.Error, "INTEGRATION_ALLOWED_HOSTS") {
 		t.Fatalf("expected SSRF allowlist error, got %+v", testResp)
 	}
+
+	t.Run("gitlab test reports the provider status", func(t *testing.T) {
+		var created struct {
+			Connection integrationConnectionDTO `json:"connection"`
+		}
+		if code, body := do(adminA, "POST", "/api/v1/integrations",
+			fmt.Sprintf(`{"provider":"gitlab","name":"GitLab","baseUrl":%q,"apiKey":"glpat-test-token"}`, allowedBaseURL), &created); code != http.StatusCreated {
+			t.Fatalf("create gitlab = %d (%s)", code, body)
+		}
+		if code, body := do(adminA, "POST", "/api/v1/integrations/"+created.Connection.ID.String()+"/test", "", nil); code != http.StatusOK || !strings.Contains(body, "Endpoint not found") {
+			t.Fatalf("test gitlab = %d (%s), want the endpoint not found message", code, body)
+		}
+	})
 
 	// 6. Revoke disables writes, clears secret, blocks enabling writes & testing until rotated
 	if code, body := do(adminA, "PATCH", "/api/v1/integrations/"+createdLinear.Connection.ID.String(), `{"writeEnabled":true}`, nil); code != http.StatusOK {
@@ -604,7 +617,7 @@ func TestIntegrationsHTTPAPIWithPostgres(t *testing.T) {
 		setStatus(sqlc.IntegrationStatusActive)
 		patch("enable after a passing test", `{"writeEnabled":true}`, http.StatusOK)
 		setStatus(sqlc.IntegrationStatusError)
-		patch("edit with writes on while in error", `{"config":{"team":"SWE"},"writeEnabled":true}`, http.StatusOK)
+		patch("edit with writes on while in error", `{"config":{"allowedContainers":["SWE"]},"writeEnabled":true}`, http.StatusOK)
 		patch("disable while in error", `{"writeEnabled":false}`, http.StatusOK)
 	})
 }

@@ -68,7 +68,7 @@ export function ManageAccessDialog({
 
   return (
     <Dialog open={member !== null} onOpenChange={(open) => !open && close()}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
+      <DialogContent className="sm:max-w-md">
         {member && (
           <>
             <DialogHeader>

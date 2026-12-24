@@ -41,7 +41,7 @@ export function RemediationAgentDialog({
 }) {
   return (
     <Dialog open={target !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg">
         {target && (
           <RemediationAgentForm
             key={`${target.project.id}:${target.scopeType === 'project' ? '' : target.findingId}:${target.scopeType}`}

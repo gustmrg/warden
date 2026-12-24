@@ -179,7 +179,7 @@ function AgentProfileDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg">
         {open && (
           <AgentProfileForm
             mode="create"
@@ -213,7 +213,7 @@ function EditAgentProfileDialog({
 }) {
   return (
     <Dialog open={profile !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg">
         {profile && (
           <AgentProfileForm
             key={profile.id}
