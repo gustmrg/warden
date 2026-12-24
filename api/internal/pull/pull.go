@@ -10,11 +10,11 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"golang.org/x/sync/errgroup"
 
 	"warden/api/internal/crypto"
 	"warden/api/internal/githubapp"
@@ -24,6 +24,9 @@ import (
 	"warden/api/internal/store/sqlc"
 )
 
+// unknownSHA stands for a HEAD that git could not report, for example in an empty repository.
+const unknownSHA = "unknown"
+
 type CollectResult struct {
 	OK        bool
 	ProjectID uuid.UUID
@@ -32,12 +35,22 @@ type CollectResult struct {
 	Error     string
 }
 
+type scan struct {
+	repoURL    string
+	commitSHA  string
+	snapshotID uuid.UUID
+}
+
 type Service struct {
 	store       *store.Store
 	ingest      *ingest.Service
 	secrets     *crypto.SecretBox
 	githubApps  *githubapp.Client
 	githubToken string
+
+	// Kept in memory on purpose: a restart, and so a Trivy upgrade, scans every repository again.
+	lastScansMu sync.Mutex
+	lastScans   map[uuid.UUID]scan
 
 	// Optional test hooks to stub external git/trivy binaries.
 	HeadResolver       func(ctx context.Context, repoURL, token string) (string, error)
@@ -51,6 +64,7 @@ func NewService(st *store.Store, ing *ingest.Service, secrets *crypto.SecretBox,
 		secrets:     secrets,
 		githubApps:  githubApps,
 		githubToken: githubToken,
+		lastScans:   make(map[uuid.UUID]scan),
 	}
 }
 
@@ -230,7 +244,7 @@ func (s *Service) resolveHeadSHA(ctx context.Context, repoURL, token string) (st
 	if sha, _, ok := strings.Cut(line, "\t"); ok && strings.TrimSpace(sha) != "" {
 		return strings.TrimSpace(sha), nil
 	}
-	return "unknown", nil
+	return unknownSHA, nil
 }
 
 func (s *Service) generateInventory(ctx context.Context, repoURL, token string) (sbom.TrivyReport, error) {
@@ -277,7 +291,28 @@ func (s *Service) generateInventory(ctx context.Context, repoURL, token string) 
 	return report, nil
 }
 
+// unchangedSince reports the snapshot from the last scan when the repository is still at the
+// same commit and no other inventory (such as a push ingest) has replaced that snapshot.
+func (s *Service) unchangedSince(ctx context.Context, projectID uuid.UUID, repoURL, commitSHA string) (uuid.UUID, bool) {
+	s.lastScansMu.Lock()
+	last, ok := s.lastScans[projectID]
+	s.lastScansMu.Unlock()
+	if !ok || last.repoURL != repoURL || last.commitSHA != commitSHA || commitSHA == unknownSHA {
+		return uuid.Nil, false
+	}
+	latest, err := s.store.Queries.GetLatestSnapshotByProject(ctx, projectID)
+	if err != nil || latest.ID != last.snapshotID {
+		return uuid.Nil, false
+	}
+	return latest.ID, true
+}
+
+// CollectProject always scans the repository, even when its HEAD has not moved.
 func (s *Service) CollectProject(ctx context.Context, proj sqlc.Project) CollectResult {
+	return s.collectProject(ctx, proj, false)
+}
+
+func (s *Service) collectProject(ctx context.Context, proj sqlc.Project, skipUnchanged bool) CollectResult {
 	fail := func(msg string) CollectResult {
 		if len(msg) > 500 {
 			msg = msg[:500]
@@ -296,28 +331,25 @@ func (s *Service) CollectProject(ctx context.Context, proj sqlc.Project) Collect
 		return fail(err.Error())
 	}
 
-	var (
-		commitSHA string
-		report    sbom.TrivyReport
-	)
-	g, gctx := errgroup.WithContext(ctx)
-	g.Go(func() error {
-		sha, err := s.headSHA(gctx, repoURL, token)
-		if err != nil {
-			return err
+	// HEAD is resolved before the scan so a push in between makes the next cycle scan again.
+	commitSHA, err := s.headSHA(ctx, repoURL, token)
+	if err != nil {
+		return fail(formatPullError(err.Error(), githubTokenForURL(repoURL, token) != ""))
+	}
+	if skipUnchanged {
+		if snapshotID, ok := s.unchangedSince(ctx, proj.ID, repoURL, commitSHA); ok {
+			s.recordPullResult(ctx, proj.ID, nil)
+			return CollectResult{
+				OK:        true,
+				ProjectID: proj.ID,
+				CommitSHA: commitSHA,
+				Result:    ingest.StoreResult{Deduplicated: true, SnapshotID: snapshotID, ProjectID: &proj.ID},
+			}
 		}
-		commitSHA = sha
-		return nil
-	})
-	g.Go(func() error {
-		rep, err := s.inventory(gctx, repoURL, token)
-		if err != nil {
-			return err
-		}
-		report = rep
-		return nil
-	})
-	if err := g.Wait(); err != nil {
+	}
+
+	report, err := s.inventory(ctx, repoURL, token)
+	if err != nil {
 		return fail(formatPullError(err.Error(), githubTokenForURL(repoURL, token) != ""))
 	}
 
@@ -326,6 +358,10 @@ func (s *Service) CollectProject(ctx context.Context, proj sqlc.Project) Collect
 	if err != nil {
 		return fail(err.Error())
 	}
+
+	s.lastScansMu.Lock()
+	s.lastScans[proj.ID] = scan{repoURL: repoURL, commitSHA: commitSHA, snapshotID: res.SnapshotID}
+	s.lastScansMu.Unlock()
 
 	s.recordPullResult(ctx, proj.ID, nil)
 	return CollectResult{
@@ -346,7 +382,7 @@ func (s *Service) CollectPullProjects(ctx context.Context) ([]CollectResult, err
 		if ctx.Err() != nil {
 			return results, ctx.Err()
 		}
-		results = append(results, s.CollectProject(ctx, p))
+		results = append(results, s.collectProject(ctx, p, true))
 	}
 	return results, nil
 }

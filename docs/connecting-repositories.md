@@ -44,6 +44,8 @@ The collection mode can be changed later under **Project → Settings**. A proje
 
 On each collection, Warden runs `git ls-remote` to record the current commit of the default branch, then runs `trivy repo` (a temporary clone, discarded afterwards) and ingests the result.
 
+Scheduled cycles skip the scan when the repository is still at the commit scanned last. Its saved inventory is re-evaluated as usual. **Collect now** always scans, and so does the first cycle after a restart.
+
 ### Private GitHub repositories
 
 Pull mode supports reusable GitHub credentials stored encrypted in Warden (recommended when monitoring multiple GitHub organizations), with the global `GITHUB_TOKEN` environment variable as a server-wide fallback. A credential is either a fine-grained personal access token (steps below) or a [GitHub App](#using-a-github-app).
