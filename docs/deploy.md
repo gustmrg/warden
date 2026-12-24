@@ -59,7 +59,9 @@ Edit `.env`:
 | `GITHUB_TOKEN` | No | Default read-only token for pull mode on private GitHub repositories when a project has no reusable Git credential assigned. See [connecting-repositories.md](connecting-repositories.md#pull-mode). |
 | `WARDEN_WORKER_TOKEN` | For remediation & ZAP worker | Bearer token used by a host-side `warden worker` process to claim and report automated agent PR jobs and OWASP ZAP scans (optional if using an admin personal API token with `write` scope). |
 | `SECURITY_SCAN_ALLOW_PRIVATE_TARGETS` | No | Set to `true` only if passive HTTP/TLS audits need to reach private network or tailnet targets. Defaults to `false` to block private, loopback, and cloud metadata IPs. |
-| `ENCRYPTION_KEY` | For alerts and Git credentials | AES-256 key (32 bytes, base64) that encrypts alert channel webhooks and reusable Git credentials in the database. Required before adding channels on **Alerts → Channels** or credentials on **Integrations → Git credentials**. Generate with `openssl rand -base64 32` and back it up: changing or losing it makes saved secrets unreadable. |
+| `INTEGRATION_ALLOWED_HOSTS` | No | Comma-separated hostnames, IPs, or `*.domain` patterns explicitly approved for external integration connections on private/internal networks (for example `gitlab.internal.corp,*.corp.local`). Unlisted private hosts are blocked for SSRF defense. |
+| `INTEGRATION_CA_CERT_FILE` | No | Path, inside the `api` container, to a PEM CA certificate bundle trusted in addition to the system store when validating TLS on internal integration hosts. You must mount the file yourself. See [Internal CA certificate](#internal-ca-certificate-optional). |
+| `ENCRYPTION_KEY` | For alerts, Git credentials, and connections | AES-256 key (32 bytes, base64) that encrypts alert channel webhooks, reusable Git credentials, and external integration connections in the database. Required before adding channels on **Alerts → Channels** or credentials/connections on **Integrations**. Generate with `openssl rand -base64 32` and back it up: changing or losing it makes saved secrets unreadable. |
 | `NVD_API_KEY` | No | Raises the NVD rate limit used when OSV has no CVSS score. |
 | `AUTH_DEV_LOGIN` | Never here | Email-only sign-in for local development. Leave it unset on a server. Warden refuses to start with it when `PUBLIC_WEB_URL` is not a localhost address. |
 
@@ -73,6 +75,31 @@ Leave optional variables commented out rather than empty. An empty value fails v
 4. If the OAuth consent screen is in testing mode, add the people who will sign in as test users.
 
 After the first start, sign in with the admin account (`BOOTSTRAP_ADMIN_EMAIL`, or simply the first account), then invite everyone else under **Members**.
+
+### Internal CA certificate (optional)
+
+`INTEGRATION_CA_CERT_FILE` is read inside the `api` container, and `compose.prod.yml` does not mount any certificate there. Warden exits at startup if it cannot read the file.
+
+Create `compose.ca.yml` next to `compose.prod.yml` to mount the certificate read-only:
+
+```yaml
+services:
+  api:
+    volumes:
+      - /etc/ssl/corp-ca.pem:/etc/warden/corp-ca.pem:ro
+```
+
+Set the container path in `.env`:
+
+```bash
+INTEGRATION_CA_CERT_FILE=/etc/warden/corp-ca.pem
+```
+
+The container runs as a non-root user (UID 1000), so that user must be able to read the file. Pass both files in every `up` command in this guide, or the container is recreated without the mount:
+
+```bash
+docker compose -f compose.prod.yml -f compose.ca.yml up -d
+```
 
 ## 2. Start
 

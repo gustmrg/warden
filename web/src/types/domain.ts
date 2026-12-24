@@ -77,6 +77,35 @@ export interface AgentProfile {
   updatedAt: string
 }
 
+export type IntegrationProvider = 'jira' | 'linear' | 'gitlab'
+export type IntegrationAuthKind = 'api_key' | 'basic_token' | 'oauth2'
+export type IntegrationStatus = 'active' | 'error' | 'revoked'
+
+export interface IntegrationConnection {
+  id: string
+  provider: IntegrationProvider
+  authKind: IntegrationAuthKind
+  name: string
+  baseUrl: string
+  tokenHint: string
+  config: Record<string, unknown>
+  writeEnabled: boolean
+  status: IntegrationStatus
+  lastTestedAt?: string | null
+  lastSyncedAt?: string | null
+  lastError?: string | null
+  revokedAt?: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface IntegrationTestResult {
+  ok: boolean
+  identity?: string
+  error?: string
+  connection: IntegrationConnection
+}
+
 export type RemediationScopeType = 'finding' | 'package' | 'project'
 export type RemediationStatus =
   | 'queued'
