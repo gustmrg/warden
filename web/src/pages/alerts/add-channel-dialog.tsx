@@ -36,7 +36,7 @@ export function AddChannelDialog({ open, onOpenChange, ...rest }: AddChannelDial
 
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : close(false))}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg">
         {open &&
           (channel ? (
             <RouteStep
