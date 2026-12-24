@@ -74,6 +74,24 @@ failures where applicable. Report verification gaps and unsupported behavior.
   fixes and recordings for motion or timing. Attach evidence to the PR without
   committing review-only assets.
 
+### Compute limits
+
+Agents share one laptop with 8 GB of RAM. Every check still runs; these rules
+avoid running the same one twice or too many at once.
+
+- While iterating, test only the packages you changed
+  (`go test ./internal/<package>`). Run the full gates once, before pushing.
+- `go test ./...` with `TEST_POSTGRES_URL` set includes the unit tests, so do
+  not also run it without. Use `-count=1` only to investigate a flaky test.
+- With several worktrees, run full gates or builds in at most two at a time and
+  pass `-p 4` to `go test`. Coordinating agents put this limit in each brief.
+- Share one PostgreSQL container between worktrees: every integration test
+  creates its own database. Stop it when the work ends if you started it.
+- Check free disk space (`df -h`) before starting Docker or adding worktrees.
+  Below 15 GB, tell the user instead of continuing: Docker Desktop stops when
+  the disk fills up. Remove your own worktrees once their branch is pushed and
+  they have no uncommitted files.
+
 ## Quality gates
 
 Before opening a PR, run the checks for every area you changed:
