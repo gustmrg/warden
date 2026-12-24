@@ -16,12 +16,14 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Decides whether a pull request touches anything the image is built from.
-  # Skipped outside pull requests, where the image is always verified.
+  # Decides which jobs a pull request needs.
+  # Skipped outside pull requests, where every job always runs.
   changes:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     outputs:
+      api: ${{ steps.diff.outputs.api }}
+      web: ${{ steps.diff.outputs.web }}
       docker: ${{ steps.diff.outputs.docker }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -32,14 +34,18 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          if git diff --name-only "$BASE...$HEAD" | grep -qE '^(Dockerfile|\.dockerignore|api/|web/|\.github/workflows/verify\.yml)'; then
-            echo "docker=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "docker=false" >> "$GITHUB_OUTPUT"
-          fi
+          FILES="$(git diff --name-only "$BASE...$HEAD")"
+          changed() {
+            if grep -qE "$2" <<<"$FILES"; then echo "$1=true"; else echo "$1=false"; fi | tee -a "$GITHUB_OUTPUT"
+          }
+          changed api '^(api/|\.github/workflows/verify\.yml$)'
+          changed web '^(web/|\.github/workflows/verify\.yml$)'
+          changed docker '^(Dockerfile$|\.dockerignore$|api/|web/|\.github/workflows/verify\.yml$)'
 
   # Runs Go vet, unit tests, PostgreSQL integration tests, and static build.
   api:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result == 'skipped' || needs.changes.outputs.api == 'true') }}
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -83,6 +89,8 @@ jobs:
 
   # Runs frontend lint, TypeScript typecheck, and Vite production build.
   web:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result == 'skipped' || needs.changes.outputs.web == 'true') }}
     runs-on: ubuntu-latest
     defaults:
       run:
