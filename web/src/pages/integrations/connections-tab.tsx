@@ -451,11 +451,6 @@ function AddConnectionDialog({
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-3.5">
-          {error && (
-            <div className="rounded-md border border-danger-border bg-danger-soft px-3 py-2 text-[12.5px] text-danger-text">
-              {error}
-            </div>
-          )}
           <Field label="Provider" htmlFor="conn-provider">
             <FilterSelect
               id="conn-provider"
@@ -494,6 +489,11 @@ function AddConnectionDialog({
             </Muted>
           </Field>
           <CredentialFields provider={provider} idPrefix="conn" value={credentials} onChange={setCredentials} />
+          {error && (
+            <div className="rounded-md border border-danger-border bg-danger-soft px-3 py-2 text-[12.5px] text-danger-text">
+              {error}
+            </div>
+          )}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={handleClose} disabled={saving}>
               Cancel
@@ -616,11 +616,6 @@ function EditConnectionDialog({
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-3.5">
-          {error && (
-            <div className="rounded-md border border-danger-border bg-danger-soft px-3 py-2 text-[12.5px] text-danger-text">
-              {error}
-            </div>
-          )}
           <Field label="Connection name" htmlFor="edit-conn-name">
             <Input
               id="edit-conn-name"
@@ -735,6 +730,11 @@ function EditConnectionDialog({
               </span>
             </span>
           </label>
+          {error && (
+            <div className="rounded-md border border-danger-border bg-danger-soft px-3 py-2 text-[12.5px] text-danger-text">
+              {error}
+            </div>
+          )}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
               Cancel
@@ -799,11 +799,6 @@ function RotateCredentialDialog({
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-3.5">
-          {error && (
-            <div className="rounded-md border border-danger-border bg-danger-soft px-3 py-2 text-[12.5px] text-danger-text">
-              {error}
-            </div>
-          )}
           <CredentialFields
             provider={connection.provider}
             idPrefix="rot"
@@ -811,6 +806,11 @@ function RotateCredentialDialog({
             onChange={setCredentials}
             replacing
           />
+          {error && (
+            <div className="rounded-md border border-danger-border bg-danger-soft px-3 py-2 text-[12.5px] text-danger-text">
+              {error}
+            </div>
+          )}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
               Cancel
