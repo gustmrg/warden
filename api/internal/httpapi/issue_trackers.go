@@ -61,7 +61,47 @@ func parseTrackerConfig(provider sqlc.IntegrationProvider, raw []byte) (trackerC
 	if cfg.ExtraFilter != "" && provider != sqlc.IntegrationProviderJira {
 		return trackerConnectionConfig{}, errors.New("extraFilter is only supported for Jira Cloud")
 	}
+	if !isBalancedJQL(cfg.ExtraFilter) {
+		return trackerConnectionConfig{}, errors.New("the JQL filter has unbalanced parentheses or quotes")
+	}
 	return cfg, nil
+}
+
+// isBalancedJQL reports whether a filter stays inside the parentheses it is wrapped in. Otherwise
+// "a = 1) OR (b = 2" would add an OR branch that skips the project and text conditions.
+func isBalancedJQL(filter string) bool {
+	depth := 0
+	var quote rune
+	escaped := false
+	for _, r := range filter {
+		switch {
+		case escaped:
+			escaped = false
+		case r == '\\':
+			escaped = true
+		case quote != 0:
+			if r == quote {
+				quote = 0
+			}
+		case r == '"' || r == '\'':
+			quote = r
+		case r == '(':
+			depth++
+		case r == ')':
+			depth--
+			if depth < 0 {
+				return false
+			}
+		}
+	}
+	return depth == 0 && quote == 0 && !escaped
+}
+
+// allows is the access check for issues returned by a provider. The search query also restricts
+// containers, but it includes a filter written by an administrator and cannot be relied on alone.
+func (c trackerConnectionConfig) allows(issue issuetracker.ExternalIssue) bool {
+	return len(c.AllowedContainers) == 0 ||
+		slices.Contains(c.AllowedContainers, strings.ToUpper(strings.TrimSpace(issue.ContainerKey)))
 }
 
 type externalIssueDTO struct {
@@ -118,7 +158,7 @@ func (s *Server) openIssueTracker(
 	cfg, err := parseTrackerConfig(conn.Provider, conn.ConfigJson)
 	if err != nil {
 		s.logger.Warn("invalid issue tracker config", "connectionId", conn.ID, "error", err)
-		writeError(w, http.StatusConflict, "This connection's allowed projects or teams are misconfigured; an administrator must edit and save the connection before it can be queried")
+		writeError(w, http.StatusConflict, "This connection's allowed projects or teams, or its JQL filter, are misconfigured; an administrator must edit and save the connection before it can be queried")
 		return sqlc.IntegrationConnection{}, trackerConnectionConfig{}, nil, false
 	}
 	if s.secrets == nil || !s.secrets.Configured() {
@@ -266,7 +306,12 @@ func (s *Server) handleSearchIntegrationIssues(w http.ResponseWriter, r *http.Re
 
 	dtos := make([]externalIssueDTO, 0, len(issues))
 	for _, iss := range issues {
-		dtos = append(dtos, externalIssueDTO{ConnectionID: conn.ID, Provider: conn.Provider, ExternalIssue: iss})
+		if cfg.allows(iss) {
+			dtos = append(dtos, externalIssueDTO{ConnectionID: conn.ID, Provider: conn.Provider, ExternalIssue: iss})
+		}
+	}
+	if dropped := len(issues) - len(dtos); dropped > 0 {
+		s.logger.Warn("dropped issues outside the allowed scope", "connectionId", conn.ID, "count", dropped)
 	}
 
 	now := time.Now().UTC()
@@ -307,7 +352,7 @@ func (s *Server) handleLookupIntegrationIssue(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	if len(cfg.AllowedContainers) > 0 && !slices.Contains(cfg.AllowedContainers, strings.ToUpper(strings.TrimSpace(issue.ContainerKey))) {
+	if !cfg.allows(issue) {
 		writeError(w, http.StatusForbidden, "Issue belongs to a project or team outside this connection's allowed scope")
 		return
 	}
