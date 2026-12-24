@@ -35,7 +35,15 @@ Write code, comments, commits, PRs, and new docs in English.
 - For database changes, add a new sequential migration in
   `api/internal/store/migrations/` (never edit a shipped migration), update SQL
   queries in `api/internal/store/queries/`, and run `sqlc generate` in `api/`.
-  Never hand-edit generated files in `api/internal/store/sqlc/`.
+  Never hand-edit generated files in `api/internal/store/sqlc/`. Use the release
+  binary of the version named in the generated file headers; never build `sqlc`
+  with `go install` or `go run`:
+
+  ```sh
+  # macOS arm64; other platforms use linux_amd64, linux_arm64, or darwin_amd64
+  curl -fsSL https://github.com/sqlc-dev/sqlc/releases/download/v1.31.1/sqlc_1.31.1_darwin_arm64.tar.gz \
+    | tar -xz -C "$(go env GOPATH)/bin" sqlc
+  ```
 - **Security and privacy boundaries:**
   - Never send packages matching a project's `private_package_patterns` to
     external vulnerability APIs.
