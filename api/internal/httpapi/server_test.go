@@ -687,14 +687,17 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 	// Pull project access validation on create/update and pull error persistence
 	headErr := errors.New("fatal: could not read Username for 'https://github.com': terminal prompts disabled")
 	headCalls := 0
+	headSHA := "deadbeef1234567890"
 	pullSvc.HeadResolver = func(_ context.Context, _ string, _ string) (string, error) {
 		headCalls++
 		if headErr != nil {
 			return "", headErr
 		}
-		return "deadbeef1234567890", nil
+		return headSHA, nil
 	}
+	scans := 0
 	pullSvc.InventoryGenerator = func(_ context.Context, _ string, _ string) (sbom.TrivyReport, error) {
+		scans++
 		return sbom.TrivyReport{}, nil
 	}
 
@@ -813,6 +816,47 @@ func TestHTTPAPIWithPostgres(t *testing.T) {
 	if updatedPull.Project.LastPullError != nil {
 		t.Fatalf("expected lastPullError to be cleared after valid repoRef update, got %q", *updatedPull.Project.LastPullError)
 	}
+
+	// Scheduled collection scans a repository again only when something changed since the last scan
+	pullProjectID := uuid.MustParse(createdPull.Project.ID)
+	pullProject, err := st.Queries.GetProjectByID(ctx, pullProjectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectScheduledScan := func(step string, want bool) {
+		t.Helper()
+		before := scans
+		results, err := pullSvc.CollectPullProjects(ctx)
+		if err != nil || len(results) != 1 || !results[0].OK || results[0].CommitSHA != headSHA {
+			t.Fatalf("%s: unexpected scheduled collection: %+v %v", step, results, err)
+		}
+		if scanned := scans > before; scanned != want {
+			t.Fatalf("%s: scanned = %v, want %v", step, scanned, want)
+		}
+		if !want && !results[0].Result.Deduplicated {
+			t.Fatalf("%s: a skipped scan must be reported as deduplicated so the project is still re-evaluated", step)
+		}
+	}
+	expectScheduledScan("first cycle", true)
+	expectScheduledScan("same commit", false)
+	headSHA = "feedface1234567890"
+	expectScheduledScan("new commit", true)
+	expectScheduledScan("same new commit", false)
+
+	scansBefore := scans
+	if res := pullSvc.CollectProject(ctx, pullProject); !res.OK || scans != scansBefore+1 {
+		t.Fatalf("expected a manual collection to always scan, got %+v after %d scans", res, scans-scansBefore)
+	}
+
+	if _, err := ingestSvc.StoreInventory(ctx, pullProjectID, pullProject.OrganizationID, []sbom.Component{
+		{PURL: "pkg:npm/pushed@1.0.0", Ecosystem: "npm", Name: "pushed", Version: "1.0.0", ManifestPath: "package-lock.json"},
+	}, "pushed", sbom.FormatTrivyJSON); err != nil {
+		t.Fatal(err)
+	}
+	expectScheduledScan("snapshot replaced by another ingest", true)
+	headSHA = "unknown"
+	expectScheduledScan("unknown HEAD", true)
+	expectScheduledScan("unknown HEAD again", true)
 
 	// Switching to push clears pull status
 	patchPushReq, _ := http.NewRequest(
