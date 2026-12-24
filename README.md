@@ -112,7 +112,7 @@ Open `http://localhost:3001` and sign in with any email under **Dev login**. The
 
 ### Prerequisites
 
-- **Go** (1.26+) — and optionally [`sqlc`](https://sqlc.dev/) when editing SQL queries
+- **Go** (1.26+) — and optionally [`sqlc`](https://github.com/sqlc-dev/sqlc/releases/tag/v1.31.1) v1.31.1 when editing SQL queries. Download the release binary; `go install` compiles the PostgreSQL parser and takes minutes
 - **Node.js** (LTS / v22+) and **pnpm** (for the `web/` dashboard)
 - **Docker** and **Docker Compose**
 - *(Optional)* **[Trivy](https://trivy.dev/)** to generate SBOMs locally
