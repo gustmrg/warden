@@ -76,7 +76,8 @@ jobs:
       - name: Test (unit + Postgres integration)
         env:
           TEST_POSTGRES_URL: postgresql://warden:warden@127.0.0.1:5432/postgres
-        run: go test -v ./...
+        # -count=1: reuse compiled packages from the cache, never test results.
+        run: go test -count=1 -v ./...
       - name: Build binary
         run: go build -ldflags="-s -w" -o /tmp/warden ./cmd/warden
 
