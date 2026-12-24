@@ -31,6 +31,28 @@ import (
 	"warden/api/internal/store/sqlc"
 )
 
+func TestParseTrackerConfigExtraFilter(t *testing.T) {
+	for filter, valid := range map[string]bool{
+		`statusCategory != Done`:                          true,
+		`(labels = a OR labels = b) AND component in (c)`: true,
+		`summary ~ "smile :)" AND text ~ 'or :('`:         true,
+		`summary ~ "say \"hi\" :)"`:                       true,
+		`summary ~ "it's (ok)"`:                           true,
+		`labels = a) OR (project = SEC`:                   false,
+		`labels = a) OR project = SEC`:                    false,
+		`(labels = a`:                                     false,
+		`labels = "a`:                                     false,
+		`labels = 'a`:                                     false,
+		`labels = a\' ) OR (project = SEC AND b = c\'`:    false,
+		`summary ~ "a\\") OR (project = SEC AND b = "c"`:  false,
+	} {
+		raw, _ := json.Marshal(map[string]string{"extraFilter": filter})
+		if _, err := parseTrackerConfig(sqlc.IntegrationProviderJira, raw); (err == nil) != valid {
+			t.Errorf("filter %q: error = %v, want valid = %t", filter, err, valid)
+		}
+	}
+}
+
 func TestIssueTrackersHTTPAPIWithPostgres(t *testing.T) {
 	adminURL := os.Getenv("TEST_POSTGRES_URL")
 	if adminURL == "" {
@@ -107,6 +129,10 @@ func TestIssueTrackersHTTPAPIWithPostgres(t *testing.T) {
 			}
 			if strings.Contains(string(raw), "deny-me") {
 				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			if strings.Contains(string(raw), "out-of-scope") {
+				_, _ = w.Write([]byte(`{"issues":[{"id":"200","key":"SECRET-1","fields":{"summary":"Out of scope","project":{"key":"SECRET"}}},{"id":"300","key":"NOPROJ-1","fields":{"summary":"No project returned"}},{"id":"100","key":"ASZ-42","fields":{"summary":"Fix lodash in billing","project":{"key":"ASZ"}}}]}`))
 				return
 			}
 			_, _ = w.Write([]byte(`{"issues":[{"id":"100","key":"ASZ-42","fields":{"summary":"Fix lodash in billing","status":{"name":"To Do","statusCategory":{"key":"new"}},"assignee":null,"project":{"key":"ASZ","name":"Saude"},"updated":"2026-12-22T10:00:00.000+0000"}}]}`))
@@ -298,6 +324,7 @@ func TestIssueTrackersHTTPAPIWithPostgres(t *testing.T) {
 			{"jira", `{"allowedProjects":["SEC"]}`},
 			{"jira", `{"allowedContainers":["ASZ"],"allowedcontainers":[]}`},
 			{"jira", `{"extraFilter":["project = SEC"]}`},
+			{"jira", `{"extraFilter":"labels = a) OR (project = SEC"}`},
 			{"linear", `{"allowedContainers":"SEC"}`},
 			{"linear", `{"extraFilter":"statusCategory != Done"}`},
 		} {
@@ -356,6 +383,18 @@ func TestIssueTrackersHTTPAPIWithPostgres(t *testing.T) {
 	t.Run("lookup refuses an issue without a project when an allowlist is set", func(t *testing.T) {
 		if code, body := do(maintA, "GET", jiraPath+"/issues/lookup?ref=NOPROJ-1", "", nil); code != http.StatusForbidden {
 			t.Fatalf("lookup = %d (%s), want 403", code, body)
+		}
+	})
+
+	t.Run("search drops issues outside the allowlist", func(t *testing.T) {
+		var resp struct {
+			Issues []externalIssueDTO `json:"issues"`
+		}
+		if code, body := do(maintA, "GET", jiraPath+"/issues?q=out-of-scope", "", &resp); code != http.StatusOK {
+			t.Fatalf("search = %d (%s)", code, body)
+		}
+		if len(resp.Issues) != 1 || resp.Issues[0].Key != "ASZ-42" {
+			t.Fatalf("issues = %+v, want only ASZ-42", resp.Issues)
 		}
 	})
 
