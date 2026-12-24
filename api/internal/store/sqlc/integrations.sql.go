@@ -524,15 +524,17 @@ func (q *Queries) RevokeIntegrationConnection(ctx context.Context, arg RevokeInt
 const rotateIntegrationConnectionCredentials = `-- name: RotateIntegrationConnectionCredentials :one
 UPDATE integration_connection
 SET
-    auth_kind = $3,
-    credentials_encrypted = $4,
-    token_hint = $5,
+    auth_kind = $1,
+    credentials_encrypted = $2,
+    token_hint = $3,
     status = 'active',
     last_tested_at = NULL,
     last_error = NULL,
     revoked_at = NULL,
     updated_at = now()
-WHERE id = $1 AND organization_id = $2
+WHERE id = $4
+  AND organization_id = $5
+  AND credentials_encrypted = $6
 RETURNING
     id,
     organization_id,
@@ -553,11 +555,12 @@ RETURNING
 `
 
 type RotateIntegrationConnectionCredentialsParams struct {
-	ID                   uuid.UUID           `json:"id"`
-	OrganizationID       uuid.UUID           `json:"organization_id"`
-	AuthKind             IntegrationAuthKind `json:"auth_kind"`
-	CredentialsEncrypted string              `json:"credentials_encrypted"`
-	TokenHint            string              `json:"token_hint"`
+	AuthKind                     IntegrationAuthKind `json:"auth_kind"`
+	CredentialsEncrypted         string              `json:"credentials_encrypted"`
+	TokenHint                    string              `json:"token_hint"`
+	ID                           uuid.UUID           `json:"id"`
+	OrganizationID               uuid.UUID           `json:"organization_id"`
+	PreviousCredentialsEncrypted string              `json:"previous_credentials_encrypted"`
 }
 
 type RotateIntegrationConnectionCredentialsRow struct {
@@ -579,13 +582,15 @@ type RotateIntegrationConnectionCredentialsRow struct {
 	UpdatedAt      time.Time           `json:"updated_at"`
 }
 
+// Matching the ciphertext that was read keeps a credential meant for one host from landing on another.
 func (q *Queries) RotateIntegrationConnectionCredentials(ctx context.Context, arg RotateIntegrationConnectionCredentialsParams) (RotateIntegrationConnectionCredentialsRow, error) {
 	row := q.db.QueryRow(ctx, rotateIntegrationConnectionCredentials,
-		arg.ID,
-		arg.OrganizationID,
 		arg.AuthKind,
 		arg.CredentialsEncrypted,
 		arg.TokenHint,
+		arg.ID,
+		arg.OrganizationID,
+		arg.PreviousCredentialsEncrypted,
 	)
 	var i RotateIntegrationConnectionCredentialsRow
 	err := row.Scan(
@@ -612,12 +617,14 @@ func (q *Queries) RotateIntegrationConnectionCredentials(ctx context.Context, ar
 const updateIntegrationConnection = `-- name: UpdateIntegrationConnection :one
 UPDATE integration_connection
 SET
-    name = $3,
-    base_url = $4,
-    config_json = $5,
-    write_enabled = $6,
+    name = $1,
+    base_url = $2,
+    config_json = $3,
+    write_enabled = $4,
     updated_at = now()
-WHERE id = $1 AND organization_id = $2
+WHERE id = $5
+  AND organization_id = $6
+  AND credentials_encrypted = $7
 RETURNING
     id,
     organization_id,
@@ -638,12 +645,13 @@ RETURNING
 `
 
 type UpdateIntegrationConnectionParams struct {
-	ID             uuid.UUID `json:"id"`
-	OrganizationID uuid.UUID `json:"organization_id"`
-	Name           string    `json:"name"`
-	BaseUrl        string    `json:"base_url"`
-	ConfigJson     []byte    `json:"config_json"`
-	WriteEnabled   bool      `json:"write_enabled"`
+	Name                 string    `json:"name"`
+	BaseUrl              string    `json:"base_url"`
+	ConfigJson           []byte    `json:"config_json"`
+	WriteEnabled         bool      `json:"write_enabled"`
+	ID                   uuid.UUID `json:"id"`
+	OrganizationID       uuid.UUID `json:"organization_id"`
+	CredentialsEncrypted string    `json:"credentials_encrypted"`
 }
 
 type UpdateIntegrationConnectionRow struct {
@@ -665,14 +673,16 @@ type UpdateIntegrationConnectionRow struct {
 	UpdatedAt      time.Time           `json:"updated_at"`
 }
 
+// Matching the ciphertext that was read keeps a stale update from pairing a new credential with an old host.
 func (q *Queries) UpdateIntegrationConnection(ctx context.Context, arg UpdateIntegrationConnectionParams) (UpdateIntegrationConnectionRow, error) {
 	row := q.db.QueryRow(ctx, updateIntegrationConnection,
-		arg.ID,
-		arg.OrganizationID,
 		arg.Name,
 		arg.BaseUrl,
 		arg.ConfigJson,
 		arg.WriteEnabled,
+		arg.ID,
+		arg.OrganizationID,
+		arg.CredentialsEncrypted,
 	)
 	var i UpdateIntegrationConnectionRow
 	err := row.Scan(
