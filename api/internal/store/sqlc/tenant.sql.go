@@ -72,6 +72,27 @@ func (q *Queries) GetFirstClientGroup(ctx context.Context) (ClientGroup, error) 
 	return i, err
 }
 
+const getFirstClientGroupByOrg = `-- name: GetFirstClientGroupByOrg :one
+SELECT id, organization_id, name, sla_days_override_json, created_at
+FROM client_group
+WHERE organization_id = $1
+ORDER BY created_at ASC
+LIMIT 1
+`
+
+func (q *Queries) GetFirstClientGroupByOrg(ctx context.Context, organizationID uuid.UUID) (ClientGroup, error) {
+	row := q.db.QueryRow(ctx, getFirstClientGroupByOrg, organizationID)
+	var i ClientGroup
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Name,
+		&i.SlaDaysOverrideJson,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getFirstOrganization = `-- name: GetFirstOrganization :one
 SELECT id, name, default_sla_days_json, created_at
 FROM organization

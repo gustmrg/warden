@@ -135,14 +135,14 @@ func (s *Server) handleListGitCredentials(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusForbidden, "No permission to list Git credentials")
 		return
 	}
-	tenant, err := s.store.EnsureDefaultTenant(ctx)
+	orgID, err := s.resolveOrganizationID(ctx)
 	if err != nil {
-		s.logger.Error("ensure default tenant", "error", err)
+		s.logger.Error("resolve organization", "error", err)
 		writeError(w, http.StatusInternalServerError, "Failed to list credentials")
 		return
 	}
 
-	rows, err := s.store.Queries.ListGitCredentialsByOrg(ctx, tenant.Organization.ID)
+	rows, err := s.store.Queries.ListGitCredentialsByOrg(ctx, orgID)
 	if err != nil {
 		s.logger.Error("list git credentials", "error", err)
 		writeError(w, http.StatusInternalServerError, "Failed to list credentials")
@@ -263,13 +263,13 @@ func (s *Server) handleCreateGitCredential(w http.ResponseWriter, r *http.Reques
 	params.TokenEncrypted = encrypted
 
 	ctx := r.Context()
-	tenant, err := s.store.EnsureDefaultTenant(ctx)
+	orgID, err := s.resolveOrganizationID(ctx)
 	if err != nil {
-		s.logger.Error("ensure default tenant", "error", err)
+		s.logger.Error("resolve organization", "error", err)
 		writeError(w, http.StatusInternalServerError, "Failed to create credential")
 		return
 	}
-	params.OrganizationID = tenant.Organization.ID
+	params.OrganizationID = orgID
 
 	created, err := s.store.Queries.CreateGitCredential(ctx, params)
 	if err != nil {
@@ -307,7 +307,16 @@ func (s *Server) handleUpdateGitCredential(w http.ResponseWriter, r *http.Reques
 	}
 
 	ctx := r.Context()
-	current, err := s.store.Queries.GetGitCredentialByID(ctx, id)
+	orgID, err := s.resolveOrganizationID(ctx)
+	if err != nil {
+		s.logger.Error("resolve organization", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to update credential")
+		return
+	}
+	current, err := s.store.Queries.GetGitCredentialByIDAndOrg(ctx, sqlc.GetGitCredentialByIDAndOrgParams{
+		ID:             id,
+		OrganizationID: orgID,
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "Credential not found")
 		return
@@ -454,6 +463,23 @@ func (s *Server) handleDeleteGitCredential(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	ctx := r.Context()
+	orgID, err := s.resolveOrganizationID(ctx)
+	if err != nil {
+		s.logger.Error("resolve organization", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to delete credential")
+		return
+	}
+	if _, err := s.store.Queries.GetGitCredentialByIDAndOrg(ctx, sqlc.GetGitCredentialByIDAndOrgParams{
+		ID:             id,
+		OrganizationID: orgID,
+	}); errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "Credential not found")
+		return
+	} else if err != nil {
+		s.logger.Error("get git credential", "error", err)
+		writeError(w, http.StatusInternalServerError, "Failed to delete credential")
+		return
+	}
 
 	count, err := s.store.Queries.CountProjectsUsingGitCredential(ctx, &id)
 	if err != nil {

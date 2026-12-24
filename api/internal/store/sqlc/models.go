@@ -270,6 +270,135 @@ func (ns NullGitCredentialKind) Value() (driver.Value, error) {
 	return string(ns.GitCredentialKind), nil
 }
 
+type IntegrationAuthKind string
+
+const (
+	IntegrationAuthKindApiKey     IntegrationAuthKind = "api_key"
+	IntegrationAuthKindBasicToken IntegrationAuthKind = "basic_token"
+	IntegrationAuthKindOauth2     IntegrationAuthKind = "oauth2"
+)
+
+func (e *IntegrationAuthKind) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = IntegrationAuthKind(s)
+	case string:
+		*e = IntegrationAuthKind(s)
+	default:
+		return fmt.Errorf("unsupported scan type for IntegrationAuthKind: %T", src)
+	}
+	return nil
+}
+
+type NullIntegrationAuthKind struct {
+	IntegrationAuthKind IntegrationAuthKind `json:"integration_auth_kind"`
+	Valid               bool                `json:"valid"` // Valid is true if IntegrationAuthKind is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullIntegrationAuthKind) Scan(value interface{}) error {
+	if value == nil {
+		ns.IntegrationAuthKind, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.IntegrationAuthKind.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullIntegrationAuthKind) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.IntegrationAuthKind), nil
+}
+
+type IntegrationProvider string
+
+const (
+	IntegrationProviderJira   IntegrationProvider = "jira"
+	IntegrationProviderLinear IntegrationProvider = "linear"
+	IntegrationProviderGitlab IntegrationProvider = "gitlab"
+)
+
+func (e *IntegrationProvider) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = IntegrationProvider(s)
+	case string:
+		*e = IntegrationProvider(s)
+	default:
+		return fmt.Errorf("unsupported scan type for IntegrationProvider: %T", src)
+	}
+	return nil
+}
+
+type NullIntegrationProvider struct {
+	IntegrationProvider IntegrationProvider `json:"integration_provider"`
+	Valid               bool                `json:"valid"` // Valid is true if IntegrationProvider is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullIntegrationProvider) Scan(value interface{}) error {
+	if value == nil {
+		ns.IntegrationProvider, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.IntegrationProvider.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullIntegrationProvider) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.IntegrationProvider), nil
+}
+
+type IntegrationStatus string
+
+const (
+	IntegrationStatusActive  IntegrationStatus = "active"
+	IntegrationStatusError   IntegrationStatus = "error"
+	IntegrationStatusRevoked IntegrationStatus = "revoked"
+)
+
+func (e *IntegrationStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = IntegrationStatus(s)
+	case string:
+		*e = IntegrationStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for IntegrationStatus: %T", src)
+	}
+	return nil
+}
+
+type NullIntegrationStatus struct {
+	IntegrationStatus IntegrationStatus `json:"integration_status"`
+	Valid             bool              `json:"valid"` // Valid is true if IntegrationStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullIntegrationStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.IntegrationStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.IntegrationStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullIntegrationStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.IntegrationStatus), nil
+}
+
 type RemediationScopeType string
 
 const (
@@ -889,6 +1018,26 @@ type IngestToken struct {
 	RevokedAt   *time.Time `json:"revoked_at"`
 	LastUsedAt  *time.Time `json:"last_used_at"`
 	CreatedAt   time.Time  `json:"created_at"`
+}
+
+type IntegrationConnection struct {
+	ID                   uuid.UUID           `json:"id"`
+	OrganizationID       uuid.UUID           `json:"organization_id"`
+	Provider             IntegrationProvider `json:"provider"`
+	AuthKind             IntegrationAuthKind `json:"auth_kind"`
+	Name                 string              `json:"name"`
+	BaseUrl              string              `json:"base_url"`
+	CredentialsEncrypted string              `json:"credentials_encrypted"`
+	TokenHint            string              `json:"token_hint"`
+	ConfigJson           []byte              `json:"config_json"`
+	WriteEnabled         bool                `json:"write_enabled"`
+	Status               IntegrationStatus   `json:"status"`
+	LastTestedAt         *time.Time          `json:"last_tested_at"`
+	LastSyncedAt         *time.Time          `json:"last_synced_at"`
+	LastError            *string             `json:"last_error"`
+	RevokedAt            *time.Time          `json:"revoked_at"`
+	CreatedAt            time.Time           `json:"created_at"`
+	UpdatedAt            time.Time           `json:"updated_at"`
 }
 
 type NotificationChannel struct {
