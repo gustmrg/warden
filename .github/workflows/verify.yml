@@ -40,7 +40,9 @@ jobs:
           }
           changed api '^(api/|\.github/workflows/verify\.yml$)'
           changed web '^(web/|\.github/workflows/verify\.yml$)'
-          changed docker '^(Dockerfile$|\.dockerignore$|api/|web/|\.github/workflows/verify\.yml$)'
+          # The api and web jobs already compile the source. The image adds only the
+          # Dockerfile, dependencies, and build config; main still builds it on every push.
+          changed docker '^(Dockerfile$|\.dockerignore$|api/go\.(mod|sum)$|web/(package\.json|pnpm-lock\.yaml|vite\.config\.ts|tsconfig[^/]*\.json)$|\.github/workflows/verify\.yml$)'
 
   # Runs Go vet, unit tests, PostgreSQL integration tests, and static build.
   api:
@@ -129,7 +131,8 @@ jobs:
           load: true
           tags: warden:verify
           cache-from: type=gha,scope=amd64
-          cache-to: type=gha,scope=amd64,mode=max
+          # A cache written by a pull request is only readable by that pull request.
+          cache-to: ${{ github.event_name != 'pull_request' && 'type=gha,scope=amd64,mode=max' || '' }}
       - name: Smoke-test production image
         run: |
           docker run --rm warden:verify sh -c '
