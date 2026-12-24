@@ -55,6 +55,10 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+    # Same flags for vet, tests, and the build, so each package is compiled once.
+    env:
+      CGO_ENABLED: "0"
+      GOFLAGS: -trimpath
     defaults:
       run:
         working-directory: api
@@ -63,7 +67,10 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: api/go.mod
-          cache-dependency-path: api/go.sum
+          # Includes this file because the cached objects depend on the flags above.
+          cache-dependency-path: |
+            api/go.sum
+            .github/workflows/verify.yml
       - name: Vet
         run: go vet ./...
       - name: Test (unit + Postgres integration)
@@ -71,7 +78,7 @@ jobs:
           TEST_POSTGRES_URL: postgresql://warden:warden@127.0.0.1:5432/postgres
         run: go test -v ./...
       - name: Build binary
-        run: CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /tmp/warden ./cmd/warden
+        run: go build -ldflags="-s -w" -o /tmp/warden ./cmd/warden
 
   # Runs frontend lint, TypeScript typecheck, and Vite production build.
   web:
